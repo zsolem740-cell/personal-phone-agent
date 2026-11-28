@@ -500,6 +500,11 @@ class OverlayService : Service() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         box.addView(btn("Buborék ki/be") { toggleBubble() })
+        box.addView(label("Linux-asztal (Termux)", 14f))
+        box.addView(row(
+            btn("Linux indítás") { startLinux() },
+            btn("Linux ablak") { launchApp("com.termux.x11") }
+        ))
         box.addView(label("Gyors beállítások", 14f))
         val settings = listOf(
             "Wi-Fi" to Settings.ACTION_WIFI_SETTINGS,
@@ -548,6 +553,21 @@ class OverlayService : Service() {
         refresh()
 
         return ScrollView(this).apply { addView(box) }
+    }
+
+    private fun startLinux() {
+        try {
+            val i = Intent()
+            i.setClassName("com.termux", "com.termux.app.RunCommandService")
+            i.action = "com.termux.RUN_COMMAND"
+            i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/home/start-linux.sh")
+            i.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+            i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            startForegroundService(i)
+            closePanel()
+        } catch (e: Exception) {
+            toast("Termux nem indítható (engedély vagy telepítés?)")
+        }
     }
 
     private fun openSetting(action: String) {
