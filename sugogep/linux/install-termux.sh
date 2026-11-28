@@ -3,16 +3,19 @@
 set -e
 
 echo "== 1/5 Csomagok frissitese =="
-pkg update -y
-pkg upgrade -y
-pkg install -y x11-repo
+export DEBIAN_FRONTEND=noninteractive
+APT_OPTS="-o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef"
+dpkg --configure -a --force-confold </dev/null 2>/dev/null || true
+apt-get update -y
+apt-get upgrade -y $APT_OPTS
+apt-get install -y $APT_OPTS x11-repo
 
 echo "== 2/5 Alap csomagok =="
-pkg install -y termux-x11-nightly xfce4 xfce4-terminal pulseaudio dbus
+apt-get install -y $APT_OPTS termux-x11-nightly xfce4 xfce4-terminal pulseaudio dbus
 
 echo "== 3/5 Opcionalis csomagok (ami nincs, kimarad) =="
 for p in xfce4-whiskermenu-plugin mousepad thunar firefox git wget; do
-  pkg install -y "$p" || echo "kihagyva: $p"
+  apt-get install -y $APT_OPTS "$p" || echo "kihagyva: $p"
 done
 
 echo "== 4/5 Windows-szeru tema (ha letoltheto) =="
