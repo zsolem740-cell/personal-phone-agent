@@ -207,7 +207,7 @@ class OverlayService : Service() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F8FFFFFF"))
+                setColor(Color.parseColor("#FFFFFFFF"))
                 cornerRadius = px(16).toFloat()
                 setStroke(px(1), Color.LTGRAY)
             }
@@ -231,6 +231,9 @@ class OverlayService : Service() {
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         names.forEachIndexed { i, n ->
             val b = btn(n) { select(i) }
+            b.textSize = 11f
+            b.setPadding(px(2), 0, px(2), 0)
+            b.setSingleLine(true)
             tabButtons.add(b)
             tabRow.addView(b, LinearLayout.LayoutParams(0, WRAP, 1f))
         }
@@ -494,6 +497,7 @@ class OverlayService : Service() {
         hint = hintText
         setTextColor(Color.BLACK)
         setHintTextColor(Color.GRAY)
+        textSize = 14f
         minLines = lines
         gravity = Gravity.TOP or Gravity.START
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
