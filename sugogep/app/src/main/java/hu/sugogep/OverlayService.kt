@@ -216,9 +216,9 @@ class OverlayService : Service() {
 
         val content = FrameLayout(this)
 
-        val names = listOf("Jegyzet", "AI", "Védelem", "Súgó")
+        val names = listOf("Jegyzet", "Levél", "AI", "Védelem", "Súgó")
         val builders: List<() -> View> = listOf(
-            { noteView() }, { aiView() }, { safetyView() }, { helpView() }
+            { noteView() }, { mailView() }, { aiView() }, { safetyView() }, { helpView() }
         )
         val tabButtons = ArrayList<Button>()
 
@@ -231,7 +231,7 @@ class OverlayService : Service() {
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         names.forEachIndexed { i, n ->
             val b = btn(n) { select(i) }
-            b.textSize = 11f
+            b.textSize = 10.5f
             b.setPadding(px(2), 0, px(2), 0)
             b.setSingleLine(true)
             tabButtons.add(b)
@@ -266,6 +266,60 @@ class OverlayService : Service() {
             btn("Törlés") { et.setText("") }
         )
         return column(et, buttons)
+    }
+
+    // ---------- Levél ----------
+
+    private fun mailView(): View {
+        val to = edit("Címzett (e-mail)", 1)
+        val subject = edit("Tárgy", 1)
+        val body = edit("Levél szövege… (diktáláshoz használd a billentyűzet mikrofon gombját)", 5)
+        to.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        subject.inputType = InputType.TYPE_CLASS_TEXT
+        to.setText(prefs.getString("mail_to", ""))
+        subject.setText(prefs.getString("mail_sub", ""))
+        body.setText(prefs.getString("mail_body", ""))
+        fun watch(et: EditText, key: String) {
+            et.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    prefs.edit().putString(key, s?.toString() ?: "").apply()
+                }
+            })
+        }
+        watch(to, "mail_to")
+        watch(subject, "mail_sub")
+        watch(body, "mail_body")
+        val actions = row(
+            btn("Küldés…") { sendMail(to.text.toString(), subject.text.toString(), body.text.toString()) },
+            btn("Másolás") { copy(body.text.toString()) },
+            btn("Törlés") {
+                to.setText("")
+                subject.setText("")
+                body.setText("")
+            }
+        )
+        return column(to, subject, body, actions)
+    }
+
+    private fun sendMail(to: String, subject: String, body: String) {
+        if (body.isBlank()) {
+            toast("Üres a levél")
+            return
+        }
+        val i = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+        val addrs = to.split(",", ";").map { it.trim() }.filter { it.isNotEmpty() }.toTypedArray()
+        if (addrs.isNotEmpty()) i.putExtra(Intent.EXTRA_EMAIL, addrs)
+        i.putExtra(Intent.EXTRA_SUBJECT, subject)
+        i.putExtra(Intent.EXTRA_TEXT, body)
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(i)
+            closePanel()
+        } catch (e: Exception) {
+            toast("Nincs levelező app")
+        }
     }
 
     // ---------- 2) AI-kérdező ----------
