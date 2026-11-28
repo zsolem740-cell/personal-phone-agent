@@ -505,6 +505,7 @@ class OverlayService : Service() {
             btn("Linux indítás") { startLinux() },
             btn("Linux ablak") { launchApp("com.termux.x11") }
         ))
+        box.addView(btn("Linux frissítés") { updateLinux() })
         box.addView(label("Gyors beállítások", 14f))
         val settings = listOf(
             "Wi-Fi" to Settings.ACTION_WIFI_SETTINGS,
@@ -565,6 +566,23 @@ class OverlayService : Service() {
             i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
             startForegroundService(i)
             closePanel()
+        } catch (e: Exception) {
+            toast("Termux nem indítható (engedély vagy telepítés?)")
+        }
+    }
+
+    private fun updateLinux() {
+        try {
+            val i = Intent()
+            i.setClassName("com.termux", "com.termux.app.RunCommandService")
+            i.action = "com.termux.RUN_COMMAND"
+            i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+            i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c",
+                "export DEBIAN_FRONTEND=noninteractive; apt-get update -y && apt-get upgrade -y -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef"))
+            i.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+            i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            startForegroundService(i)
+            toast("Frissítés elindult a háttérben")
         } catch (e: Exception) {
             toast("Termux nem indítható (engedély vagy telepítés?)")
         }
