@@ -1,0 +1,48 @@
+name: Build Sugogep APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'sugogep/**'
+      - '.github/workflows/sugogep-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sugogep
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sugogep-apk
+          path: sugogep/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish release (sugogep-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk sugogep.apk
+          gh release delete sugogep-latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create sugogep-latest sugogep.apk --repo "$GITHUB_REPOSITORY" \
+            --title "Sugogep APK (legfrissebb)" \
+            --notes "Toltsd le a sugogep.apk fajlt a telefonodra es telepitsd."
