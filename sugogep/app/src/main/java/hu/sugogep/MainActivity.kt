@@ -52,9 +52,29 @@ class MainActivity : Activity() {
             )
         })
         root.addView(button("2. Súgógép indítása") { startOverlay() })
+        root.addView(button("Buborék ki/be") {
+            val p = getSharedPreferences("sugogep", MODE_PRIVATE)
+            if (OverlayService.running) {
+                startService(Intent(this, OverlayService::class.java).setAction("TOGGLE_BUBBLE"))
+            } else {
+                val now = !p.getBoolean("bubble", true)
+                p.edit().putBoolean("bubble", now).apply()
+                toast(if (now) "Buborék: be" else "Buborék: ki (indításkor sem jelenik meg)")
+            }
+        })
         root.addView(button("Leállítás") {
             stopService(Intent(this, OverlayService::class.java))
             toast("Leállítva")
+        })
+
+        root.addView(TextView(this).apply {
+            text = "Panel előhívása buborék nélkül:\n" +
+                "• Csempe: húzd le az értesítési sávot, szerkesztés (ceruza), húzd be a Súgógép csempét.\n" +
+                "• Oldalgomb: Beállítások, Speciális funkciók, Oldalgomb, Dupla nyomás, Alkalmazás megnyitása, Súgógép panel.\n" +
+                "• Értesítés: koppints a Súgógép fut értesítésre."
+            textSize = 13f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, pad, 0, 0)
         })
 
         setContentView(ScrollView(this).apply { addView(root) })

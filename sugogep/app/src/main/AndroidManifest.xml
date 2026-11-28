@@ -25,6 +25,29 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".PanelActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Súgógép panel"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".SugogepTile"
+            android:exported="true"
+            android:icon="@android:drawable/ic_menu_help"
+            android:label="Súgógép"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".OverlayService"
             android:exported="false"

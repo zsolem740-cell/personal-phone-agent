@@ -18,6 +18,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -43,6 +44,11 @@ import kotlin.math.abs
 
 class OverlayService : Service() {
 
+    companion object {
+        @Volatile
+        var running = false
+    }
+
     private lateinit var wm: WindowManager
     private lateinit var prefs: SharedPreferences
     private var bubble: View? = null
@@ -59,19 +65,25 @@ class OverlayService : Service() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences("sugogep", Context.MODE_PRIVATE)
+        running = true
         startInForeground()
-        addBubble()
+        if (prefs.getBoolean("bubble", true)) addBubble()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "STOP") {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            "STOP" -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            "TOGGLE_PANEL" -> togglePanel()
+            "TOGGLE_BUBBLE" -> toggleBubble()
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        running = false
         closePanel()
         bubble?.let {
             try {
@@ -96,11 +108,22 @@ class OverlayService : Service() {
             Intent(this, OverlayService::class.java).setAction("STOP"),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val toggle = PendingIntent.getService(
+            this, 1,
+            Intent(this, OverlayService::class.java).setAction("TOGGLE_PANEL"),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+            "Leállítás",
+            stop
+        ).build()
         val n = Notification.Builder(this, chId)
             .setContentTitle("Súgógép fut")
-            .setContentText("Koppints ide a leállításhoz")
+            .setContentText("Koppints ide a panel megnyitásához")
             .setSmallIcon(android.R.drawable.ic_menu_help)
-            .setContentIntent(stop)
+            .setContentIntent(toggle)
+            .addAction(stopAction)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -168,6 +191,22 @@ class OverlayService : Service() {
         }
         wm.addView(tv, lp)
         bubble = tv
+    }
+
+    private fun toggleBubble() {
+        val b = bubble
+        if (b != null) {
+            try {
+                wm.removeView(b)
+            } catch (e: Exception) {
+            }
+            bubble = null
+            prefs.edit().putBoolean("bubble", false).apply()
+            toast("Buborék elrejtve. Panel: csempe, oldalgomb vagy értesítés")
+        } else {
+            addBubble()
+            prefs.edit().putBoolean("bubble", true).apply()
+        }
     }
 
     // ---------- panel ----------
@@ -460,6 +499,7 @@ class OverlayService : Service() {
     private fun helpView(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
+        box.addView(btn("Buborék ki/be") { toggleBubble() })
         box.addView(label("Gyors beállítások", 14f))
         val settings = listOf(
             "Wi-Fi" to Settings.ACTION_WIFI_SETTINGS,
