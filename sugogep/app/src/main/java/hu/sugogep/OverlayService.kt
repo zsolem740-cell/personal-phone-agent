@@ -506,6 +506,18 @@ class OverlayService : Service() {
             btn("Linux ablak") { launchApp("com.termux.x11") }
         ))
         box.addView(btn("Linux frissítés") { updateLinux() })
+        box.addView(label("Programok indítása (Linux fusson)", 14f))
+        box.addView(row(
+            btn("Writer") { runLinux("libreoffice --writer", "Writer") },
+            btn("Calc") { runLinux("libreoffice --calc", "Calc") }
+        ))
+        box.addView(row(
+            btn("Firefox") { runLinux("firefox", "Firefox") },
+            btn("VLC lejátszó") { runLinux("vlc", "VLC") }
+        ))
+        box.addView(btn("Fájlkezelő") { runLinux("thunar", "Fájlkezelő") })
+        box.addView(label("Mentés", 14f))
+        box.addView(btn("Mappa mentése a telefonra") { backupLinux() })
         box.addView(label("Linux programok telepítése", 14f))
         box.addView(row(
             btn("VLC") { installLinux("vlc-qt", "VLC") },
@@ -579,6 +591,33 @@ class OverlayService : Service() {
         } catch (e: Exception) {
             toast("Termux nem indítható (engedély vagy telepítés?)")
         }
+    }
+
+    private fun termuxRun(script: String, okMsg: String) {
+        try {
+            val i = Intent()
+            i.setClassName("com.termux", "com.termux.app.RunCommandService")
+            i.action = "com.termux.RUN_COMMAND"
+            i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+            i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", script))
+            i.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+            i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            startForegroundService(i)
+            toast(okMsg)
+        } catch (e: Exception) {
+            toast("Termux nem indítható (engedély vagy telepítés?)")
+        }
+    }
+
+    private fun runLinux(cmd: String, name: String) {
+        termuxRun("export DISPLAY=:0; setsid nohup $cmd >/dev/null 2>&1 &", "$name indítása… (a Linux fusson)")
+    }
+
+    private fun backupLinux() {
+        val script = "d=\$HOME/storage/downloads/Linux-mentes; mkdir -p \"\$d\" || exit 1; " +
+            "out=\"\$d/mentes-\$(date +%Y%m%d-%H%M).tar.gz\"; cd \"\$HOME\"; shopt -s nullglob; items=(); " +
+            "for f in *; do [ \"\$f\" = storage ] || items+=(\"\$f\"); done; tar -czf \"\$out\" \"\${items[@]}\""
+        termuxRun(script, "Mentés elindult: Letöltések / Linux-mentes")
     }
 
     private fun installLinux(pkg: String, name: String) {
