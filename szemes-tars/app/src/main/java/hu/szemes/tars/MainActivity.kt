@@ -291,6 +291,26 @@ class SpeechInput(private val context: Context) {
 
     fun isAvailable() = SpeechRecognizer.isRecognitionAvailable(context)
 
+    /** A legutóbbi felismerési hiba érthető magyar leírása (üres, ha nem volt hiba). */
+    @Volatile
+    var lastError: String = ""
+        private set
+
+    fun clearError() { lastError = "" }
+
+    private fun describe(code: Int): String = when (code) {
+        SpeechRecognizer.ERROR_NO_MATCH -> "nem értettem, mit mondtál"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "nem hallottam beszédet"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "a felismerő foglalt"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "nincs mikrofon-engedély"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "hálózati hiba a felismerésnél"
+        SpeechRecognizer.ERROR_AUDIO -> "hiba a hangfelvételnél"
+        SpeechRecognizer.ERROR_SERVER -> "a felismerő szervere hibázott"
+        SpeechRecognizer.ERROR_CLIENT -> "kliens hiba"
+        12, 13 -> "a magyar nyelv nem érhető el a felismerőben"
+        else -> "ismeretlen hiba"
+    } + " (hibakód $code)"
+
     suspend fun listenOnce(): String? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine<String?> { cont ->
             val rec = SpeechRecognizer.createSpeechRecognizer(context)
@@ -309,7 +329,10 @@ class SpeechInput(private val context: Context) {
                 override fun onEndOfSpeech() {}
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
-                override fun onError(error: Int) = finish(null)
+                override fun onError(error: Int) {
+                    lastError = describe(error)
+                    finish(null)
+                }
                 override fun onResults(results: Bundle?) {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.takeIf { it.isNotBlank() }
@@ -437,9 +460,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun turn(): Boolean {
+        input.clearError()
         _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous)
         val heard = input.listenOnce() ?: run {
-            _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
+            _state.value = UiState(Mood.NEUTRAL, "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
             return false
         }
         _state.value = UiState(Mood.THINKING, heard, brain.lastUsedOnline, continuous)
