@@ -461,6 +461,12 @@ class SpeechInput(private val context: Context) {
 
 /** Felolvasás az Android TTS-sel (hu-HU), választható hanggal. */
 class SpeechOutput(context: Context, private val settings: Settings) {
+    private val gemini = GeminiTts(settings)
+    private val _note = MutableStateFlow("")
+
+    /** A hang állapotjelzése (pl. miért esett vissza a rendszerhangra). */
+    val note: StateFlow<String> = _note
+
     private var ready = false
     private var tts: TextToSpeech? = null
 
@@ -492,7 +498,28 @@ class SpeechOutput(context: Context, private val settings: Settings) {
         e.setPitch(settings.ttsPitch)
     }
 
-    suspend fun speak(text: String) = suspendCancellableCoroutine<Unit> { cont ->
+    /** Felolvasás: Gemini hanggal, ha be van kapcsolva; hiba vagy lassúság esetén a rendszerhanggal. */
+    suspend fun speak(text: String) {
+        if (settings.geminiTts && settings.apiKey.isNotBlank()) {
+            try {
+                val audio = withTimeout(20_000) { gemini.synth(text) }
+                _note.value = ""
+                gemini.play(audio)
+                return
+            } catch (_: TimeoutCancellationException) {
+                _note.value = "Gemini hang: időtúllépés, rendszerhang"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _note.value = "Gemini hang: " + (e.message ?: e.javaClass.simpleName).take(110) + " (rendszerhang)"
+            }
+        } else {
+            _note.value = ""
+        }
+        speakSystem(text)
+    }
+
+    private suspend fun speakSystem(text: String) = suspendCancellableCoroutine<Unit> { cont ->
         val engine = tts
         if (!ready || engine == null) {
             cont.resume(Unit)
@@ -549,6 +576,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     val reason: StateFlow<String> = _reason
 
     /** A telepített magyar hangok neve és minősége a beállítások képernyőhöz. */
+    val voiceNote: StateFlow<String> get() = output.note
+
     fun voiceList(): List<String> = output.voices().map {
         it.name + if (it.isNetworkConnectionRequired) " (hálózati)" else ""
     }
@@ -715,6 +744,9 @@ fun SettingsScreen(settings: Settings, voices: List<String>, onPreview: () -> Un
     var key by remember { mutableStateOf(settings.apiKey) }
     var model by remember { mutableStateOf(settings.model) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
+    var gTts by remember { mutableStateOf(settings.geminiTts) }
+    var gVoice by remember { mutableStateOf(settings.geminiVoice) }
+    var ttsModel by remember { mutableStateOf(settings.ttsModel) }
     var rate by remember { mutableStateOf(settings.ttsRate) }
     var pitch by remember { mutableStateOf(settings.ttsPitch) }
     val fieldStyle = TextStyle(color = Color.White, fontSize = 16.sp)
@@ -737,7 +769,37 @@ fun SettingsScreen(settings: Settings, voices: List<String>, onPreview: () -> Un
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
 
-            BasicText("Hang (koppints a kipróbáláshoz)", style = label)
+            BasicText(
+                "Gemini hang (természetesebb, de a Gemini-kvótát használja): " + if (gTts) "BE" else "KI",
+                style = TextStyle(color = if (gTts) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                modifier = Modifier.clickable {
+                    gTts = !gTts
+                    settings.geminiTts = gTts
+                    if (gTts) onPreview()
+                }.padding(vertical = 6.dp),
+            )
+            if (gTts) {
+                BasicText("Gemini hang modellje", style = label)
+                BasicTextField(
+                    value = ttsModel, onValueChange = { ttsModel = it; settings.ttsModel = it }, singleLine = true,
+                    textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+                )
+                BasicText("Gemini hang kiválasztása (koppints a kipróbáláshoz)", style = label)
+                listOf("Kore", "Puck", "Zephyr", "Charon", "Leda", "Aoede", "Fenrir", "Orus").forEach { g ->
+                    BasicText(
+                        (if (g == gVoice) "✓ " else "   ") + g,
+                        style = TextStyle(color = if (g == gVoice) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                        modifier = Modifier.clickable {
+                            gVoice = g
+                            settings.geminiVoice = g
+                            onPreview()
+                        }.padding(vertical = 4.dp),
+                    )
+                }
+            }
+
+            BasicText("Rendszerhang (tartalék; koppints a kipróbáláshoz)", style = label)
             if (voices.isEmpty()) {
                 BasicText(
                     "Nem található magyar hang. Telepíts egyet: Android beállítások > Általános > " +
@@ -813,6 +875,7 @@ class MainActivity : ComponentActivity() {
             val ui by vm.state.collectAsState()
             val reason by vm.reason.collectAsState()
             val timing by vm.timing.collectAsState()
+            val voiceNote by vm.voiceNote.collectAsState()
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
                 SettingsScreen(settings, vm.voiceList(), { vm.previewVoice() }) { showSettings = false }
@@ -840,6 +903,7 @@ class MainActivity : ComponentActivity() {
                             (if (reason.isNotBlank()) " (" + reason + ")" else "") +
                             (if (ui.continuous) " · folyamatos" else "") +
                             (if (timing.isNotBlank()) "\n" + timing else "") +
+                            (if (voiceNote.isNotBlank()) "\n" + voiceNote else "") +
                             (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
                         style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
                         modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),

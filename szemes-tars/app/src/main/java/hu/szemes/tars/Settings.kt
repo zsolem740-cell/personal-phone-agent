@@ -26,7 +26,20 @@ class Settings(context: Context) {
         get() = prefs.getFloat("tts_pitch", 1.0f)
         set(v) = prefs.edit().putFloat("tts_pitch", v).apply()
 
+    var geminiTts: Boolean
+        get() = prefs.getBoolean("gemini_tts", false)
+        set(v) = prefs.edit().putBoolean("gemini_tts", v).apply()
+
+    var geminiVoice: String
+        get() = prefs.getString("gemini_voice", "Kore").orEmpty().ifBlank { "Kore" }
+        set(v) = prefs.edit().putString("gemini_voice", v).apply()
+
+    var ttsModel: String
+        get() = prefs.getString("tts_model", DEFAULT_TTS_MODEL).orEmpty().ifBlank { DEFAULT_TTS_MODEL }
+        set(v) = prefs.edit().putString("tts_model", v.trim()).apply()
+
     companion object {
+        const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
     }
 }
