@@ -77,6 +77,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.coroutineContext
@@ -467,8 +469,14 @@ class SpeechOutput(context: Context, private val settings: Settings) {
     /** A hang állapotjelzése (pl. miért esett vissza a rendszerhangra). */
     val note: StateFlow<String> = _note
 
+    private val speakLock = Mutex()
     private var ready = false
     private var tts: TextToSpeech? = null
+
+    /** Azonnal leállítja a rendszerhangot (a Gemini hang a korutin megszakításával áll le). */
+    fun stop() {
+        tts?.stop()
+    }
 
     init {
         tts = TextToSpeech(context) { status ->
@@ -499,7 +507,9 @@ class SpeechOutput(context: Context, private val settings: Settings) {
     }
 
     /** Felolvasás: Gemini hanggal, ha be van kapcsolva; hiba vagy lassúság esetén a rendszerhanggal. */
-    suspend fun speak(text: String) {
+    suspend fun speak(text: String) = speakLock.withLock { speakInner(text) }
+
+    private suspend fun speakInner(text: String) {
         if (settings.geminiTts && settings.apiKey.isNotBlank()) {
             try {
                 val audio = withTimeout(20_000) { gemini.synth(text) }
@@ -582,8 +592,13 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         it.name + if (it.isNetworkConnectionRequired) " (hálózati)" else ""
     }
 
+    private var previewJob: Job? = null
+
+    /** Hangpróba: az előző próbát leállítja, így nem szólnak egyszerre. */
     fun previewVoice() {
-        viewModelScope.launch { output.speak("Szia! Így hangzom ezzel a hanggal.") }
+        previewJob?.cancel()
+        output.stop()
+        previewJob = viewModelScope.launch { output.speak("Szia! Így hangzom ezzel a hanggal.") }
     }
 
     /** Koppintás: beszélgetés indítása, vagy megszakítása. */
