@@ -37,7 +37,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -748,26 +751,85 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
     }
     val scale = if (mood == Mood.SPEAKING) pulse else 1f
 
-    Canvas(modifier.fillMaxSize().background(Color.Black)) {
-        val eyeW = size.width * 0.26f
-        val eyeH = size.height * 0.34f * openness * blink.value * scale
+    Canvas(modifier.fillMaxSize().background(Color(0xFF02080A))) {
+        val eyeW = minOf(size.width * 0.30f, size.height * 0.14f)
+        val eyeH = minOf(size.height * 0.40f, eyeW * 3.1f)
         val cy = size.height / 2
-        listOf(size.width * 0.27f, size.width * 0.73f).forEach { cx ->
-            drawOval(eyeColor, Offset(cx - eyeW / 2, cy - eyeH / 2), Size(eyeW, eyeH))
-            val dx: Float
-            val dy: Float
-            if (mood == Mood.THINKING) {
-                dx = cos(spin) * eyeW * 0.2f
-                dy = sin(spin) * eyeH * 0.2f
-            } else {
-                dx = drift * eyeW * 0.12f
-                dy = 0f
+        val sy = openness * blink.value.coerceAtLeast(0.04f) * scale
+        listOf(size.width * 0.26f, size.width * 0.74f).forEach { cx ->
+            val c = Offset(cx, cy)
+            withTransform({ scale(1f, sy, c) }) {
+                val left = cx - eyeW / 2
+                val top = cy - eyeH / 2
+                // lágy fénykör az egész szem körül
+                drawOval(
+                    Brush.radialGradient(listOf(eyeColor.copy(alpha = 0.35f), Color.Transparent), c, eyeH * 0.62f),
+                    Offset(cx - eyeH * 0.62f, cy - eyeH * 0.62f), Size(eyeH * 1.24f, eyeH * 1.24f),
+                )
+                // üvegtest
+                drawOval(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF0B3A36), Color(0xFF061C20), Color(0xFF0B3A36)), top, top + eyeH,
+                    ),
+                    Offset(left, top), Size(eyeW, eyeH),
+                )
+                drawOval(eyeColor, Offset(left, top), Size(eyeW, eyeH), style = Stroke(eyeW * 0.045f))
+                drawOval(
+                    eyeColor.copy(alpha = 0.45f),
+                    Offset(left + eyeW * 0.07f, top + eyeW * 0.07f), Size(eyeW * 0.86f, eyeH - eyeW * 0.14f),
+                    style = Stroke(eyeW * 0.012f),
+                )
+                // külső gyűrű apró osztásokkal (lassan forog)
+                val ringR = eyeW * 0.62f
+                drawCircle(eyeColor.copy(alpha = 0.7f), ringR, c, style = Stroke(eyeW * 0.014f))
+                for (i in 0 until 72) {
+                    val ang = spin * 0.3f + i * (2f * Math.PI.toFloat() / 72f)
+                    val len = if (i % 6 == 0) eyeW * 0.07f else eyeW * 0.035f
+                    drawLine(
+                        eyeColor.copy(alpha = 0.6f),
+                        Offset(cx + cos(ang) * ringR, cy + sin(ang) * ringR),
+                        Offset(cx + cos(ang) * (ringR - len), cy + sin(ang) * (ringR - len)),
+                        strokeWidth = eyeW * 0.008f,
+                    )
+                }
+                // írisz
+                val irisR = eyeW * 0.46f
+                val dx: Float
+                val dy: Float
+                if (mood == Mood.THINKING) {
+                    dx = cos(spin) * eyeW * 0.08f
+                    dy = sin(spin) * eyeW * 0.08f
+                } else {
+                    dx = drift * eyeW * 0.07f
+                    dy = 0f
+                }
+                val ic = Offset(cx + dx, cy + dy)
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(Color(0xFF031512), eyeColor.copy(alpha = 0.55f), eyeColor, Color(0xFF0E6A6A)),
+                        ic, irisR,
+                    ),
+                    irisR, ic,
+                )
+                for (i in 0 until 60) {
+                    val ang = i * (2f * Math.PI.toFloat() / 60f)
+                    drawLine(
+                        Color.White.copy(alpha = 0.22f),
+                        Offset(ic.x + cos(ang) * irisR * 0.35f, ic.y + sin(ang) * irisR * 0.35f),
+                        Offset(ic.x + cos(ang) * irisR * 0.97f, ic.y + sin(ang) * irisR * 0.97f),
+                        strokeWidth = eyeW * 0.006f,
+                    )
+                }
+                drawCircle(Color(0xFF0E7A62), irisR, ic, style = Stroke(eyeW * 0.02f))
+                // pupilla
+                drawCircle(Color.Black, irisR * 0.46f, ic)
+                // csillanás a pupillán és az üvegen
+                drawCircle(Color.White.copy(alpha = 0.85f), irisR * 0.1f, Offset(ic.x - irisR * 0.18f, ic.y - irisR * 0.18f))
+                drawOval(
+                    Color.White.copy(alpha = 0.16f),
+                    Offset(left + eyeW * 0.14f, top + eyeH * 0.05f), Size(eyeW * 0.22f, eyeH * 0.30f),
+                )
             }
-            drawCircle(
-                Color.Black,
-                radius = eyeW * 0.16f * blink.value.coerceAtLeast(0.2f),
-                center = Offset(cx + dx, cy + dy),
-            )
         }
     }
 }
