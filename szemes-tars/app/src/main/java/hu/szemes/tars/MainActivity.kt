@@ -103,7 +103,7 @@ data class Message(val fromUser: Boolean, val text: String)
 const val SYSTEM_PROMPT =
     "Barátságos, okos, kíváncsi telefonos társ vagy. Magyarul beszélsz, röviden (1-3 mondat), " +
         "természetesen, felolvasásra alkalmas módon (nincs felsorolás, nincs emoji, nincs formázás). " +
-        "Aktuális információhoz használd a web_search eszközt. Ha a felhasználó időzítőt, ébresztőt, " +
+        "Időjáráshoz a get_weather eszközt használd, egyéb aktuális információhoz a web_search eszközt. Ha a felhasználó időzítőt, ébresztőt, " +
         "alkalmazásnyitást vagy tárcsázást kér, használd a megfelelő eszközt. Csak azt mondd, hogy " +
         "megcsináltad, amit az eszköz eredménye sikeresnek jelzett; hibánál mondd el röviden, mi nem sikerült."
 
@@ -260,7 +260,12 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
             lastFirstByteMs = System.currentTimeMillis() - tStart
             if (code !in 200..299) {
                 val err = conn.errorStream?.bufferedReader()?.readText().orEmpty()
-                error("HTTP ${conn.responseCode} ${err.take(300)}")
+                val msg = try {
+                    JSONObject(err).getJSONObject("error").optString("message").ifBlank { err }
+                } catch (_: Exception) {
+                    err
+                }
+                error("HTTP $code " + msg.replace('\n', ' ').take(160))
             }
             return JSONObject(conn.inputStream.bufferedReader().readText())
         } finally {

@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.AlarmClock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -34,6 +36,13 @@ class Tools(private val ctx: Context) {
             fn(
                 "web_search", "Aktuális információ keresése az interneten (hírek, időjárás, árak, tények).",
                 JSONObject().put("query", str("A keresés szövege")), listOf("query")
+            )
+        )
+        .put(
+            fn(
+                "get_weather", "Időjárás-előrejelzés egy településre (mai nap és a következő napok). Időjáráshoz ezt használd, ne a keresést.",
+                JSONObject().put("place", str("A település neve, pl. Körmend")).put("days", int("Hány napra, 1-5, alapból 3")),
+                listOf("place")
             )
         )
         .put(
@@ -96,6 +105,7 @@ class Tools(private val ctx: Context) {
                 )
                 "Ébresztő beállítva: %02d:%02d.".format(h, m)
             }
+            "get_weather" -> weather(a.getString("place"), a.optInt("days", 3))
             "open_app" -> openApp(a.getString("name"))
             "dial" -> {
                 val n = a.getString("number").trim()
@@ -120,5 +130,68 @@ class Tools(private val ctx: Context) {
             ?: return "Az alkalmazás nem indítható: $query"
         start(intent)
         return "Megnyitva: ${hit.loadLabel(pm)}."
+    }
+
+    private fun httpGet(url: String): JSONObject {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 5000
+        c.readTimeout = 8000
+        try {
+            if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
+            return JSONObject(c.inputStream.bufferedReader().readText())
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun weatherText(code: Int): String = when (code) {
+        0 -> "tiszta ég"
+        1 -> "többnyire derült"
+        2 -> "részben felhős"
+        3 -> "borult"
+        45, 48 -> "köd"
+        in 51..57 -> "szitálás"
+        in 61..67 -> "eső"
+        in 71..77 -> "havazás"
+        in 80..82 -> "záporok"
+        85, 86 -> "hózáporok"
+        95 -> "zivatar"
+        96, 99 -> "zivatar jégesővel"
+        97 -> "erős zivatar"
+        else -> "ismeretlen"
+    }
+
+    /** Open-Meteo: ingyenes, kulcs nélküli időjárás-szolgáltatás. */
+    private fun weather(place: String, days: Int): String {
+        val geo = httpGet(
+            "https://geocoding-api.open-meteo.com/v1/search?name=" + Uri.encode(place) +
+                "&count=1&language=hu&format=json"
+        )
+        val hit = geo.optJSONArray("results")?.optJSONObject(0) ?: return "Nem találom ezt a települést: $place"
+        val lat = hit.getDouble("latitude")
+        val lon = hit.getDouble("longitude")
+        val f = httpGet(
+            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                "&current=temperature_2m,weather_code" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                "&timezone=auto&forecast_days=${days.coerceIn(1, 5)}"
+        )
+        val cur = f.getJSONObject("current")
+        val d = f.getJSONObject("daily")
+        val dates = d.getJSONArray("time")
+        return buildString {
+            append(hit.optString("name", place)).append(": most ")
+                .append(Math.round(cur.getDouble("temperature_2m"))).append(" fok, ")
+                .append(weatherText(cur.getInt("weather_code"))).append(". ")
+            for (i in 0 until dates.length()) {
+                append(dates.getString(i)).append(": ")
+                    .append(weatherText(d.getJSONArray("weather_code").getInt(i))).append(", ")
+                    .append(Math.round(d.getJSONArray("temperature_2m_min").getDouble(i))).append(" és ")
+                    .append(Math.round(d.getJSONArray("temperature_2m_max").getDouble(i))).append(" fok között")
+                val pp = d.getJSONArray("precipitation_probability_max")
+                if (!pp.isNull(i)) append(", csapadék esélye ").append(pp.getInt(i)).append(" százalék")
+                append(". ")
+            }
+        }.trim()
     }
 }
