@@ -38,6 +38,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -732,6 +734,10 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
         0.96f, 1.04f,
         infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "pulse"
     )
+    val talk by transition.animateFloat(
+        0f, 1f,
+        infiniteRepeatable(tween(190), RepeatMode.Reverse), label = "talk"
+    )
     val spin by transition.animateFloat(
         0f, 6.2832f,
         infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "spin"
@@ -830,6 +836,34 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
                     Offset(left + eyeW * 0.14f, top + eyeH * 0.05f), Size(eyeW * 0.22f, eyeH * 0.30f),
                 )
             }
+        }
+        // száj
+        val mw = eyeW * 0.9f
+        val mc = Offset(size.width / 2, cy + eyeH / 2 + size.height * 0.07f)
+        val sw = mw * 0.06f
+        fun curve(bend: Float, halfW: Float, shift: Float = 0f) = Path().apply {
+            moveTo(mc.x - halfW + shift, mc.y)
+            quadraticBezierTo(mc.x + shift, mc.y + bend, mc.x + halfW + shift, mc.y)
+        }
+        fun line(path: Path) {
+            drawPath(path, eyeColor.copy(alpha = 0.25f), style = Stroke(sw * 3f, cap = StrokeCap.Round))
+            drawPath(path, eyeColor, style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        when (mood) {
+            Mood.SPEAKING -> {
+                val h = mw * (0.08f + 0.34f * talk)
+                val w = mw * 0.55f
+                drawOval(Color(0xFF031512), Offset(mc.x - w / 2, mc.y - h / 2), Size(w, h))
+                drawOval(eyeColor, Offset(mc.x - w / 2, mc.y - h / 2), Size(w, h), style = Stroke(sw))
+            }
+            Mood.SURPRISED -> {
+                drawCircle(eyeColor.copy(alpha = 0.25f), mw * 0.15f, mc, style = Stroke(sw * 3f))
+                drawCircle(eyeColor, mw * 0.15f, mc, style = Stroke(sw))
+            }
+            Mood.HAPPY -> line(curve(mw * 0.55f, mw * 0.5f))
+            Mood.SAD -> line(curve(-mw * 0.35f, mw * 0.3f))
+            Mood.THINKING -> line(curve(0f, mw * 0.18f, shift = mw * 0.2f))
+            else -> line(curve(mw * 0.14f, mw * 0.34f))
         }
     }
 }
