@@ -124,6 +124,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
             require(key.isNotBlank()) { "Nincs API-kulcs" }
             val model = settings.model
             val times = mutableListOf<Long>()
+            val firstBytes = mutableListOf<Long>()
             lastTrace = ""
 
             val contents = JSONArray()
@@ -139,6 +140,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
                 val t0 = System.currentTimeMillis()
                 val resp = post(key, model, body)
                 times += System.currentTimeMillis() - t0
+                firstBytes += lastFirstByteMs
                 val cand = resp.getJSONArray("candidates").getJSONObject(0)
                 val content = cand.optJSONObject("content") ?: error("Üres válasz")
                 val parts = content.optJSONArray("parts") ?: error("Üres válasz")
@@ -146,7 +148,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
                 val calls = items.filter { it.has("functionCall") }
 
                 if (calls.isEmpty()) {
-                    lastTrace = "kérések: " + times.joinToString(" + ") { "%.1f s".format(it / 1000.0) } + " [$model]"
+                    lastTrace = "kérések: " + times.joinToString(" + ") { "%.1f s".format(it / 1000.0) } + " · első bájt: " + firstBytes.joinToString(" + ") { "%.1f s".format(it / 1000.0) } + " [$model]"
                     val text = items.filter { !it.optBoolean("thought") }
                         .joinToString("") { it.optString("text") }.trim()
                     return@withContext text.ifBlank { error("Üres válasz") }
@@ -206,8 +208,11 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
         // Megszakításkor (pl. időtúllépés) a blokkoló olvasás is álljon le.
         val handle = coroutineContext.job.invokeOnCompletion { if (it != null) conn.disconnect() }
         try {
+            val tStart = System.currentTimeMillis()
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (conn.responseCode !in 200..299) {
+            val code = conn.responseCode
+            lastFirstByteMs = System.currentTimeMillis() - tStart
+            if (code !in 200..299) {
                 val err = conn.errorStream?.bufferedReader()?.readText().orEmpty()
                 error("HTTP ${conn.responseCode} ${err.take(300)}")
             }
@@ -224,6 +229,23 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
         /** A legutóbbi válasz időmérése (diagnosztika). */
         @Volatile
         var lastTrace: String = ""
+
+        /** A legutóbbi kérés ideje az első válasz-bájtig (kapcsolat + a modell gondolkodása). */
+        @Volatile
+        var lastFirstByteMs: Long = 0
+
+        /** Kapcsolat előmelegítése, hogy az első kérésnél ne a kézfogás vigye az időt. */
+        fun warmUp() {
+            try {
+                val c = URL("https://generativelanguage.googleapis.com/").openConnection() as HttpURLConnection
+                c.connectTimeout = 4000
+                c.readTimeout = 4000
+                val code = c.responseCode
+                (if (code < 400) c.inputStream else c.errorStream)?.readBytes()
+                c.disconnect()
+            } catch (_: Exception) {
+            }
+        }
     }
 }
 
@@ -420,6 +442,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         CloudBrain(Settings(app), Tools(app)),
         LocalBrain(),
     )
+    init {
+        viewModelScope.launch(Dispatchers.IO) { CloudBrain.warmUp() }
+    }
+
     private val history = mutableListOf<Message>()
     private var job: Job? = null
     private var continuous = false
