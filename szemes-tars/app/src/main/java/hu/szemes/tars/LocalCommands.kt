@@ -1,0 +1,134 @@
+package hu.szemes.tars
+
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Gyakori parancsok helyi felismerése, modell és internet nélkül (azonnali és offline).
+ * A handle() null-t ad, ha a mondat nem helyi parancs: ilyenkor az agy válaszol.
+ */
+class LocalCommands(private val tools: Tools) {
+
+    private val hu = Locale.forLanguageTag("hu-HU")
+
+    fun handle(raw: String): String? {
+        val t = raw.lowercase(hu).trim().trimEnd('.', '!', '?', ' ')
+        if (t.isBlank() || t.split(' ').size > 14) return null
+        return when {
+            t.contains("időzít") || t.contains("visszaszámol") -> timer(t)
+            t.contains("ébressz") || t.contains("ébresztő") -> alarm(t)
+            t.contains("hány óra") || t.contains("mennyi az idő") || t.contains("mennyi idő van") -> time()
+            t.contains("hányadika") || t.contains("milyen nap van") || t.contains("melyik nap van") ||
+                t.contains("mai dátum") -> date()
+            else -> openApp(t)
+        }
+    }
+
+    private fun time(): String {
+        val c = Calendar.getInstance()
+        val h = c.get(Calendar.HOUR_OF_DAY)
+        val m = c.get(Calendar.MINUTE)
+        return if (m == 0) "Pontosan $h óra van." else "Most $h óra $m perc van."
+    }
+
+    private fun date(): String =
+        "Ma " + SimpleDateFormat("yyyy. MMMM d., EEEE", hu).format(Date()) + " van."
+
+    private val words = mapOf(
+        "egy" to 1, "egyet" to 1, "két" to 2, "kettő" to 2, "kettőt" to 2, "három" to 3, "négy" to 4, "öt" to 5,
+        "hat" to 6, "hét" to 7, "nyolc" to 8, "kilenc" to 9, "tíz" to 10, "tizenegy" to 11, "tizenkét" to 12,
+        "tizenkettő" to 12, "tizenöt" to 15, "húsz" to 20, "huszonöt" to 25, "harminc" to 30, "negyven" to 40,
+        "negyvenöt" to 45, "ötven" to 50, "hatvan" to 60,
+    )
+
+    private fun number(s: String): Int? = s.toIntOrNull() ?: words[s]
+
+    private fun parseDuration(t: String): Int? {
+        when {
+            t.contains("háromnegyed óra") -> return 2700
+            t.contains("negyed óra") -> return 900
+            t.contains("fél óra") -> return 1800
+        }
+        var total = 0
+        var found = false
+        Regex("(\\d+|\\p{L}+)\\s*(másodperc|perc|óra)").findAll(t).forEach { m ->
+            val n = number(m.groupValues[1]) ?: return@forEach
+            val mult = when (m.groupValues[2]) {
+                "másodperc" -> 1
+                "perc" -> 60
+                else -> 3600
+            }
+            total += n * mult
+            found = true
+        }
+        return if (found && total > 0) total else null
+    }
+
+    private fun spokenDuration(sec: Int): String {
+        val h = sec / 3600
+        val m = sec % 3600 / 60
+        val s = sec % 60
+        return listOfNotNull(
+            if (h > 0) "$h óra" else null,
+            if (m > 0) "$m perc" else null,
+            if (s > 0) "$s másodperc" else null,
+        ).joinToString(" ")
+    }
+
+    private fun timer(t: String): String {
+        val sec = parseDuration(t) ?: return "Mennyi időre állítsam be az időzítőt?"
+        val r = tools.execute("set_timer", JSONObject().put("seconds", sec))
+        return if (r.startsWith("Időzítő elindítva")) "Rendben, ${spokenDuration(sec)} időzítő elindítva." else r
+    }
+
+    private fun parseTime(t: String): Pair<Int, Int>? {
+        var h: Int
+        var m = 0
+        val colon = Regex("(\\d{1,2})[:.](\\d{2})").find(t)
+        val hourWord = Regex("(\\d{1,2})\\s*(?:órá?ra|órakor|óra)(?:\\s*(\\d{1,2})\\s*perc(?:re)?)?").find(t)
+        val suffix = Regex("(\\d{1,2})\\s*-?\\s*(?:re|ra)\\b").find(t)
+        val half = Regex("(háromnegyed|negyed|fél)\\s*(\\d{1,2})").find(t)
+        when {
+            half != null -> {
+                val base = half.groupValues[2].toInt()
+                when (half.groupValues[1]) {
+                    "fél" -> { h = base - 1; m = 30 }
+                    "negyed" -> { h = base - 1; m = 15 }
+                    else -> { h = base - 1; m = 45 }
+                }
+            }
+            colon != null -> { h = colon.groupValues[1].toInt(); m = colon.groupValues[2].toInt() }
+            hourWord != null -> {
+                h = hourWord.groupValues[1].toInt()
+                m = hourWord.groupValues[2].toIntOrNull() ?: 0
+            }
+            suffix != null -> h = suffix.groupValues[1].toInt()
+            else -> return null
+        }
+        if ((t.contains("este") || t.contains("délután")) && h in 1..11) h += 12
+        if (h == 24) h = 0
+        return if (h in 0..23 && m in 0..59) h to m else null
+    }
+
+    private fun alarm(t: String): String {
+        val (h, m) = parseTime(t) ?: return "Hány órára állítsam be az ébresztőt?"
+        val r = tools.execute("set_alarm", JSONObject().put("hour", h).put("minute", m))
+        return if (r.startsWith("Ébresztő beállítva")) "Rendben, ébresztő beállítva %d óra %02d percre.".format(h, m) else r
+    }
+
+    private fun openApp(t: String): String? {
+        val m = Regex("^(?:kérlek\\s+)?(?:nyisd|nyiss|indítsd|indíts|kapcsold)\\s+(?:meg\\s+|el\\s+|be\\s+)?(?:a\\s+|az\\s+)?(.{2,30})$")
+            .find(t) ?: return null
+        val name = m.groupValues[1].trim()
+        val variants = listOf(name) + listOf("et", "ot", "at", "öt", "t").filter { name.endsWith(it) && name.length > it.length + 2 }
+            .map { name.removeSuffix(it) }
+        for (v in variants) {
+            val r = tools.execute("open_app", JSONObject().put("name", v))
+            if (r.startsWith("Megnyitva")) return r
+        }
+        return "Nem találtam ilyen alkalmazást: $name."
+    }
+}

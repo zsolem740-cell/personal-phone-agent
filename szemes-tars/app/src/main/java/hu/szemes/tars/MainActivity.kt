@@ -501,7 +501,9 @@ class SpeechOutput(context: Context) {
 class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val input = SpeechInput(app)
     private val output = SpeechOutput(app)
-    private val cloud = CloudBrain(Settings(app), Tools(app))
+    private val tools = Tools(app)
+    private val commands = LocalCommands(tools)
+    private val cloud = CloudBrain(Settings(app), tools)
     private val brain = HybridBrain(app, cloud, LocalBrain())
     init {
         viewModelScope.launch(Dispatchers.IO) { CloudBrain.warmUp() }
@@ -569,6 +571,18 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         val heard = input.listenOnce() ?: run {
             _state.value = UiState(Mood.NEUTRAL, "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
             return false
+        }
+        // Gyakori parancsok helyben, modell nélkül (azonnali, offline is működik).
+        commands.handle(heard)?.let { reply ->
+            _timing.value = "helyi parancs, modell nélkül"
+            _reason.value = ""
+            history += Message(true, heard)
+            history += Message(false, reply)
+            while (history.size > 40) history.removeAt(0)
+            _state.value = UiState(Mood.SPEAKING, reply, brain.lastUsedOnline, continuous)
+            output.speak(reply)
+            _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
+            return true
         }
         _state.value = UiState(Mood.THINKING, heard, brain.lastUsedOnline, continuous)
         val tBrain = System.currentTimeMillis()
