@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +116,10 @@ interface Brain {
 /** Felhős Gemini (REST, generateContent), függvényhívással (telefonos eszközök) és Google kereséssel. */
 class CloudBrain(private val settings: Settings, private val tools: Tools) : Brain {
 
+    /** Folyamatjelzés (pl. keresés közben), a felületen megjelenik. */
+    @Volatile
+    var onStatus: ((String) -> Unit)? = null
+
     private fun textContent(role: String, text: String) =
         JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", text)))
 
@@ -166,6 +171,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
                     val fc = c.getJSONObject("functionCall")
                     val name = fc.getString("name")
                     val args = fc.optJSONObject("args") ?: JSONObject()
+                    onStatus?.invoke(if (name == "web_search") "keresek az interneten…" else "eszköz: $name")
                     val t1 = System.currentTimeMillis()
                     val out = if (name == "web_search") search(key, model, args.optString("query"))
                     else tools.execute(name, args)
@@ -283,6 +289,11 @@ class LocalBrain : Brain {
     private val model = Generation.getClient()
 
     override suspend fun reply(history: List<Message>, userText: String): String {
+        when (model.checkStatus()) {
+            FeatureStatus.UNAVAILABLE -> error("a helyi modell nem támogatott ezen a készüléken")
+            FeatureStatus.DOWNLOADABLE, FeatureStatus.DOWNLOADING -> error("a helyi modell még nem töltődött le")
+            else -> {}
+        }
         val prompt = buildString {
             appendLine(SYSTEM_PROMPT)
             history.takeLast(10).forEach {
@@ -291,7 +302,7 @@ class LocalBrain : Brain {
             appendLine("Felhasználó: $userText")
             append("Te:")
         }
-        return model.generateContent(prompt).candidates[0].text.trim()
+        return withTimeout(20_000) { model.generateContent(prompt).candidates[0].text.trim() }
     }
 }
 
@@ -321,7 +332,7 @@ class HybridBrain(
     override suspend fun reply(history: List<Message>, userText: String): String {
         if (hasNet()) {
             try {
-                val r = withTimeout(15_000) { cloud.reply(history, userText) }
+                val r = withTimeout(25_000) { cloud.reply(history, userText) }
                 lastUsedOnline = true
                 lastError = ""
                 return r
@@ -339,6 +350,9 @@ class HybridBrain(
         lastUsedOnline = false
         return try {
             local.reply(history, userText)
+        } catch (_: TimeoutCancellationException) {
+            lastError += " | helyi: időtúllépés"
+            "Most nem érem el az okos agyamat. Próbáld újra egy kicsit később."
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -466,13 +480,11 @@ class SpeechOutput(context: Context) {
 class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val input = SpeechInput(app)
     private val output = SpeechOutput(app)
-    private val brain = HybridBrain(
-        app,
-        CloudBrain(Settings(app), Tools(app)),
-        LocalBrain(),
-    )
+    private val cloud = CloudBrain(Settings(app), Tools(app))
+    private val brain = HybridBrain(app, cloud, LocalBrain())
     init {
         viewModelScope.launch(Dispatchers.IO) { CloudBrain.warmUp() }
+        cloud.onStatus = { msg -> _state.value = _state.value.copy(subtitle = msg) }
     }
 
     private val history = mutableListOf<Message>()
