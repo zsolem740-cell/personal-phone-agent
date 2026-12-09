@@ -43,6 +43,11 @@ class Settings(context: Context) {
         get() = prefs.getInt("face", 0)
         set(v) = prefs.edit().putInt("face", v).apply()
 
+    /** Szöveg és diagnosztika a képernyőn (alapból ki: csak beszél). */
+    var showText: Boolean
+        get() = prefs.getBoolean("show_text", false)
+        set(v) = prefs.edit().putBoolean("show_text", v).apply()
+
     var bigKey: String
         get() = prefs.getString("big_key", "").orEmpty()
         set(v) = prefs.edit().putString("big_key", v.trim()).apply()

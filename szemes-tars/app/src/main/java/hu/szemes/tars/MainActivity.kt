@@ -1033,6 +1033,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var gModel by remember { mutableStateOf(settings.groqModel) }
     var facts by remember { mutableStateOf(memory.all()) }
     var face by remember { mutableStateOf(settings.face) }
+    var showText by remember { mutableStateOf(settings.showText) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
     var gTts by remember { mutableStateOf(settings.geminiTts) }
     var gVoice by remember { mutableStateOf(settings.geminiVoice) }
@@ -1053,6 +1054,11 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 "Arc: " + if (face == 1) "Maci (koppints a váltáshoz)" else "Robotszem (koppints a váltáshoz)",
                 style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
                 modifier = Modifier.clickable { face = 1 - face; settings.face = face }.padding(vertical = 6.dp),
+            )
+            BasicText(
+                "Szöveg és hibajelzés a képernyőn: " + if (showText) "BE" else "KI (csak beszél)",
+                style = TextStyle(color = if (showText) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { showText = !showText; settings.showText = showText }.padding(vertical = 6.dp),
             )
             BasicText("Gemini API-kulcs (Google AI Studio)", style = label)
             BasicTextField(
@@ -1231,7 +1237,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(20.dp)
                             .clickable { showSettings = true },
                     )
-                    BasicText(
+                    if (settings.showText) BasicText(
                         text = (if (ui.online) "online" else "offline") +
                             (if (reason.isNotBlank()) " (" + reason + ")" else "") +
                             (if (ui.continuous) " · folyamatos" else "") +
