@@ -14,6 +14,9 @@ import java.util.Locale
 
 /** A társ által használható telefonos műveletek (Gemini függvényhívás). */
 class Tools(private val ctx: Context) {
+    private val memory = Memory(ctx)
+    fun memoryText(): String = memory.promptText()
+
 
     private fun str(desc: String) = JSONObject().put("type", "STRING").put("description", desc)
     private fun int(desc: String) = JSONObject().put("type", "INTEGER").put("description", desc)
@@ -67,6 +70,18 @@ class Tools(private val ctx: Context) {
         )
         .put(
             fn(
+                "remember_fact", "Tartós jegyzet a felhasználóról (név, család, szokás, kedvenc, fontos tény). Akkor használd, ha kéri, hogy jegyezd meg, vagy ha magától mond ilyet.",
+                JSONObject().put("fact", str("A megjegyzendő tény, rövid magyar mondat")), listOf("fact")
+            )
+        )
+        .put(
+            fn(
+                "forget_fact", "Jegyzet törlése, ha a felhasználó kéri, hogy felejts el valamit.",
+                JSONObject().put("about", str("A törlendő jegyzet kulcsszava")), listOf("about")
+            )
+        )
+        .put(
+            fn(
                 "dial", "A tárcsázó megnyitása egy telefonszámmal. A hívást a felhasználó indítja el.",
                 JSONObject().put("number", str("A telefonszám")), listOf("number")
             )
@@ -107,6 +122,8 @@ class Tools(private val ctx: Context) {
             }
             "get_weather" -> weather(a.getString("place"), a.optInt("days", 3))
             "open_app" -> openApp(a.getString("name"))
+            "remember_fact" -> memory.add(a.getString("fact"))
+            "forget_fact" -> memory.remove(a.getString("about"))
             "dial" -> {
                 val n = a.getString("number").trim()
                 require(Regex("[+0-9 ()/-]{3,25}").matches(n)) { "Érvénytelen telefonszám." }

@@ -111,7 +111,9 @@ const val SYSTEM_PROMPT =
         "természetesen, felolvasásra alkalmas módon (nincs felsorolás, nincs emoji, nincs formázás). " +
         "Időjáráshoz a get_weather eszközt használd, egyéb aktuális információhoz a web_search eszközt. Ha a felhasználó időzítőt, ébresztőt, " +
         "alkalmazásnyitást vagy tárcsázást kér, használd a megfelelő eszközt. Csak azt mondd, hogy " +
-        "megcsináltad, amit az eszköz eredménye sikeresnek jelzett; hibánál mondd el röviden, mi nem sikerült."
+        "megcsináltad, amit az eszköz eredménye sikeresnek jelzett; hibánál mondd el röviden, mi nem sikerült. " +
+        "Ha a felhasználó azt kéri, hogy jegyezz meg valamit, vagy tartós tényt mond magáról (név, család, szokás, kedvenc), " +
+        "használd a remember_fact eszközt; ha elfelejtetni kér valamit, a forget_fact-ot."
 
 /* ===================== Agy ===================== */
 
@@ -154,7 +156,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
 
             repeat(MAX_ROUNDS) {
                 val body = JSONObject()
-                    .put("systemInstruction", systemInstruction(SYSTEM_PROMPT + " A mostani helyi idő: " + nowText() + "."))
+                    .put("systemInstruction", systemInstruction(SYSTEM_PROMPT + " A mostani helyi idő: " + nowText() + "." + tools.memoryText()))
                     .put("contents", contents)
                     .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools.declarations)))
                 val t0 = System.currentTimeMillis()
@@ -338,6 +340,8 @@ class HybridBrain(
     private val context: Context,
     private val cloud: Brain,
     private val local: Brain,
+    private val backup: Brain? = null,
+    private val settings: Settings? = null,
 ) : Brain {
     @Volatile
     var lastUsedOnline = true
@@ -370,6 +374,21 @@ class HybridBrain(
                 throw e
             } catch (e: Exception) {
                 lastError = reason(e)
+            }
+            // Tartalék felhős agy (ha van kulcsa): a Gemini hibája után ezzel próbálkozunk.
+            if (backup != null && settings?.groqKey?.isNotBlank() == true) {
+                try {
+                    val r = withTimeout(20_000) { backup.reply(history, userText) }
+                    lastUsedOnline = true
+                    lastError = "Gemini: $lastError → tartalék agy válaszolt"
+                    return r
+                } catch (_: TimeoutCancellationException) {
+                    lastError += " | tartalék: időtúllépés"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError += " | tartalék: " + reason(e)
+                }
             }
         } else {
             lastError = "nincs internet"
@@ -567,7 +586,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val tools = Tools(app)
     private val commands = LocalCommands(tools)
     private val cloud = CloudBrain(settings, tools)
-    private val brain = HybridBrain(app, cloud, LocalBrain())
+    private val brain = HybridBrain(app, cloud, LocalBrain(), OpenAiBrain(settings, tools), settings)
     init {
         viewModelScope.launch(Dispatchers.IO) { CloudBrain.warmUp() }
         cloud.onStatus = { msg -> _state.value = _state.value.copy(subtitle = msg) }
@@ -756,9 +775,12 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
 /* ===================== Beállítások ===================== */
 
 @Composable
-fun SettingsScreen(settings: Settings, voices: List<String>, voiceNote: String, onPreview: () -> Unit, onDone: () -> Unit) {
+fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, onDone: () -> Unit) {
     var key by remember { mutableStateOf(settings.apiKey) }
     var model by remember { mutableStateOf(settings.model) }
+    var gKey by remember { mutableStateOf(settings.groqKey) }
+    var gModel by remember { mutableStateOf(settings.groqModel) }
+    var facts by remember { mutableStateOf(memory.all()) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
     var gTts by remember { mutableStateOf(settings.geminiTts) }
     var gVoice by remember { mutableStateOf(settings.geminiVoice) }
@@ -787,6 +809,23 @@ fun SettingsScreen(settings: Settings, voices: List<String>, voiceNote: String, 
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
+            BasicText("Tartalék agy: Groq API-kulcs (console.groq.com, ingyenes; üres = nincs tartalék)", style = label)
+            BasicTextField(
+                value = gKey, onValueChange = { gKey = it }, singleLine = true,
+                textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+            )
+            BasicText("Tartalék modell", style = label)
+            BasicTextField(
+                value = gModel, onValueChange = { gModel = it }, singleLine = true,
+                textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+            )
+            BasicText("Amit rólad tudok (${facts.size} jegyzet) — koppints a törléséhez", style = label)
+            facts.forEach { f ->
+                BasicText("• $f", style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
+                    modifier = Modifier.clickable { memory.remove(f); facts = memory.all() }.padding(vertical = 3.dp))
+            }
 
             BasicText(
                 "Gemini hang (természetesebb, de a Gemini-kvótát használja): " + if (gTts) "BE" else "KI",
@@ -865,6 +904,8 @@ fun SettingsScreen(settings: Settings, voices: List<String>, voiceNote: String, 
                 modifier = Modifier.clickable {
                     settings.apiKey = key
                     settings.model = model
+                    settings.groqKey = gKey
+                    settings.groqModel = gModel
                     onDone()
                 }.padding(vertical = 8.dp),
             )
@@ -897,7 +938,7 @@ class MainActivity : ComponentActivity() {
             val voiceNote by vm.voiceNote.collectAsState()
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
-                SettingsScreen(settings, vm.voiceList(), voiceNote, { vm.previewVoice() }) { showSettings = false }
+                SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }) { showSettings = false }
             } else {
                 Box(
                     Modifier

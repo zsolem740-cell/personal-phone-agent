@@ -38,7 +38,16 @@ class Settings(context: Context) {
         get() = prefs.getString("tts_model", DEFAULT_TTS_MODEL).orEmpty().ifBlank { DEFAULT_TTS_MODEL }
         set(v) = prefs.edit().putString("tts_model", v.trim()).apply()
 
+    var groqKey: String
+        get() = prefs.getString("groq_key", "").orEmpty()
+        set(v) = prefs.edit().putString("groq_key", v.trim()).apply()
+
+    var groqModel: String
+        get() = prefs.getString("groq_model", DEFAULT_GROQ).orEmpty().ifBlank { DEFAULT_GROQ }
+        set(v) = prefs.edit().putString("groq_model", v.trim()).apply()
+
     companion object {
+        const val DEFAULT_GROQ = "llama-3.3-70b-versatile"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
     }
