@@ -1,4 +1,0 @@
-# Másold át local.properties néven (az Android Studio az sdk.dir sort magától beírja).
-# A local.properties ne kerüljön verziókezelésbe.
-GEMINI_API_KEY=IDE_A_KULCS
-GEMINI_MODEL=gemini-flash-latest

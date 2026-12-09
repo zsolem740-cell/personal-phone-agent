@@ -1,16 +1,9 @@
-import java.util.Properties
-
 val keystorePath: String? = System.getenv("KEYSTORE_PATH")
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-}
-
-val localProps = Properties().apply {
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
@@ -23,9 +16,6 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"
-        fun quoted(v: String) = "\"" + v.trim().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        buildConfigField("String", "GEMINI_API_KEY", quoted(localProps.getProperty("GEMINI_API_KEY", "")))
-        buildConfigField("String", "GEMINI_MODEL", quoted(localProps.getProperty("GEMINI_MODEL", "gemini-flash-latest")))
     }
 
     if (keystorePath != null) {
@@ -44,7 +34,6 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true
     }
 
     compileOptions {

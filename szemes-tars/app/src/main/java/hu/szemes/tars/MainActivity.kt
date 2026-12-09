@@ -25,6 +25,15 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -34,7 +43,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,9 +95,11 @@ data class UiState(
 data class Message(val fromUser: Boolean, val text: String)
 
 const val SYSTEM_PROMPT =
-    "Barátságos, okos, kíváncsi asztali társ vagy. Magyarul beszélsz, röviden (1-3 mondat), " +
+    "Barátságos, okos, kíváncsi telefonos társ vagy. Magyarul beszélsz, röviden (1-3 mondat), " +
         "természetesen, felolvasásra alkalmas módon (nincs felsorolás, nincs emoji, nincs formázás). " +
-        "Ha aktuális információ kell, használd a keresést. Kérdezz vissza, ha érdekes a téma."
+        "Aktuális információhoz használd a web_search eszközt. Ha a felhasználó időzítőt, ébresztőt, " +
+        "alkalmazásnyitást vagy tárcsázást kér, használd a megfelelő eszközt. Csak azt mondd, hogy " +
+        "megcsináltad, amit az eszköz eredménye sikeresnek jelzett; hibánál mondd el röviden, mi nem sikerült."
 
 /* ===================== Agy ===================== */
 
@@ -97,57 +107,109 @@ interface Brain {
     suspend fun reply(history: List<Message>, userText: String): String
 }
 
-/** Felhős Gemini (REST), Google Search támogatással. */
-class CloudBrain(private val apiKey: String, private val model: String) : Brain {
+/** Felhős Gemini (REST, generateContent), függvényhívással (telefonos eszközök) és Google kereséssel. */
+class CloudBrain(private val settings: Settings, private val tools: Tools) : Brain {
+
+    private fun textContent(role: String, text: String) =
+        JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", text)))
+
+    private fun systemInstruction(text: String) =
+        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))
 
     override suspend fun reply(history: List<Message>, userText: String): String =
         withContext(Dispatchers.IO) {
-            require(apiKey.isNotBlank()) { "Nincs API-kulcs" }
+            val key = settings.apiKey
+            require(key.isNotBlank()) { "Nincs API-kulcs" }
+            val model = settings.model
 
             val contents = JSONArray()
-            (history.takeLast(20) + Message(true, userText)).forEach { m ->
-                contents.put(
-                    JSONObject()
-                        .put("role", if (m.fromUser) "user" else "model")
-                        .put("parts", JSONArray().put(JSONObject().put("text", m.text)))
-                )
+            (history.takeLast(20) + Message(true, userText)).forEach {
+                contents.put(textContent(if (it.fromUser) "user" else "model", it.text))
             }
-            val body = JSONObject()
-                .put(
-                    "systemInstruction",
-                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT)))
-                )
-                .put("contents", contents)
-                .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
 
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 6000
-                readTimeout = 12000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("x-goog-api-key", apiKey)
-            }
-            // Megszakításkor (pl. időtúllépés) a blokkoló olvasás is álljon le.
-            val handle = coroutineContext.job.invokeOnCompletion { if (it != null) conn.disconnect() }
-            try {
-                conn.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (conn.responseCode !in 200..299) {
-                    val err = conn.errorStream?.bufferedReader()?.readText().orEmpty()
-                    error("HTTP ${conn.responseCode} $err")
+            repeat(MAX_ROUNDS) {
+                val body = JSONObject()
+                    .put("systemInstruction", systemInstruction(SYSTEM_PROMPT))
+                    .put("contents", contents)
+                    .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools.declarations)))
+                val cand = post(key, model, body).getJSONArray("candidates").getJSONObject(0)
+                val content = cand.optJSONObject("content") ?: error("Üres válasz")
+                val parts = content.optJSONArray("parts") ?: error("Üres válasz")
+                val items = (0 until parts.length()).map { parts.getJSONObject(it) }
+                val calls = items.filter { it.has("functionCall") }
+
+                if (calls.isEmpty()) {
+                    val text = items.filter { !it.optBoolean("thought") }
+                        .joinToString("") { it.optString("text") }.trim()
+                    return@withContext text.ifBlank { error("Üres válasz") }
                 }
-                val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                val parts = json.getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts")
-                buildString {
-                    for (i in 0 until parts.length()) append(parts.getJSONObject(i).optString("text"))
-                }.trim().ifBlank { error("Üres válasz") }
-            } finally {
-                handle.dispose()
-                conn.disconnect()
+
+                // A modell válaszát változatlanul visszaadjuk (a gondolati aláírásokkal együtt).
+                contents.put(content)
+                val results = JSONArray()
+                for (c in calls) {
+                    val fc = c.getJSONObject("functionCall")
+                    val name = fc.getString("name")
+                    val args = fc.optJSONObject("args") ?: JSONObject()
+                    val out = if (name == "web_search") search(key, model, args.optString("query"))
+                    else tools.execute(name, args)
+                    results.put(
+                        JSONObject().put(
+                            "functionResponse",
+                            JSONObject().put("name", name).put("response", JSONObject().put("result", out))
+                        )
+                    )
+                }
+                contents.put(JSONObject().put("role", "user").put("parts", results))
             }
+            error("Túl sok egymás utáni eszközhívás")
         }
+
+    /** Külön kérés a Google kereséssel (a keresés nem keveredik a saját eszközökkel). */
+    private suspend fun search(key: String, model: String, query: String): String = try {
+        val body = JSONObject()
+            .put("systemInstruction", systemInstruction("Válaszolj tömören, magyarul, tényszerűen."))
+            .put("contents", JSONArray().put(textContent("user", query)))
+            .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+        val parts = post(key, model, body).getJSONArray("candidates").getJSONObject(0)
+            .getJSONObject("content").getJSONArray("parts")
+        buildString {
+            for (i in 0 until parts.length()) append(parts.getJSONObject(i).optString("text"))
+        }.trim().ifBlank { "A keresés nem hozott eredményt." }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        "A keresés nem sikerült: ${e.message}"
+    }
+
+    private suspend fun post(key: String, model: String, body: JSONObject): JSONObject {
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 6000
+            readTimeout = 12000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("x-goog-api-key", key)
+        }
+        // Megszakításkor (pl. időtúllépés) a blokkoló olvasás is álljon le.
+        val handle = coroutineContext.job.invokeOnCompletion { if (it != null) conn.disconnect() }
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (conn.responseCode !in 200..299) {
+                val err = conn.errorStream?.bufferedReader()?.readText().orEmpty()
+                error("HTTP ${conn.responseCode} ${err.take(300)}")
+            }
+            return JSONObject(conn.inputStream.bufferedReader().readText())
+        } finally {
+            handle.dispose()
+            conn.disconnect()
+        }
+    }
+
+    private companion object {
+        const val MAX_ROUNDS = 4
+    }
 }
 
 /** Helyi Gemini Nano (ML Kit Prompt API), internet nélkül. */
@@ -305,7 +367,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val output = SpeechOutput(app)
     private val brain = HybridBrain(
         app,
-        CloudBrain(BuildConfig.GEMINI_API_KEY, BuildConfig.GEMINI_MODEL),
+        CloudBrain(Settings(app), Tools(app)),
         LocalBrain(),
     )
     private val history = mutableListOf<Message>()
@@ -450,11 +512,51 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
     }
 }
 
+/* ===================== Beállítások ===================== */
+
+@Composable
+fun SettingsScreen(settings: Settings, onDone: () -> Unit) {
+    var key by remember { mutableStateOf(settings.apiKey) }
+    var model by remember { mutableStateOf(settings.model) }
+    val fieldStyle = TextStyle(color = Color.White, fontSize = 16.sp)
+    Box(Modifier.fillMaxSize().background(Color.Black).padding(24.dp)) {
+        Column(Modifier.align(Alignment.Center), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            BasicText("Gemini API-kulcs (Google AI Studio)", style = TextStyle(color = Color.White, fontSize = 15.sp))
+            BasicTextField(
+                value = key, onValueChange = { key = it }, singleLine = true,
+                textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+            )
+            BasicText("Modell", style = TextStyle(color = Color.White, fontSize = 15.sp))
+            BasicTextField(
+                value = model, onValueChange = { model = it }, singleLine = true,
+                textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+            )
+            BasicText(
+                "Az ingyenes szinten a Google a tartalmat felhasználhatja a termékei fejlesztésére. " +
+                    "A kulcs csak ezen a telefonon tárolódik.",
+                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+            )
+            BasicText(
+                "Mentés",
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 18.sp),
+                modifier = Modifier.clickable {
+                    settings.apiKey = key
+                    settings.model = model
+                    onDone()
+                }.padding(vertical = 8.dp),
+            )
+        }
+    }
+}
+
 /* ===================== Activity ===================== */
 
 class MainActivity : ComponentActivity() {
     private val vm: ConversationViewModel by viewModels()
     private var micGranted = false
+    private val settings by lazy { Settings(this) }
 
     private val micPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -469,25 +571,36 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val ui by vm.state.collectAsState()
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onTap = { vm.onTap(micGranted) },
-                            onLongPress = { vm.onLongPress(micGranted) },
-                        )
-                    }
-            ) {
-                EyesCanvas(ui.mood)
-                BasicText(
-                    text = (if (ui.online) "online" else "offline") +
-                        (if (ui.continuous) " · folyamatos" else "") +
-                        (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
-                    style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
-                )
+            var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
+            if (showSettings) {
+                SettingsScreen(settings) { showSettings = false }
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { vm.onTap(micGranted) },
+                                onLongPress = { vm.onLongPress(micGranted) },
+                            )
+                        }
+                ) {
+                    EyesCanvas(ui.mood)
+                    BasicText(
+                        text = "beállítások",
+                        style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(20.dp)
+                            .clickable { showSettings = true },
+                    )
+                    BasicText(
+                        text = (if (ui.online) "online" else "offline") +
+                            (if (ui.continuous) " · folyamatos" else "") +
+                            (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
+                        style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
+                    )
+                }
             }
         }
     }
