@@ -120,6 +120,9 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
     @Volatile
     var onStatus: ((String) -> Unit)? = null
 
+    private fun nowText(): String =
+        java.text.SimpleDateFormat("yyyy. MM. dd., EEEE, HH:mm", Locale.forLanguageTag("hu-HU")).format(java.util.Date())
+
     private fun textContent(role: String, text: String) =
         JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", text)))
 
@@ -133,6 +136,8 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
             val model = settings.model
             val times = mutableListOf<Long>()
             val firstBytes = mutableListOf<Long>()
+            var badRounds = 0
+            val toolNotes = mutableListOf<String>()
             lastTrace = ""
             hedges = 0
 
@@ -143,7 +148,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
 
             repeat(MAX_ROUNDS) {
                 val body = JSONObject()
-                    .put("systemInstruction", systemInstruction(SYSTEM_PROMPT))
+                    .put("systemInstruction", systemInstruction(SYSTEM_PROMPT + " A mostani helyi idő: " + nowText() + "."))
                     .put("contents", contents)
                     .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools.declarations)))
                 val t0 = System.currentTimeMillis()
@@ -151,17 +156,28 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
                 times += System.currentTimeMillis() - t0
                 firstBytes += lastFirstByteMs
                 val cand = resp.getJSONArray("candidates").getJSONObject(0)
-                val content = cand.optJSONObject("content") ?: error("Üres válasz")
-                val parts = content.optJSONArray("parts") ?: error("Üres válasz")
+                val finish = cand.optString("finishReason")
+                if (finish == "MALFORMED_FUNCTION_CALL") {
+                    badRounds++
+                    return@repeat // hibás eszközhívás: ugyanazt a kérést újra elküldjük
+                }
+                val content = cand.optJSONObject("content") ?: error("Üres válasz" + if (finish.isNotBlank()) " ($finish)" else "")
+                val parts = content.optJSONArray("parts") ?: error("Üres válasz" + if (finish.isNotBlank()) " ($finish)" else "")
                 val items = (0 until parts.length()).map { parts.getJSONObject(it) }
                 val calls = items.filter { it.has("functionCall") }
 
                 if (calls.isEmpty()) {
                     lastTrace = "kérések: " + times.joinToString(" + ") { "%.1f s".format(it / 1000.0) } + " · első bájt: " + firstBytes.joinToString(" + ") { "%.1f s".format(it / 1000.0) } +
-                        (if (hedges > 0) " · újrapróba×$hedges" else "") + " [$model]"
+                        (if (hedges > 0) " · újrapróba×$hedges" else "") +
+                        (if (badRounds > 0) " · hibás válasz×$badRounds" else "") +
+                        (if (toolNotes.isNotEmpty()) " · " + toolNotes.joinToString(" | ") else "") + " [$model]"
                     val text = items.filter { !it.optBoolean("thought") }
                         .joinToString("") { it.optString("text") }.trim()
-                    return@withContext text.ifBlank { error("Üres válasz") }
+                    if (text.none { it.isLetter() }) {
+                        badRounds++ // értelmetlen, betű nélküli válasz (pl. ")}"): újrapróba
+                        return@repeat
+                    }
+                    return@withContext text
                 }
 
                 // A modell válaszát változatlanul visszaadjuk (a gondolati aláírásokkal együtt).
@@ -176,7 +192,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
                     val out = if (name == "web_search") search(key, model, args.optString("query"))
                     else tools.execute(name, args)
                     times += System.currentTimeMillis() - t1
-                    lastTrace += ""
+                    toolNotes += name + ": " + out.take(60).replace('\n', ' ')
                     results.put(
                         JSONObject().put(
                             "functionResponse",
@@ -186,7 +202,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
                 }
                 contents.put(JSONObject().put("role", "user").put("parts", results))
             }
-            error("Túl sok egymás utáni eszközhívás")
+            error(if (badRounds > 0) "a modell hibás választ adott ($badRounds×)" else "Túl sok egymás utáni eszközhívás")
         }
 
     /** Külön kérés a Google kereséssel (a keresés nem keveredik a saját eszközökkel). */
@@ -254,7 +270,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
     }
 
     companion object {
-        private const val MAX_ROUNDS = 4
+        private const val MAX_ROUNDS = 6
         private const val HEDGE_MS = 2500L
 
         /** Hányszor indult párhuzamos újrapróba az aktuális válasznál (diagnosztika). */
