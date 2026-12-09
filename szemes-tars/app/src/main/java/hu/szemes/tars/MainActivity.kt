@@ -512,8 +512,9 @@ class SpeechOutput(context: Context, private val settings: Settings) {
     private suspend fun speakInner(text: String) {
         if (settings.geminiTts && settings.apiKey.isNotBlank()) {
             try {
+                _note.value = "Gemini hang kéri: ${settings.geminiVoice}…"
                 val audio = withTimeout(20_000) { gemini.synth(text) }
-                _note.value = ""
+                _note.value = "Gemini hang szól: ${settings.geminiVoice}"
                 gemini.play(audio)
                 return
             } catch (_: TimeoutCancellationException) {
@@ -523,8 +524,6 @@ class SpeechOutput(context: Context, private val settings: Settings) {
             } catch (e: Exception) {
                 _note.value = "Gemini hang: " + (e.message ?: e.javaClass.simpleName).take(110) + " (rendszerhang)"
             }
-        } else {
-            _note.value = ""
         }
         speakSystem(text)
     }
@@ -536,6 +535,8 @@ class SpeechOutput(context: Context, private val settings: Settings) {
             return@suspendCancellableCoroutine
         }
         applyVoice()
+        val used = engine.voice?.name ?: "alapértelmezett"
+        if (!_note.value.startsWith("Gemini hang:")) _note.value = "Rendszerhang szól: $used"
         val id = UUID.randomUUID().toString()
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
@@ -755,7 +756,7 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
 /* ===================== Beállítások ===================== */
 
 @Composable
-fun SettingsScreen(settings: Settings, voices: List<String>, onPreview: () -> Unit, onDone: () -> Unit) {
+fun SettingsScreen(settings: Settings, voices: List<String>, voiceNote: String, onPreview: () -> Unit, onDone: () -> Unit) {
     var key by remember { mutableStateOf(settings.apiKey) }
     var model by remember { mutableStateOf(settings.model) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
@@ -771,6 +772,9 @@ fun SettingsScreen(settings: Settings, voices: List<String>, onPreview: () -> Un
             Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (voiceNote.isNotBlank()) {
+                BasicText(voiceNote, style = TextStyle(color = Color(0xFFFFD27C), fontSize = 14.sp))
+            }
             BasicText("Gemini API-kulcs (Google AI Studio)", style = label)
             BasicTextField(
                 value = key, onValueChange = { key = it }, singleLine = true,
@@ -893,7 +897,7 @@ class MainActivity : ComponentActivity() {
             val voiceNote by vm.voiceNote.collectAsState()
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
-                SettingsScreen(settings, vm.voiceList(), { vm.previewVoice() }) { showSettings = false }
+                SettingsScreen(settings, vm.voiceList(), voiceNote, { vm.previewVoice() }) { showSettings = false }
             } else {
                 Box(
                     Modifier
