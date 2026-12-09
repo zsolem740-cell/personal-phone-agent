@@ -104,13 +104,42 @@ import kotlin.random.Random
 
 /* ===================== Modellek ===================== */
 
-enum class Mood { NEUTRAL, LISTENING, THINKING, SPEAKING, HAPPY, SAD, SURPRISED }
+enum class Mood { NEUTRAL, LISTENING, THINKING, SPEAKING, HAPPY, SAD, SURPRISED, LOVE, LAUGH, WINK, SLEEPY, ANGRY }
+
+/** A válasz elején álló [hangulat] címke leválasztása; visszaadja a hangulatot és a tiszta szöveget. */
+fun parseEmotion(raw: String): Pair<Mood, String> {
+    val m = Regex("^\\s*\\[([^\\]]{2,14})\\]\\s*").find(raw) ?: return Mood.NEUTRAL to raw
+    val mood = when (m.groupValues[1].trim().lowercase()) {
+        "vidám", "vidam", "boldog" -> Mood.HAPPY
+        "szomorú", "szomoru" -> Mood.SAD
+        "meglepett" -> Mood.SURPRISED
+        "szeretet", "szerelem" -> Mood.LOVE
+        "nevet", "kacag" -> Mood.LAUGH
+        "kacsint" -> Mood.WINK
+        "morcos", "dühös", "duhos" -> Mood.ANGRY
+        "gondolkodó", "gondolkodo" -> Mood.THINKING
+        else -> Mood.NEUTRAL
+    }
+    val rest = raw.removeRange(m.range).trim()
+    return mood to rest.ifBlank { raw }
+}
+
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHeart(c: Offset, size: Float, color: Color) {
+    val p = Path().apply {
+        moveTo(c.x, c.y + size * 0.55f)
+        cubicTo(c.x - size * 1.1f, c.y - size * 0.1f, c.x - size * 0.6f, c.y - size * 0.85f, c.x, c.y - size * 0.3f)
+        cubicTo(c.x + size * 0.6f, c.y - size * 0.85f, c.x + size * 1.1f, c.y - size * 0.1f, c.x, c.y + size * 0.55f)
+        close()
+    }
+    drawPath(p, color)
+}
 
 data class UiState(
     val mood: Mood = Mood.NEUTRAL,
     val subtitle: String = "",
     val online: Boolean = true,
     val continuous: Boolean = false,
+    val emotion: Mood = Mood.NEUTRAL,
 )
 
 data class Message(val fromUser: Boolean, val text: String)
@@ -124,7 +153,10 @@ const val SYSTEM_PROMPT =
         "Ha a felhasználó azt kéri, hogy jegyezz meg valamit, vagy tartós tényt mond magáról (név, család, szokás, kedvenc), " +
         "használd a remember_fact eszközt; ha elfelejtetni kér valamit, a forget_fact-ot. " +
         "Naptár kérdéshez a get_calendar, új eseményhez az add_event, telefonszámhoz a find_contact eszközt használd. " +
-        "Nehéz, elemzős vagy tervezős kérdésnél használhatod a think_hard eszközt, egyszerűnél ne."
+        "Nehéz, elemzős vagy tervezős kérdésnél használhatod a think_hard eszközt, egyszerűnél ne. " +
+        "A végső válaszod elejére mindig írj egy hangulatcímkét szögletes zárójelben, ami illik a válaszhoz: " +
+        "[vidám], [szomorú], [meglepett], [szeretet], [nevet], [kacsint], [morcos], [gondolkodó] vagy [semleges]. " +
+        "A címkét nem kell kimondani."
 
 /* ===================== Agy ===================== */
 
@@ -697,14 +729,15 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.value = UiState(Mood.THINKING, heard, brain.lastUsedOnline, continuous)
         val tBrain = System.currentTimeMillis()
-        val answer = brain.reply(history, heard)
+        val answerRaw = brain.reply(history, heard)
+        val (emotion, answer) = parseEmotion(answerRaw)
         _reason.value = brain.lastError
         _timing.value = "agy összesen: %.1f s · %s".format((System.currentTimeMillis() - tBrain) / 1000.0, CloudBrain.lastTrace)
         history += Message(true, heard)
-        history += Message(false, answer)
+        history += Message(false, answerRaw)
         while (history.size > 40) history.removeAt(0)
 
-        _state.value = UiState(Mood.SPEAKING, answer, brain.lastUsedOnline, continuous)
+        _state.value = UiState(Mood.SPEAKING, answer, brain.lastUsedOnline, continuous, emotion)
         output.speak(answer)
         _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         return true
@@ -724,7 +757,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 /* ===================== Szem ===================== */
 
 @Composable
-fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) {
+fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL) {
+    val look = if (mood == Mood.SPEAKING && emotion != Mood.NEUTRAL) emotion else mood
+    val talking = mood == Mood.SPEAKING
     val gx by animateFloatAsState(gaze?.x ?: 0f, tween(250), label = "gx")
     val gy by animateFloatAsState(gaze?.y ?: 0f, tween(250), label = "gy")
     val track by animateFloatAsState(if (gaze != null) 1f else 0f, tween(400), label = "track")
@@ -754,13 +789,20 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) 
         infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "spin"
     )
 
-    val openness = when (mood) {
+    val openness = when (look) {
         Mood.SURPRISED -> 1.15f
         Mood.SAD, Mood.THINKING -> 0.8f
         Mood.HAPPY -> 0.7f
+        Mood.LAUGH -> 0.35f
+        Mood.SLEEPY -> 0.45f
+        Mood.ANGRY -> 0.85f
         else -> 1f
     }
-    val eyeColor = when (mood) {
+    val eyeColor = when (look) {
+        Mood.LOVE -> Color(0xFFFF7CA8)
+        Mood.LAUGH -> Color(0xFFFFE27C)
+        Mood.ANGRY -> Color(0xFFFF7C6B)
+        Mood.SLEEPY -> Color(0xFF7C8FA8)
         Mood.LISTENING -> Color(0xFF7CD4FF)
         Mood.THINKING -> Color(0xFFFFD27C)
         Mood.SAD -> Color(0xFF9AA7FF)
@@ -773,9 +815,9 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) 
         val eyeH = minOf(size.height * 0.40f, eyeW * 3.1f)
         val cy = size.height / 2
         val sy = openness * blink.value.coerceAtLeast(0.04f) * scale
-        listOf(size.width * 0.26f, size.width * 0.74f).forEach { cx ->
+        listOf(size.width * 0.26f, size.width * 0.74f).forEachIndexed { idx, cx ->
             val c = Offset(cx, cy)
-            withTransform({ scale(1f, sy, c) }) {
+            withTransform({ scale(1f, if (look == Mood.WINK && idx == 1) 0.05f else sy, c) }) {
                 val left = cx - eyeW / 2
                 val top = cy - eyeH / 2
                 // lágy fénykör az egész szem körül
@@ -813,7 +855,7 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) 
                 val irisR = eyeW * 0.46f
                 val dx: Float
                 val dy: Float
-                if (mood == Mood.THINKING) {
+                if (look == Mood.THINKING) {
                     dx = cos(spin) * eyeW * 0.08f
                     dy = sin(spin) * eyeW * 0.08f
                 } else {
@@ -839,13 +881,24 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) 
                 }
                 drawCircle(Color(0xFF0E7A62), irisR, ic, style = Stroke(eyeW * 0.02f))
                 // pupilla
-                drawCircle(Color.Black, irisR * 0.46f, ic)
+                if (look == Mood.LOVE) drawHeart(ic, irisR * 0.62f, Color(0xFFFF4F8B)) else drawCircle(Color.Black, irisR * 0.46f, ic)
                 // csillanás a pupillán és az üvegen
                 drawCircle(Color.White.copy(alpha = 0.85f), irisR * 0.1f, Offset(ic.x - irisR * 0.18f, ic.y - irisR * 0.18f))
                 drawOval(
                     Color.White.copy(alpha = 0.16f),
                     Offset(left + eyeW * 0.14f, top + eyeH * 0.05f), Size(eyeW * 0.22f, eyeH * 0.30f),
                 )
+                if (look == Mood.ANGRY) {
+                    val inner = if (idx == 0) left + eyeW + 6f else left - 6f
+                    val outer = if (idx == 0) left - 6f else left + eyeW + 6f
+                    val lid = Path().apply {
+                        moveTo(outer, top - 6f)
+                        lineTo(inner, top - 6f)
+                        lineTo(inner, top + eyeH * 0.30f)
+                        close()
+                    }
+                    drawPath(lid, Color(0xFF02080A))
+                }
             }
         }
         // száj
@@ -860,20 +913,22 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) 
             drawPath(path, eyeColor.copy(alpha = 0.25f), style = Stroke(sw * 3f, cap = StrokeCap.Round))
             drawPath(path, eyeColor, style = Stroke(sw, cap = StrokeCap.Round))
         }
-        when (mood) {
-            Mood.SPEAKING -> {
-                val h = mw * (0.08f + 0.34f * talk)
+        when {
+            talking || look == Mood.LAUGH -> {
+                val h = mw * (0.08f + 0.34f * (if (talking) talk else 0.9f))
                 val w = mw * 0.55f
                 drawOval(Color(0xFF031512), Offset(mc.x - w / 2, mc.y - h / 2), Size(w, h))
                 drawOval(eyeColor, Offset(mc.x - w / 2, mc.y - h / 2), Size(w, h), style = Stroke(sw))
             }
-            Mood.SURPRISED -> {
+            look == Mood.SURPRISED -> {
                 drawCircle(eyeColor.copy(alpha = 0.25f), mw * 0.15f, mc, style = Stroke(sw * 3f))
                 drawCircle(eyeColor, mw * 0.15f, mc, style = Stroke(sw))
             }
-            Mood.HAPPY -> line(curve(mw * 0.55f, mw * 0.5f))
-            Mood.SAD -> line(curve(-mw * 0.35f, mw * 0.3f))
-            Mood.THINKING -> line(curve(0f, mw * 0.18f, shift = mw * 0.2f))
+            look == Mood.HAPPY || look == Mood.LOVE || look == Mood.WINK -> line(curve(mw * 0.55f, mw * 0.5f))
+            look == Mood.SAD -> line(curve(-mw * 0.35f, mw * 0.3f))
+            look == Mood.ANGRY -> line(curve(-mw * 0.25f, mw * 0.3f))
+            look == Mood.SLEEPY -> line(curve(0f, mw * 0.15f))
+            look == Mood.THINKING -> line(curve(0f, mw * 0.18f, shift = mw * 0.2f))
             else -> line(curve(mw * 0.14f, mw * 0.34f))
         }
     }
@@ -882,7 +937,9 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) 
 /* ===================== Maci arc ===================== */
 
 @Composable
-fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) {
+fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL) {
+    val look = if (mood == Mood.SPEAKING && emotion != Mood.NEUTRAL) emotion else mood
+    val talking = mood == Mood.SPEAKING
     val gx by animateFloatAsState(gaze?.x ?: 0f, tween(250), label = "gx")
     val gy by animateFloatAsState(gaze?.y ?: 0f, tween(250), label = "gy")
     val track by animateFloatAsState(if (gaze != null) 1f else 0f, tween(400), label = "track")
@@ -958,18 +1015,25 @@ fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) 
                 cy + gh * 0.03f + gy * gw * 0.10f * track,
             )
             val sy = blink.value.coerceAtLeast(0.05f) *
-                (if (mood == Mood.HAPPY) 0.8f else if (mood == Mood.SURPRISED) 1.1f else 1f)
+                (if (look == Mood.WINK && idx == 1) 0.05f else when (look) {
+                    Mood.HAPPY -> 0.8f
+                    Mood.SURPRISED -> 1.1f
+                    Mood.LAUGH -> 0.3f
+                    Mood.SLEEPY -> 0.45f
+                    Mood.ANGRY -> 0.9f
+                    else -> 1f
+                })
             withTransform({ scale(1f, sy, ec) }) {
                 drawCircle(Color(0xFF1C3B2F), er * 1.2f, ec)
                 drawCircle(gold, er * 1.2f, ec, style = Stroke(gw * 0.015f))
                 drawCircle(Color(0xFF26493C), er * 1.05f, ec, style = Stroke(gw * 0.025f))
-                val irisCenter = if (mood == Mood.THINKING) Offset(ec.x + cos(spin) * er * 0.12f, ec.y + sin(spin) * er * 0.12f) else ec
+                val irisCenter = if (look == Mood.THINKING) Offset(ec.x + cos(spin) * er * 0.12f, ec.y + sin(spin) * er * 0.12f) else ec
                 drawCircle(
                     Brush.radialGradient(listOf(Color(0xFFE0A64A), Color(0xFFB97A24), Color(0xFF5A3511)), irisCenter, er * 0.9f),
                     er * 0.9f, irisCenter,
                 )
-                val pupil = er * (if (mood == Mood.SURPRISED) 0.5f else 0.38f)
-                drawCircle(Color.Black, pupil, irisCenter)
+                val pupil = er * (if (look == Mood.SURPRISED) 0.5f else 0.38f)
+                if (look == Mood.LOVE) drawHeart(irisCenter, er * 0.62f, Color(0xFFFF4F8B)) else drawCircle(Color.Black, pupil, irisCenter)
                 drawCircle(Color.White.copy(alpha = 0.9f), er * 0.12f, Offset(irisCenter.x - er * 0.25f, irisCenter.y - er * 0.28f))
                 drawCircle(Color.White.copy(alpha = 0.35f), er * 0.07f, Offset(irisCenter.x + er * 0.28f, irisCenter.y + er * 0.22f))
             }
@@ -977,7 +1041,11 @@ fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) 
             // szemöldök
             var lift = 0f
             var deg = 0f
-            when (mood) {
+            when (look) {
+                Mood.ANGRY -> { deg = -s * 16f; lift = -gh * 0.02f }
+                Mood.SLEEPY -> lift = -gh * 0.03f
+                Mood.LAUGH -> lift = gh * 0.04f
+                Mood.LOVE -> lift = gh * 0.02f
                 Mood.SAD -> deg = s * 14f
                 Mood.HAPPY -> { deg = -s * 6f; lift = gh * 0.02f }
                 Mood.SURPRISED -> lift = gh * 0.05f
@@ -1015,17 +1083,19 @@ fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) 
             drawPath(path, ink, style = Stroke(gw * 0.016f, cap = StrokeCap.Round))
         }
         when {
-            mood == Mood.SPEAKING -> {
-                val oh = mr * (0.12f + 0.5f * talk)
+            talking || look == Mood.LAUGH -> {
+                val oh = mr * (0.12f + 0.5f * (if (talking) talk else 0.9f))
                 val ow = mr * 0.9f
                 drawOval(Color(0xFF3A1520), Offset(mc.x - ow / 2, my), Size(ow, oh))
                 if (oh > mr * 0.3f) drawOval(Color(0xFFE88A9A), Offset(mc.x - ow * 0.28f, my + oh * 0.55f), Size(ow * 0.56f, oh * 0.4f))
                 drawOval(ink, Offset(mc.x - ow / 2, my), Size(ow, oh), style = Stroke(gw * 0.012f))
             }
-            mood == Mood.SURPRISED -> drawOval(Color(0xFF3A1520), Offset(mc.x - mr * 0.14f, my), Size(mr * 0.28f, mr * 0.36f))
-            mood == Mood.HAPPY -> smile(mr * 0.6f, mr * 0.55f)
-            mood == Mood.SAD -> smile(-mr * 0.35f, mr * 0.35f)
-            mood == Mood.THINKING -> smile(0f, mr * 0.2f)
+            look == Mood.SURPRISED -> drawOval(Color(0xFF3A1520), Offset(mc.x - mr * 0.14f, my), Size(mr * 0.28f, mr * 0.36f))
+            look == Mood.HAPPY || look == Mood.LOVE || look == Mood.WINK -> smile(mr * 0.6f, mr * 0.55f)
+            look == Mood.SAD -> smile(-mr * 0.35f, mr * 0.35f)
+            look == Mood.ANGRY -> smile(-mr * 0.25f, mr * 0.3f)
+            look == Mood.SLEEPY -> smile(0f, mr * 0.15f)
+            look == Mood.THINKING -> smile(0f, mr * 0.2f)
             else -> smile(mr * 0.28f, mr * 0.4f)
         }
     }
@@ -1250,6 +1320,21 @@ class MainActivity : ComponentActivity() {
             val timing by vm.timing.collectAsState()
             val voiceNote by vm.voiceNote.collectAsState()
             val gaze by tracker.gaze.collectAsState()
+            val smiling by tracker.smiling.collectAsState()
+            var sleepy by remember { mutableStateOf(false) }
+            LaunchedEffect(ui.mood, gaze != null) {
+                sleepy = false
+                if (ui.mood == Mood.NEUTRAL && gaze == null) {
+                    delay(90_000)
+                    sleepy = true
+                }
+            }
+            val effMood = when {
+                ui.mood != Mood.NEUTRAL -> ui.mood
+                smiling -> Mood.HAPPY
+                sleepy -> Mood.SLEEPY
+                else -> Mood.NEUTRAL
+            }
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
                 SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }) { showSettings = false }
@@ -1265,7 +1350,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    if (settings.face == 1) BearCanvas(ui.mood, gaze = gaze) else EyesCanvas(ui.mood, gaze = gaze)
+                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze, emotion = ui.emotion) else EyesCanvas(effMood, gaze = gaze, emotion = ui.emotion)
                     BasicText(
                         text = "beállítások",
                         style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),

@@ -21,10 +21,16 @@ class FaceTracker(private val activity: ComponentActivity) {
     private val _gaze = MutableStateFlow<Offset?>(null)
     val gaze: StateFlow<Offset?> = _gaze
 
+    private val _smiling = MutableStateFlow(false)
+    /** Igaz, ha a felhasználó mosolyog (néhány egymás utáni képkockán át). */
+    val smiling: StateFlow<Boolean> = _smiling
+    private var smileFrames = 0
+
     private val executor = Executors.newSingleThreadExecutor()
     private val detector = FaceDetection.getClient(
         FaceDetectorOptions.Builder()
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+            .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
             .setMinFaceSize(0.15f)
             .build()
     )
@@ -57,6 +63,8 @@ class FaceTracker(private val activity: ComponentActivity) {
                             val f = faces.maxByOrNull { it.boundingBox.width() }
                             if (f != null) {
                                 lastSeen = System.currentTimeMillis()
+                                if ((f.smilingProbability ?: 0f) > 0.7f) smileFrames++ else smileFrames = 0
+                                _smiling.value = smileFrames >= 3
                                 val cx = f.boundingBox.exactCenterX() / w
                                 val cy = f.boundingBox.exactCenterY() / h
                                 // tükrözött (szelfi) nézet: a képernyő bal oldalán álló arc balra nézést ad
@@ -66,6 +74,8 @@ class FaceTracker(private val activity: ComponentActivity) {
                                 )
                             } else if (System.currentTimeMillis() - lastSeen > 1500) {
                                 _gaze.value = null
+                                smileFrames = 0
+                                _smiling.value = false
                             }
                         }
                         .addOnCompleteListener { proxy.close() }
@@ -81,5 +91,6 @@ class FaceTracker(private val activity: ComponentActivity) {
     fun stop() {
         try { provider?.unbindAll() } catch (_: Exception) {}
         _gaze.value = null
+        _smiling.value = false
     }
 }
