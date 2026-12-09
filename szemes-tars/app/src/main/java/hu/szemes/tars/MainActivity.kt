@@ -12,6 +12,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -28,6 +29,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.getValue
@@ -455,8 +459,8 @@ class SpeechInput(private val context: Context) {
     }
 }
 
-/** Felolvasás az Android TTS-sel (hu-HU). */
-class SpeechOutput(context: Context) {
+/** Felolvasás az Android TTS-sel (hu-HU), választható hanggal. */
+class SpeechOutput(context: Context, private val settings: Settings) {
     private var ready = false
     private var tts: TextToSpeech? = null
 
@@ -464,9 +468,28 @@ class SpeechOutput(context: Context) {
         tts = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.forLanguageTag("hu-HU")
+                applyVoice()
                 ready = true
             }
         }
+    }
+
+    /** A telefonra telepített magyar hangok, a legjobb minőségűek elöl. */
+    fun voices(): List<Voice> = try {
+        tts?.voices.orEmpty()
+            .filter { it.locale.language == "hu" && !it.features.contains("notInstalled") }
+            .sortedWith(compareByDescending<Voice> { it.quality }.thenBy { it.name })
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun applyVoice() {
+        val e = tts ?: return
+        val all = voices()
+        val chosen = all.firstOrNull { it.name == settings.ttsVoice } ?: all.firstOrNull()
+        if (chosen != null) e.voice = chosen
+        e.setSpeechRate(settings.ttsRate)
+        e.setPitch(settings.ttsPitch)
     }
 
     suspend fun speak(text: String) = suspendCancellableCoroutine<Unit> { cont ->
@@ -475,6 +498,7 @@ class SpeechOutput(context: Context) {
             cont.resume(Unit)
             return@suspendCancellableCoroutine
         }
+        applyVoice()
         val id = UUID.randomUUID().toString()
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
@@ -500,10 +524,11 @@ class SpeechOutput(context: Context) {
 
 class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val input = SpeechInput(app)
-    private val output = SpeechOutput(app)
+    private val settings = Settings(app)
+    private val output = SpeechOutput(app, settings)
     private val tools = Tools(app)
     private val commands = LocalCommands(tools)
-    private val cloud = CloudBrain(Settings(app), tools)
+    private val cloud = CloudBrain(settings, tools)
     private val brain = HybridBrain(app, cloud, LocalBrain())
     init {
         viewModelScope.launch(Dispatchers.IO) { CloudBrain.warmUp() }
@@ -522,6 +547,15 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _reason = MutableStateFlow("")
     val reason: StateFlow<String> = _reason
+
+    /** A telepített magyar hangok neve és minősége a beállítások képernyőhöz. */
+    fun voiceList(): List<String> = output.voices().map {
+        it.name + if (it.isNetworkConnectionRequired) " (hálózati)" else ""
+    }
+
+    fun previewVoice() {
+        viewModelScope.launch { output.speak("Szia! Így hangzom ezzel a hanggal.") }
+    }
 
     /** Koppintás: beszélgetés indítása, vagy megszakítása. */
     fun onTap(hasMicPermission: Boolean) {
@@ -677,24 +711,68 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
 /* ===================== Beállítások ===================== */
 
 @Composable
-fun SettingsScreen(settings: Settings, onDone: () -> Unit) {
+fun SettingsScreen(settings: Settings, voices: List<String>, onPreview: () -> Unit, onDone: () -> Unit) {
     var key by remember { mutableStateOf(settings.apiKey) }
     var model by remember { mutableStateOf(settings.model) }
+    var voice by remember { mutableStateOf(settings.ttsVoice) }
+    var rate by remember { mutableStateOf(settings.ttsRate) }
+    var pitch by remember { mutableStateOf(settings.ttsPitch) }
     val fieldStyle = TextStyle(color = Color.White, fontSize = 16.sp)
-    Box(Modifier.fillMaxSize().background(Color.Black).padding(24.dp)) {
-        Column(Modifier.align(Alignment.Center), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            BasicText("Gemini API-kulcs (Google AI Studio)", style = TextStyle(color = Color.White, fontSize = 15.sp))
+    val label = TextStyle(color = Color.White, fontSize = 15.sp)
+    Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
+        Column(
+            Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            BasicText("Gemini API-kulcs (Google AI Studio)", style = label)
             BasicTextField(
                 value = key, onValueChange = { key = it }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
-            BasicText("Modell", style = TextStyle(color = Color.White, fontSize = 15.sp))
+            BasicText("Modell", style = label)
             BasicTextField(
                 value = model, onValueChange = { model = it }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
+
+            BasicText("Hang (koppints a kipróbáláshoz)", style = label)
+            if (voices.isEmpty()) {
+                BasicText(
+                    "Nem található magyar hang. Telepíts egyet: Android beállítások > Általános > " +
+                        "Nyelv > Szövegfelolvasó.",
+                    style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+                )
+            }
+            voices.forEach { v ->
+                val bare = v.substringBefore(" (")
+                val chosen = bare == voice || (voice.isBlank() && v == voices.first())
+                BasicText(
+                    (if (chosen) "✓ " else "   ") + v,
+                    style = TextStyle(color = if (chosen) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                    modifier = Modifier.clickable {
+                        voice = bare
+                        settings.ttsVoice = bare
+                        onPreview()
+                    }.padding(vertical = 4.dp),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                BasicText("Sebesség: %.1f".format(rate), style = label)
+                BasicText("−", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
+                    modifier = Modifier.clickable { rate = (rate - 0.1f).coerceIn(0.5f, 2.0f); settings.ttsRate = rate; onPreview() })
+                BasicText("+", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
+                    modifier = Modifier.clickable { rate = (rate + 0.1f).coerceIn(0.5f, 2.0f); settings.ttsRate = rate; onPreview() })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                BasicText("Hangmagasság: %.1f".format(pitch), style = label)
+                BasicText("−", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
+                    modifier = Modifier.clickable { pitch = (pitch - 0.1f).coerceIn(0.5f, 2.0f); settings.ttsPitch = pitch; onPreview() })
+                BasicText("+", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
+                    modifier = Modifier.clickable { pitch = (pitch + 0.1f).coerceIn(0.5f, 2.0f); settings.ttsPitch = pitch; onPreview() })
+            }
+
             BasicText(
                 "Az ingyenes szinten a Google a tartalmat felhasználhatja a termékei fejlesztésére. " +
                     "A kulcs csak ezen a telefonon tárolódik.",
@@ -737,7 +815,7 @@ class MainActivity : ComponentActivity() {
             val timing by vm.timing.collectAsState()
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
-                SettingsScreen(settings) { showSettings = false }
+                SettingsScreen(settings, vm.voiceList(), { vm.previewVoice() }) { showSettings = false }
             } else {
                 Box(
                     Modifier
