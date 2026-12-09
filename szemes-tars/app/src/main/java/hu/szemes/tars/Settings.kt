@@ -48,6 +48,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("show_text", false)
         set(v) = prefs.edit().putBoolean("show_text", v).apply()
 
+    /** Arckövetés az előlapi kamerával. */
+    var faceTrack: Boolean
+        get() = prefs.getBoolean("face_track", true)
+        set(v) = prefs.edit().putBoolean("face_track", v).apply()
+
     var bigKey: String
         get() = prefs.getString("big_key", "").orEmpty()
         set(v) = prefs.edit().putString("big_key", v.trim()).apply()

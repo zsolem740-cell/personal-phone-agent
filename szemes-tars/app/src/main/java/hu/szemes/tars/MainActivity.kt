@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -723,7 +724,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 /* ===================== Szem ===================== */
 
 @Composable
-fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
+fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) {
+    val gx by animateFloatAsState(gaze?.x ?: 0f, tween(250), label = "gx")
+    val gy by animateFloatAsState(gaze?.y ?: 0f, tween(250), label = "gy")
+    val track by animateFloatAsState(if (gaze != null) 1f else 0f, tween(400), label = "track")
     val blink = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -813,8 +817,8 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
                     dx = cos(spin) * eyeW * 0.08f
                     dy = sin(spin) * eyeW * 0.08f
                 } else {
-                    dx = drift * eyeW * 0.07f
-                    dy = 0f
+                    dx = drift * eyeW * 0.07f * (1f - track) + gx * eyeW * 0.17f * track
+                    dy = gy * eyeW * 0.14f * track
                 }
                 val ic = Offset(cx + dx, cy + dy)
                 drawCircle(
@@ -878,7 +882,10 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
 /* ===================== Maci arc ===================== */
 
 @Composable
-fun BearCanvas(mood: Mood, modifier: Modifier = Modifier) {
+fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null) {
+    val gx by animateFloatAsState(gaze?.x ?: 0f, tween(250), label = "gx")
+    val gy by animateFloatAsState(gaze?.y ?: 0f, tween(250), label = "gy")
+    val track by animateFloatAsState(if (gaze != null) 1f else 0f, tween(400), label = "track")
     val blink = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -946,7 +953,10 @@ fun BearCanvas(mood: Mood, modifier: Modifier = Modifier) {
 
             // kerek szem
             val er = gw * 0.34f
-            val ec = Offset(cx + drift * gw * 0.03f, cy + gh * 0.03f)
+            val ec = Offset(
+                cx + drift * gw * 0.03f * (1f - track) + gx * gw * 0.12f * track,
+                cy + gh * 0.03f + gy * gw * 0.10f * track,
+            )
             val sy = blink.value.coerceAtLeast(0.05f) *
                 (if (mood == Mood.HAPPY) 0.8f else if (mood == Mood.SURPRISED) 1.1f else 1f)
             withTransform({ scale(1f, sy, ec) }) {
@@ -1034,6 +1044,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var facts by remember { mutableStateOf(memory.all()) }
     var face by remember { mutableStateOf(settings.face) }
     var showText by remember { mutableStateOf(settings.showText) }
+    var faceTrack by remember { mutableStateOf(settings.faceTrack) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
     var gTts by remember { mutableStateOf(settings.geminiTts) }
     var gVoice by remember { mutableStateOf(settings.geminiVoice) }
@@ -1059,6 +1070,11 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 "Szöveg és hibajelzés a képernyőn: " + if (showText) "BE" else "KI (csak beszél)",
                 style = TextStyle(color = if (showText) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { showText = !showText; settings.showText = showText }.padding(vertical = 6.dp),
+            )
+            BasicText(
+                "Arckövetés (előlapi kamera, a képek nem hagyják el a telefont): " + if (faceTrack) "BE" else "KI",
+                style = TextStyle(color = if (faceTrack) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { faceTrack = !faceTrack; settings.faceTrack = faceTrack }.padding(vertical = 6.dp),
             )
             BasicText("Gemini API-kulcs (Google AI Studio)", style = label)
             BasicTextField(
@@ -1195,18 +1211,36 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
 class MainActivity : ComponentActivity() {
     private val vm: ConversationViewModel by viewModels()
     private var micGranted = false
+    private val tracker by lazy { FaceTracker(this) }
+
+    private fun startTracking() {
+        if (settings.faceTrack && checkSelfPermission(Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) tracker.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        startTracking()
+    }
+
+    override fun onPause() {
+        tracker.stop()
+        super.onPause()
+    }
     private val settings by lazy { Settings(this) }
 
     private val permissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { micGranted = it[Manifest.permission.RECORD_AUDIO] ?: micGranted }
+    ) {
+        micGranted = it[Manifest.permission.RECORD_AUDIO] ?: micGranted
+        startTracking()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        val wanted = listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS)
+        val wanted = listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA)
             .filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
         if (wanted.isNotEmpty()) permissions.launch(wanted.toTypedArray())
 
@@ -1215,6 +1249,7 @@ class MainActivity : ComponentActivity() {
             val reason by vm.reason.collectAsState()
             val timing by vm.timing.collectAsState()
             val voiceNote by vm.voiceNote.collectAsState()
+            val gaze by tracker.gaze.collectAsState()
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
                 SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }) { showSettings = false }
@@ -1230,7 +1265,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    if (settings.face == 1) BearCanvas(ui.mood) else EyesCanvas(ui.mood)
+                    if (settings.face == 1) BearCanvas(ui.mood, gaze = gaze) else EyesCanvas(ui.mood, gaze = gaze)
                     BasicText(
                         text = "beállítások",
                         style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
