@@ -37,6 +37,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -868,6 +871,152 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier) {
     }
 }
 
+/* ===================== Maci arc ===================== */
+
+@Composable
+fun BearCanvas(mood: Mood, modifier: Modifier = Modifier) {
+    val blink = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(Random.nextLong(2000, 5500))
+            blink.animateTo(0.05f, tween(80))
+            blink.animateTo(1f, tween(120))
+        }
+    }
+    val transition = rememberInfiniteTransition(label = "bear")
+    val drift by transition.animateFloat(
+        -1f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Reverse), label = "drift"
+    )
+    val talk by transition.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(190), RepeatMode.Reverse), label = "talk"
+    )
+    val spin by transition.animateFloat(
+        0f, 6.2832f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "spin"
+    )
+    val gold = Color(0xFFC9A24B)
+    val cream = Color(0xFFEDE3C8)
+    val green = Color(0xFF2E6B4C)
+
+    Canvas(modifier.fillMaxSize().background(Color(0xFF0B0F0C))) {
+        val w = size.width
+        val h = size.height
+        val gw = minOf(w * 0.38f, h * 0.17f)
+        val gh = minOf(h * 0.40f, gw * 2.3f)
+        val cy = h * 0.40f
+        val xs = listOf(w * 0.27f, w * 0.73f)
+
+        // fülek
+        listOf(w * 0.13f, w * 0.87f).forEach { ex ->
+            drawCircle(Color(0xFF3C7A55), gw * 0.30f, Offset(ex, cy - gh * 0.47f))
+            drawCircle(Color(0xFFB8923F), gw * 0.18f, Offset(ex, cy - gh * 0.47f))
+        }
+
+        xs.forEachIndexed { idx, cx ->
+            val s = if (idx == 0) -1f else 1f
+            val left = cx - gw / 2
+            val top = cy - gh / 2
+            // szemüveg-keret
+            drawOval(
+                Brush.verticalGradient(listOf(Color(0xFF2E6B4C), Color(0xFF1B4533)), top, top + gh),
+                Offset(left, top), Size(gw, gh),
+            )
+            // áramköri minta az üvegen
+            val clip = Path().apply { addOval(Rect(Offset(left, top), Size(gw, gh))) }
+            clipPath(clip) {
+                val lc = Color(0xFF8FD0A0).copy(alpha = 0.32f)
+                for (k in 1..9) {
+                    val y = top + gh * k / 10f
+                    val bend = if (k % 2 == 0) gw * 0.18f else -gw * 0.18f
+                    val x0 = left + gw * (0.12f + 0.05f * (k % 3))
+                    drawLine(lc, Offset(x0, y), Offset(cx + bend, y), strokeWidth = gw * 0.012f)
+                    drawLine(lc, Offset(cx + bend, y), Offset(cx + bend, y + gh * 0.05f), strokeWidth = gw * 0.012f)
+                    drawCircle(lc, gw * 0.016f, Offset(x0, y))
+                    drawCircle(lc, gw * 0.016f, Offset(cx + bend, y + gh * 0.05f))
+                }
+            }
+            drawOval(gold, Offset(left, top), Size(gw, gh), style = Stroke(gw * 0.035f))
+            drawOval(
+                Color(0xFF8E7A3A), Offset(left + gw * 0.05f, top + gw * 0.05f),
+                Size(gw * 0.9f, gh - gw * 0.1f), style = Stroke(gw * 0.01f),
+            )
+
+            // kerek szem
+            val er = gw * 0.34f
+            val ec = Offset(cx + drift * gw * 0.03f, cy + gh * 0.03f)
+            val sy = blink.value.coerceAtLeast(0.05f) *
+                (if (mood == Mood.HAPPY) 0.8f else if (mood == Mood.SURPRISED) 1.1f else 1f)
+            withTransform({ scale(1f, sy, ec) }) {
+                drawCircle(Color(0xFF1C3B2F), er * 1.2f, ec)
+                drawCircle(gold, er * 1.2f, ec, style = Stroke(gw * 0.015f))
+                drawCircle(Color(0xFF26493C), er * 1.05f, ec, style = Stroke(gw * 0.025f))
+                val irisCenter = if (mood == Mood.THINKING) Offset(ec.x + cos(spin) * er * 0.12f, ec.y + sin(spin) * er * 0.12f) else ec
+                drawCircle(
+                    Brush.radialGradient(listOf(Color(0xFFE0A64A), Color(0xFFB97A24), Color(0xFF5A3511)), irisCenter, er * 0.9f),
+                    er * 0.9f, irisCenter,
+                )
+                val pupil = er * (if (mood == Mood.SURPRISED) 0.5f else 0.38f)
+                drawCircle(Color.Black, pupil, irisCenter)
+                drawCircle(Color.White.copy(alpha = 0.9f), er * 0.12f, Offset(irisCenter.x - er * 0.25f, irisCenter.y - er * 0.28f))
+                drawCircle(Color.White.copy(alpha = 0.35f), er * 0.07f, Offset(irisCenter.x + er * 0.28f, irisCenter.y + er * 0.22f))
+            }
+
+            // szemöldök
+            var lift = 0f
+            var deg = 0f
+            when (mood) {
+                Mood.SAD -> deg = s * 14f
+                Mood.HAPPY -> { deg = -s * 6f; lift = gh * 0.02f }
+                Mood.SURPRISED -> lift = gh * 0.05f
+                Mood.THINKING -> if (idx == 1) { lift = gh * 0.04f; deg = -s * 8f }
+                else -> {}
+            }
+            val bc = Offset(cx, cy - gh * 0.30f - lift)
+            withTransform({ rotate(deg, bc) }) {
+                drawRoundRect(
+                    cream, Offset(bc.x - gw * 0.26f, bc.y - gw * 0.045f), Size(gw * 0.52f, gw * 0.09f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(gw * 0.045f),
+                )
+            }
+        }
+
+        // pofa és száj
+        val mr = gw * 0.34f
+        val mc = Offset(w / 2, cy + gh * 0.30f)
+        drawCircle(
+            Brush.radialGradient(listOf(Color(0xFFF6EDD3), Color(0xFFD8CBA6)), mc, mr),
+            mr, mc,
+        )
+        drawCircle(gold.copy(alpha = 0.6f), mr, mc, style = Stroke(gw * 0.012f))
+        val nose = Offset(mc.x, mc.y - mr * 0.45f)
+        drawOval(green, Offset(nose.x - mr * 0.28f, nose.y - mr * 0.17f), Size(mr * 0.56f, mr * 0.36f))
+        drawOval(Color.White.copy(alpha = 0.4f), Offset(nose.x - mr * 0.12f, nose.y - mr * 0.12f), Size(mr * 0.16f, mr * 0.08f))
+        val my = mc.y + mr * 0.12f
+        drawLine(green, Offset(mc.x, nose.y + mr * 0.17f), Offset(mc.x, my), strokeWidth = gw * 0.014f)
+        val ink = Color(0xFF2B1A14)
+        fun smile(bend: Float, half: Float) {
+            val path = Path().apply {
+                moveTo(mc.x - half, my)
+                quadraticBezierTo(mc.x, my + bend, mc.x + half, my)
+            }
+            drawPath(path, ink, style = Stroke(gw * 0.016f, cap = StrokeCap.Round))
+        }
+        when {
+            mood == Mood.SPEAKING -> {
+                val oh = mr * (0.12f + 0.5f * talk)
+                val ow = mr * 0.9f
+                drawOval(Color(0xFF3A1520), Offset(mc.x - ow / 2, my), Size(ow, oh))
+                if (oh > mr * 0.3f) drawOval(Color(0xFFE88A9A), Offset(mc.x - ow * 0.28f, my + oh * 0.55f), Size(ow * 0.56f, oh * 0.4f))
+                drawOval(ink, Offset(mc.x - ow / 2, my), Size(ow, oh), style = Stroke(gw * 0.012f))
+            }
+            mood == Mood.SURPRISED -> drawOval(Color(0xFF3A1520), Offset(mc.x - mr * 0.14f, my), Size(mr * 0.28f, mr * 0.36f))
+            mood == Mood.HAPPY -> smile(mr * 0.6f, mr * 0.55f)
+            mood == Mood.SAD -> smile(-mr * 0.35f, mr * 0.35f)
+            mood == Mood.THINKING -> smile(0f, mr * 0.2f)
+            else -> smile(mr * 0.28f, mr * 0.4f)
+        }
+    }
+}
+
 /* ===================== Beállítások ===================== */
 
 @Composable
@@ -877,6 +1026,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var gKey by remember { mutableStateOf(settings.groqKey) }
     var gModel by remember { mutableStateOf(settings.groqModel) }
     var facts by remember { mutableStateOf(memory.all()) }
+    var face by remember { mutableStateOf(settings.face) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
     var gTts by remember { mutableStateOf(settings.geminiTts) }
     var gVoice by remember { mutableStateOf(settings.geminiVoice) }
@@ -893,6 +1043,11 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             if (voiceNote.isNotBlank()) {
                 BasicText(voiceNote, style = TextStyle(color = Color(0xFFFFD27C), fontSize = 14.sp))
             }
+            BasicText(
+                "Arc: " + if (face == 1) "Maci (koppints a váltáshoz)" else "Robotszem (koppints a váltáshoz)",
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
+                modifier = Modifier.clickable { face = 1 - face; settings.face = face }.padding(vertical = 6.dp),
+            )
             BasicText("Gemini API-kulcs (Google AI Studio)", style = label)
             BasicTextField(
                 value = key, onValueChange = { key = it }, singleLine = true,
@@ -1047,7 +1202,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    EyesCanvas(ui.mood)
+                    if (settings.face == 1) BearCanvas(ui.mood) else EyesCanvas(ui.mood)
                     BasicText(
                         text = "beállítások",
                         style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),

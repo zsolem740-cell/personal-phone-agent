@@ -38,6 +38,11 @@ class Settings(context: Context) {
         get() = prefs.getString("tts_model", DEFAULT_TTS_MODEL).orEmpty().ifBlank { DEFAULT_TTS_MODEL }
         set(v) = prefs.edit().putString("tts_model", v.trim()).apply()
 
+    /** 0 = robotszem, 1 = maci arc. */
+    var face: Int
+        get() = prefs.getInt("face", 0)
+        set(v) = prefs.edit().putInt("face", v).apply()
+
     var groqKey: String
         get() = prefs.getString("groq_key", "").orEmpty()
         set(v) = prefs.edit().putString("groq_key", v.trim()).apply()
