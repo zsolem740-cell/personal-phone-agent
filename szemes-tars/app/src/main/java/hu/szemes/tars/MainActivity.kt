@@ -123,6 +123,8 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
             val key = settings.apiKey
             require(key.isNotBlank()) { "Nincs API-kulcs" }
             val model = settings.model
+            val times = mutableListOf<Long>()
+            lastTrace = ""
 
             val contents = JSONArray()
             (history.takeLast(20) + Message(true, userText)).forEach {
@@ -134,13 +136,17 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
                     .put("systemInstruction", systemInstruction(SYSTEM_PROMPT))
                     .put("contents", contents)
                     .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools.declarations)))
-                val cand = post(key, model, body).getJSONArray("candidates").getJSONObject(0)
+                val t0 = System.currentTimeMillis()
+                val resp = post(key, model, body)
+                times += System.currentTimeMillis() - t0
+                val cand = resp.getJSONArray("candidates").getJSONObject(0)
                 val content = cand.optJSONObject("content") ?: error("Üres válasz")
                 val parts = content.optJSONArray("parts") ?: error("Üres válasz")
                 val items = (0 until parts.length()).map { parts.getJSONObject(it) }
                 val calls = items.filter { it.has("functionCall") }
 
                 if (calls.isEmpty()) {
+                    lastTrace = "kérések: " + times.joinToString(" + ") { "%.1f s".format(it / 1000.0) } + " [$model]"
                     val text = items.filter { !it.optBoolean("thought") }
                         .joinToString("") { it.optString("text") }.trim()
                     return@withContext text.ifBlank { error("Üres válasz") }
@@ -153,8 +159,11 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
                     val fc = c.getJSONObject("functionCall")
                     val name = fc.getString("name")
                     val args = fc.optJSONObject("args") ?: JSONObject()
+                    val t1 = System.currentTimeMillis()
                     val out = if (name == "web_search") search(key, model, args.optString("query"))
                     else tools.execute(name, args)
+                    times += System.currentTimeMillis() - t1
+                    lastTrace += ""
                     results.put(
                         JSONObject().put(
                             "functionResponse",
@@ -209,8 +218,12 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
         }
     }
 
-    private companion object {
-        const val MAX_ROUNDS = 4
+    companion object {
+        private const val MAX_ROUNDS = 4
+
+        /** A legutóbbi válasz időmérése (diagnosztika). */
+        @Volatile
+        var lastTrace: String = ""
     }
 }
 
@@ -414,6 +427,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
+    private val _timing = MutableStateFlow("")
+    val timing: StateFlow<String> = _timing
+
     private val _reason = MutableStateFlow("")
     val reason: StateFlow<String> = _reason
 
@@ -467,8 +483,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             return false
         }
         _state.value = UiState(Mood.THINKING, heard, brain.lastUsedOnline, continuous)
+        val tBrain = System.currentTimeMillis()
         val answer = brain.reply(history, heard)
         _reason.value = brain.lastError
+        _timing.value = "agy összesen: %.1f s · %s".format((System.currentTimeMillis() - tBrain) / 1000.0, CloudBrain.lastTrace)
         history += Message(true, heard)
         history += Message(false, answer)
         while (history.size > 40) history.removeAt(0)
@@ -614,6 +632,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val ui by vm.state.collectAsState()
             val reason by vm.reason.collectAsState()
+            val timing by vm.timing.collectAsState()
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
                 SettingsScreen(settings) { showSettings = false }
@@ -640,6 +659,7 @@ class MainActivity : ComponentActivity() {
                         text = (if (ui.online) "online" else "offline") +
                             (if (reason.isNotBlank()) " (" + reason + ")" else "") +
                             (if (ui.continuous) " · folyamatos" else "") +
+                            (if (timing.isNotBlank()) "\n" + timing else "") +
                             (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
                         style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
                         modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
