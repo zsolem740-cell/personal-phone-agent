@@ -2,7 +2,11 @@ package hu.szemes.tars
 
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.CalendarContract
+import android.provider.ContactsContract
 import android.provider.AlarmClock
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,6 +19,10 @@ import java.util.Locale
 /** A társ által használható telefonos műveletek (Gemini függvényhívás). */
 class Tools(private val ctx: Context) {
     private val memory = Memory(ctx)
+
+    /** A nagy agy hívása (a ViewModel köti be); null, ha nincs beállítva. */
+    @Volatile
+    var think: ((String) -> String)? = null
     fun memoryText(): String = memory.promptText()
 
 
@@ -70,6 +78,34 @@ class Tools(private val ctx: Context) {
         )
         .put(
             fn(
+                "think_hard", "Nehéz, elemzős, tervezős vagy hosszabb gondolkodást igénylő kérdés átadása egy nagyobb modellnek. Egyszerű kérdéshez ne használd.",
+                JSONObject().put("question", str("A teljes kérdés, önállóan érthetően")), listOf("question")
+            )
+        )
+        .put(
+            fn(
+                "get_calendar", "A felhasználó naptári eseményei a következő napokra.",
+                JSONObject().put("days", int("Hány napra előre, 1-14, alapból 2")), emptyList()
+            )
+        )
+        .put(
+            fn(
+                "add_event", "Naptáresemény létrehozása; a telefon megnyitja a szerkesztőt, a felhasználó menti.",
+                JSONObject().put("title", str("Az esemény neve"))
+                    .put("year", int("Év")).put("month", int("Hónap 1-12")).put("day", int("Nap"))
+                    .put("hour", int("Óra 0-23")).put("minute", int("Perc 0-59"))
+                    .put("duration_min", int("Hossz percben, alapból 60")),
+                listOf("title", "year", "month", "day", "hour", "minute")
+            )
+        )
+        .put(
+            fn(
+                "find_contact", "Névjegy keresése név alapján, telefonszámokkal.",
+                JSONObject().put("name", str("A név vagy egy része")), listOf("name")
+            )
+        )
+        .put(
+            fn(
                 "remember_fact", "Tartós jegyzet a felhasználóról (név, család, szokás, kedvenc, fontos tény). Akkor használd, ha kéri, hogy jegyezd meg, vagy ha magától mond ilyet.",
                 JSONObject().put("fact", str("A megjegyzendő tény, rövid magyar mondat")), listOf("fact")
             )
@@ -86,6 +122,60 @@ class Tools(private val ctx: Context) {
                 JSONObject().put("number", str("A telefonszám")), listOf("number")
             )
         )
+
+    private fun has(perm: String) = ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+
+    private fun calendar(days: Int): String {
+        if (!has(Manifest.permission.READ_CALENDAR)) return "Nincs naptár-engedély. Add meg az app engedélyei között (Naptár)."
+        val from = System.currentTimeMillis()
+        val to = from + days * 86_400_000L
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
+            android.content.ContentUris.appendId(it, from)
+            android.content.ContentUris.appendId(it, to)
+        }.build()
+        val out = mutableListOf<String>()
+        ctx.contentResolver.query(
+            uri,
+            arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.ALL_DAY),
+            null, null, CalendarContract.Instances.BEGIN + " ASC",
+        )?.use { c ->
+            val fmt = SimpleDateFormat("MM. dd. EEE HH:mm", Locale.forLanguageTag("hu-HU"))
+            val fmtDay = SimpleDateFormat("MM. dd. EEE", Locale.forLanguageTag("hu-HU"))
+            while (c.moveToNext() && out.size < 12) {
+                val allDay = c.getInt(2) == 1
+                val t = Date(c.getLong(1))
+                out += (if (allDay) fmtDay.format(t) + " egész nap" else fmt.format(t)) + ": " + c.getString(0).orEmpty()
+            }
+        }
+        return if (out.isEmpty()) "Nincs esemény a következő $days napban." else out.joinToString("\n")
+    }
+
+    private fun addEvent(a: JSONObject): String {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(a.getInt("year"), a.getInt("month") - 1, a.getInt("day"), a.getInt("hour"), a.getInt("minute"), 0)
+        }
+        val dur = a.optInt("duration_min", 60).coerceIn(5, 1440)
+        start(
+            Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                .putExtra(CalendarContract.Events.TITLE, a.getString("title"))
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, cal.timeInMillis)
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, cal.timeInMillis + dur * 60_000L)
+        )
+        return "A naptáresemény szerkesztője megnyílt; a felhasználónak kell elmentenie."
+    }
+
+    private fun findContact(name: String): String {
+        if (!has(Manifest.permission.READ_CONTACTS)) return "Nincs névjegy-engedély. Add meg az app engedélyei között (Névjegyek)."
+        val out = mutableListOf<String>()
+        ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?", arrayOf("%" + name.trim() + "%"), null,
+        )?.use { c ->
+            while (c.moveToNext() && out.size < 6) out += c.getString(0).orEmpty() + ": " + c.getString(1).orEmpty()
+        }
+        return if (out.isEmpty()) "Nem találtam ilyen névjegyet: $name." else out.joinToString("\n")
+    }
 
     private fun start(i: Intent) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -122,6 +212,10 @@ class Tools(private val ctx: Context) {
             }
             "get_weather" -> weather(a.getString("place"), a.optInt("days", 3))
             "open_app" -> openApp(a.getString("name"))
+            "think_hard" -> (think ?: error("A nagy agy nincs beállítva.")).invoke(a.getString("question"))
+            "get_calendar" -> calendar(a.optInt("days", 2).coerceIn(1, 14))
+            "add_event" -> addEvent(a)
+            "find_contact" -> findContact(a.getString("name"))
             "remember_fact" -> memory.add(a.getString("fact"))
             "forget_fact" -> memory.remove(a.getString("about"))
             "dial" -> {

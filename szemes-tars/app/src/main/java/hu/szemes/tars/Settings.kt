@@ -43,6 +43,14 @@ class Settings(context: Context) {
         get() = prefs.getInt("face", 0)
         set(v) = prefs.edit().putInt("face", v).apply()
 
+    var bigKey: String
+        get() = prefs.getString("big_key", "").orEmpty()
+        set(v) = prefs.edit().putString("big_key", v.trim()).apply()
+
+    var bigModel: String
+        get() = prefs.getString("big_model", DEFAULT_BIG).orEmpty().ifBlank { DEFAULT_BIG }
+        set(v) = prefs.edit().putString("big_model", v.trim()).apply()
+
     var groqKey: String
         get() = prefs.getString("groq_key", "").orEmpty()
         set(v) = prefs.edit().putString("groq_key", v.trim()).apply()
@@ -52,6 +60,7 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putString("groq_model", v.trim()).apply()
 
     companion object {
+        const val DEFAULT_BIG = "meta-llama/llama-3.3-70b-instruct:free"
         const val DEFAULT_GROQ = "llama-3.3-70b-versatile"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"

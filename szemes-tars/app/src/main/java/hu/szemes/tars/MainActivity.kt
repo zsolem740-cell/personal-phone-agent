@@ -121,7 +121,9 @@ const val SYSTEM_PROMPT =
         "alkalmazásnyitást vagy tárcsázást kér, használd a megfelelő eszközt. Csak azt mondd, hogy " +
         "megcsináltad, amit az eszköz eredménye sikeresnek jelzett; hibánál mondd el röviden, mi nem sikerült. " +
         "Ha a felhasználó azt kéri, hogy jegyezz meg valamit, vagy tartós tényt mond magáról (név, család, szokás, kedvenc), " +
-        "használd a remember_fact eszközt; ha elfelejtetni kér valamit, a forget_fact-ot."
+        "használd a remember_fact eszközt; ha elfelejtetni kér valamit, a forget_fact-ot. " +
+        "Naptár kérdéshez a get_calendar, új eseményhez az add_event, telefonszámhoz a find_contact eszközt használd. " +
+        "Nehéz, elemzős vagy tervezős kérdésnél használhatod a think_hard eszközt, egyszerűnél ne."
 
 /* ===================== Agy ===================== */
 
@@ -596,6 +598,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val cloud = CloudBrain(settings, tools)
     private val brain = HybridBrain(app, cloud, LocalBrain(), OpenAiBrain(settings, tools), settings)
     init {
+        val big = BigBrain(settings)
+        tools.think = { q -> big.ask(q) }
         viewModelScope.launch(Dispatchers.IO) { CloudBrain.warmUp() }
         cloud.onStatus = { msg -> _state.value = _state.value.copy(subtitle = msg) }
     }
@@ -1023,6 +1027,8 @@ fun BearCanvas(mood: Mood, modifier: Modifier = Modifier) {
 fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, onDone: () -> Unit) {
     var key by remember { mutableStateOf(settings.apiKey) }
     var model by remember { mutableStateOf(settings.model) }
+    var bKey by remember { mutableStateOf(settings.bigKey) }
+    var bModel by remember { mutableStateOf(settings.bigModel) }
     var gKey by remember { mutableStateOf(settings.groqKey) }
     var gModel by remember { mutableStateOf(settings.groqModel) }
     var facts by remember { mutableStateOf(memory.all()) }
@@ -1069,6 +1075,18 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             BasicText("Tartalék modell", style = label)
             BasicTextField(
                 value = gModel, onValueChange = { gModel = it }, singleLine = true,
+                textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+            )
+            BasicText("Nagy agy: OpenRouter API-kulcs (openrouter.ai, ingyenes modellel; üres = kikapcsolva)", style = label)
+            BasicTextField(
+                value = bKey, onValueChange = { bKey = it }, singleLine = true,
+                textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+            )
+            BasicText("Nagy agy modellje (az ingyenes modellek neve :free végű)", style = label)
+            BasicTextField(
+                value = bModel, onValueChange = { bModel = it }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
@@ -1155,6 +1173,8 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 modifier = Modifier.clickable {
                     settings.apiKey = key
                     settings.model = model
+                    settings.bigKey = bKey
+                    settings.bigModel = bModel
                     settings.groqKey = gKey
                     settings.groqModel = gModel
                     onDone()
@@ -1171,16 +1191,18 @@ class MainActivity : ComponentActivity() {
     private var micGranted = false
     private val settings by lazy { Settings(this) }
 
-    private val micPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { micGranted = it }
+    private val permissions = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { micGranted = it[Manifest.permission.RECORD_AUDIO] ?: micGranted }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!micGranted) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        val wanted = listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS)
+            .filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (wanted.isNotEmpty()) permissions.launch(wanted.toTypedArray())
 
         setContent {
             val ui by vm.state.collectAsState()
