@@ -38,7 +38,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -239,6 +241,13 @@ class HybridBrain(
     var lastUsedOnline = true
         private set
 
+    /** A legutóbbi visszaesés rövid oka (üres, ha a felhős agy rendben válaszolt). */
+    @Volatile
+    var lastError: String = ""
+        private set
+
+    private fun reason(e: Throwable) = (e.message ?: e.javaClass.simpleName).replace('\n', ' ').take(120)
+
     private fun hasNet(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
@@ -250,21 +259,26 @@ class HybridBrain(
             try {
                 val r = withTimeout(15_000) { cloud.reply(history, userText) }
                 lastUsedOnline = true
+                lastError = ""
                 return r
             } catch (_: TimeoutCancellationException) {
                 // a withTimeout kivétele CancellationException leszármazott: ezt NEM dobjuk tovább, visszaesünk
+                lastError = "időtúllépés"
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                // visszaesés a helyi modellre
+            } catch (e: Exception) {
+                lastError = reason(e)
             }
+        } else {
+            lastError = "nincs internet"
         }
         lastUsedOnline = false
         return try {
             local.reply(history, userText)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            lastError += " | helyi: " + reason(e)
             "Most nem érem el az okos agyamat. Próbáld újra egy kicsit később."
         }
     }
@@ -377,6 +391,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
+    private val _reason = MutableStateFlow("")
+    val reason: StateFlow<String> = _reason
+
     /** Koppintás: beszélgetés indítása, vagy megszakítása. */
     fun onTap(hasMicPermission: Boolean) {
         if (job?.isActive == true) {
@@ -427,6 +444,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.value = UiState(Mood.THINKING, heard, brain.lastUsedOnline, continuous)
         val answer = brain.reply(history, heard)
+        _reason.value = brain.lastError
         history += Message(true, heard)
         history += Message(false, answer)
         while (history.size > 40) history.removeAt(0)
@@ -571,6 +589,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val ui by vm.state.collectAsState()
+            val reason by vm.reason.collectAsState()
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
                 SettingsScreen(settings) { showSettings = false }
@@ -590,15 +609,16 @@ class MainActivity : ComponentActivity() {
                     BasicText(
                         text = "beállítások",
                         style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
-                        modifier = Modifier.align(Alignment.TopEnd).padding(20.dp)
+                        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(20.dp)
                             .clickable { showSettings = true },
                     )
                     BasicText(
                         text = (if (ui.online) "online" else "offline") +
+                            (if (reason.isNotBlank()) " (" + reason + ")" else "") +
                             (if (ui.continuous) " · folyamatos" else "") +
                             (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
                         style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
+                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
                     )
                 }
             }
