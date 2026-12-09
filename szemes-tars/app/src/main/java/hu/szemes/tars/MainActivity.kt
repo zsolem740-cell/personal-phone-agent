@@ -61,6 +61,9 @@ import com.google.mlkit.genai.prompt.Generation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
@@ -126,6 +129,7 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
             val times = mutableListOf<Long>()
             val firstBytes = mutableListOf<Long>()
             lastTrace = ""
+            hedges = 0
 
             val contents = JSONArray()
             (history.takeLast(20) + Message(true, userText)).forEach {
@@ -148,7 +152,8 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
                 val calls = items.filter { it.has("functionCall") }
 
                 if (calls.isEmpty()) {
-                    lastTrace = "kérések: " + times.joinToString(" + ") { "%.1f s".format(it / 1000.0) } + " · első bájt: " + firstBytes.joinToString(" + ") { "%.1f s".format(it / 1000.0) } + " [$model]"
+                    lastTrace = "kérések: " + times.joinToString(" + ") { "%.1f s".format(it / 1000.0) } + " · első bájt: " + firstBytes.joinToString(" + ") { "%.1f s".format(it / 1000.0) } +
+                        (if (hedges > 0) " · újrapróba×$hedges" else "") + " [$model]"
                     val text = items.filter { !it.optBoolean("thought") }
                         .joinToString("") { it.optString("text") }.trim()
                     return@withContext text.ifBlank { error("Üres válasz") }
@@ -195,7 +200,26 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
         "A keresés nem sikerült: ${e.message}"
     }
 
-    private suspend fun post(key: String, model: String, body: JSONObject): JSONObject {
+    /** Lassú válasznál (2,5 s) párhuzamos második kérés indul; az győz, amelyik előbb megjön. */
+    private suspend fun post(key: String, model: String, body: JSONObject): JSONObject = coroutineScope {
+        val a = async { runCatching { postOnce(key, model, body) } }
+        val b = async {
+            delay(HEDGE_MS)
+            hedges++
+            runCatching { postOnce(key, model, body) }
+        }
+        val first = select<Result<JSONObject>> {
+            a.onAwait { it }
+            b.onAwait { it }
+        }
+        // Ha a második kérés hibázott, de az első még fut, az első eredményét várjuk meg.
+        val result = if (first.isFailure && a.isActive) a.await() else first
+        a.cancel()
+        b.cancel()
+        result.getOrThrow()
+    }
+
+    private suspend fun postOnce(key: String, model: String, body: JSONObject): JSONObject {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -225,6 +249,11 @@ class CloudBrain(private val settings: Settings, private val tools: Tools) : Bra
 
     companion object {
         private const val MAX_ROUNDS = 4
+        private const val HEDGE_MS = 2500L
+
+        /** Hányszor indult párhuzamos újrapróba az aktuális válasznál (diagnosztika). */
+        @Volatile
+        var hedges: Int = 0
 
         /** A legutóbbi válasz időmérése (diagnosztika). */
         @Volatile
