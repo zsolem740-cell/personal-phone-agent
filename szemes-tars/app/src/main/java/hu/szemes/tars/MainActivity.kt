@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -348,7 +349,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val tools = Tools(app)
     private val commands = LocalCommands(tools)
     private val cloud = CloudBrain(settings, tools)
-    private val brain = HybridBrain(app, cloud, LocalBrain(), OpenAiBrain(settings, tools), settings)
+    private val brain = HybridBrain(app, cloud, LocalBrain(), OpenAiBrain(settings, tools), settings, OpenRouterBrain(settings, tools))
     init {
         val big = BigBrain(settings)
         tools.think = { q -> big.ask(q) }
@@ -1093,6 +1094,12 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 "Az ingyenes szinten a Google a tartalmat felhasználhatja a termékei fejlesztésére. " +
                     "A kulcs csak ezen a telefonon tárolódik.",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+            )
+            val diagCtx = LocalContext.current
+            BasicText(
+                "Diagnosztikai napló megosztása",
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
+                modifier = Modifier.clickable { DiagLog.share(diagCtx) }.padding(vertical = 8.dp),
             )
             BasicText(
                 "Mentés",
