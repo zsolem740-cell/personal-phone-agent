@@ -92,10 +92,10 @@ class Memory(context: Context) {
     fun remove(part: String): String {
         val p = part.trim().lowercase()
         require(p.isNotBlank()) { "Üres keresés." }
-        synchronized(lock) {
+        return synchronized(lock) {
             val hit = rows().filter { it.text.lowercase().contains(p) }
             hit.forEach { db.delete("facts", "id=?", arrayOf(it.id.toString())) }
-            return if (hit.isNotEmpty()) "Elfelejtve (${hit.size} jegyzet)." else "Nem találtam ilyen jegyzetet."
+            if (hit.isNotEmpty()) "Elfelejtve (${hit.size} jegyzet)." else "Nem találtam ilyen jegyzetet."
         }
     }
 
