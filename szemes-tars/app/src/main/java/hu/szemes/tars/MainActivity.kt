@@ -986,6 +986,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var bModel by remember { mutableStateOf(settings.bigModel) }
     var gKey by remember { mutableStateOf(settings.groqKey) }
     var gModel by remember { mutableStateOf(settings.groqModel) }
+    var forceOpenRouter by remember { mutableStateOf(settings.forceOpenRouter) }
     var facts by remember { mutableStateOf(memory.all()) }
     var face by remember { mutableStateOf(settings.face) }
     var showText by remember { mutableStateOf(settings.showText) }
@@ -1079,6 +1080,15 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 value = bModel, onValueChange = { bModel = it }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+            )
+            BasicText(
+                "Csak OpenRouter teszt (a Gemini és a Groq átugrása): " + if (forceOpenRouter) "BE" else "KI",
+                style = TextStyle(color = if (forceOpenRouter) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { forceOpenRouter = !forceOpenRouter; settings.forceOpenRouter = forceOpenRouter }.padding(vertical = 6.dp),
+            )
+            if (forceOpenRouter) BasicText(
+                "Teszt üzemmód: minden kérdés csak az OpenRouterre megy, eszközhívással. Ha az OpenRouter hibázik, a helyi modell válaszol. Kikapcsolás után visszaáll a normál sorrend (Gemini → Groq → OpenRouter).",
+                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
             BasicText("Amit rólad tudok (${facts.size} jegyzet) — koppints a törléséhez", style = label)
             facts.forEach { f ->
