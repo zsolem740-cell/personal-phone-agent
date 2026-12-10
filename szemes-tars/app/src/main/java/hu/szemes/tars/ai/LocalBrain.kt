@@ -103,7 +103,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** Helyi Gemini Nano (ML Kit Prompt API), internet nélkül. */
-class LocalBrain : Brain {
+class LocalBrain(private val memoryText: () -> String = { "" }) : Brain {
     private val model = Generation.getClient()
 
     override suspend fun reply(history: List<Message>, userText: String): String {
@@ -114,6 +114,9 @@ class LocalBrain : Brain {
         }
         val prompt = buildString {
             appendLine(SYSTEM_PROMPT)
+            // A társ emlékei (jegyzetek, beszélgetés-emlékek, hangulat) offline is megvannak.
+            val mem = memoryText()
+            if (mem.isNotBlank()) appendLine(mem)
             history.takeLast(10).forEach {
                 appendLine(if (it.fromUser) "Felhasználó: ${it.text}" else "Te: ${it.text}")
             }

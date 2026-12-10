@@ -10,19 +10,28 @@ import java.util.Date
 import java.util.Locale
 
 /** Helyi SQLite adatbázis a társ emlékeinek (csak a telefonon tárolódik). */
-internal class MemoryDb(context: Context) : SQLiteOpenHelper(context, "szemes_tars_memory.db", null, 1) {
+internal class MemoryDb(context: Context) : SQLiteOpenHelper(context, "szemes_tars_memory.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS episodes (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS moods (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, mood TEXT NOT NULL, note TEXT)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS episodes (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS moods (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, mood TEXT NOT NULL, note TEXT)")
+        }
+    }
 }
 
 /**
  * A társ hosszú távú memóriája:
  * - jegyzetek a felhasználóról (dátumozva; az ismétlődők és a pontosított változatok összevonódnak),
- * - eseménymemória (milyen műveleteket végzett a társ: időzítő, ébresztő, naptár, alkalmazásnyitás).
+ * - eseménymemória (milyen műveleteket végzett a társ: időzítő, ébresztő, naptár, alkalmazásnyitás),
+ * - beszélgetés-emlékek (lezárt beszélgetések rövid összefoglalói, max 30 db, 60 napig),
+ * - hangulat-memória (a felhasználó aktuális hangulata, 24 óráig érvényes, plusz hangulat-napló).
  * A régi SharedPreferences-jegyzeteket az első indításkor átveszi, a régieket nem törli (visszaállhatsz a régi verzióra).
  */
 class Memory(context: Context) {
@@ -101,6 +110,96 @@ class Memory(context: Context) {
 
     fun clear() = synchronized(lock) { db.delete("facts", null, null); Unit }
 
+    /* ---------- beszélgetés-emlékek (epizódok) ---------- */
+
+    /** Egy lezárt beszélgetés összefoglaló mondata. */
+    data class Episode(val id: Long, val ts: Long, val text: String)
+
+    /** Egy összefoglaló mondat mentése (max 200 karakter, max 30 db, max 60 nap). */
+    fun addEpisode(text: String) = synchronized(lock) {
+        val t = text.trim().take(200)
+        if (t.isBlank()) return@synchronized
+        val now = System.currentTimeMillis()
+        db.insert("episodes", null, ContentValues().apply { put("ts", now); put("text", t); put("kind", "beszelgetes") })
+        db.delete("episodes", "ts < ?", arrayOf((now - 60L * 24 * 3600 * 1000).toString()))
+        db.execSQL("DELETE FROM episodes WHERE id NOT IN (SELECT id FROM episodes ORDER BY id DESC LIMIT 30)")
+    }
+
+    /** A legfrissebb epizódok, legújabb elöl. */
+    fun recentEpisodes(max: Int = 5): List<Episode> = synchronized(lock) {
+        db.rawQuery("SELECT id, ts, text FROM episodes ORDER BY ts DESC, id DESC LIMIT $max", null).use { c ->
+            val out = ArrayList<Episode>()
+            while (c.moveToNext()) out += Episode(c.getLong(0), c.getLong(1), c.getString(2))
+            out
+        }
+    }
+
+    /** Minden epizód a Beállítások listájához (legújabb elöl, max 30). */
+    fun episodeList(): List<Episode> = recentEpisodes(30)
+
+    fun removeEpisodeById(id: Long) = synchronized(lock) { db.delete("episodes", "id=?", arrayOf(id.toString())); Unit }
+
+    /** Epizódok törlése kulcsszó alapján; a töröltek számát adja vissza. */
+    fun removeEpisodesAbout(part: String): Int = synchronized(lock) {
+        val p = part.trim().lowercase()
+        if (p.isBlank()) return@synchronized 0
+        val hits = recentEpisodes(30).filter { it.text.lowercase().contains(p) }
+        hits.forEach { db.delete("episodes", "id=?", arrayOf(it.id.toString())) }
+        hits.size
+    }
+
+    fun clearEpisodes() = synchronized(lock) { db.delete("episodes", null, null); Unit }
+
+    /** A legfrissebb epizód, ha az elmúlt `hours` órában készült. */
+    fun latestEpisodeWithin(hours: Int): Episode? = synchronized(lock) {
+        val since = System.currentTimeMillis() - hours * 3600_000L
+        db.rawQuery("SELECT id, ts, text FROM episodes WHERE ts > ? ORDER BY ts DESC, id DESC LIMIT 1", arrayOf(since.toString())).use { c ->
+            if (c.moveToFirst()) Episode(c.getLong(0), c.getLong(1), c.getString(2)) else null
+        }
+    }
+
+    /* ---------- hangulat-memória ---------- */
+
+    /** A felhasználó aktuális hangulata. */
+    data class UserMood(val label: String, val note: String, val ts: Long)
+
+    /** Hangulat mentése: aktuális érték + naplóbejegyzés (a napló v1-ben csak gyűjtés). */
+    fun setMood(label: String, note: String) = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        prefs.edit().putString("mood_label", label).putLong("mood_ts", now).putString("mood_note", note.take(100)).apply()
+        db.insert("moods", null, ContentValues().apply { put("ts", now); put("mood", label); put("note", note.take(100)) })
+        db.execSQL("DELETE FROM moods WHERE id NOT IN (SELECT id FROM moods ORDER BY id DESC LIMIT 30)")
+    }
+
+    /** Az aktuális hangulat, ha még érvényes (24 órán belül); különben null. */
+    fun currentMood(): UserMood? = synchronized(lock) {
+        val label = prefs.getString("mood_label", "").orEmpty()
+        val ts = prefs.getLong("mood_ts", 0L)
+        if (label.isBlank() || ts == 0L) return@synchronized null
+        if (System.currentTimeMillis() - ts > MOOD_VALID_MS) return@synchronized null
+        UserMood(label, prefs.getString("mood_note", "").orEmpty(), ts)
+    }
+
+    /** Hangulat-napló, legújabb elöl (v1-ben csak gyűjtés, a promptba nem kerül be). */
+    fun moodHistory(): List<UserMood> = synchronized(lock) {
+        db.rawQuery("SELECT ts, mood, note FROM moods ORDER BY ts DESC, id DESC LIMIT 30", null).use { c ->
+            val out = ArrayList<UserMood>()
+            while (c.moveToNext()) out += UserMood(c.getString(1), c.getString(2).orEmpty(), c.getLong(0))
+            out
+        }
+    }
+
+    private fun todayString() = SimpleDateFormat("yyyy-MM-dd", Locale.forLanguageTag("hu-HU")).format(Date())
+
+    /** Ma már köszönt-e a társ egy epizódra visszautalva (naponta max egyszer). */
+    fun episodeGreetedToday(): Boolean = synchronized(lock) {
+        prefs.getString("episode_greet_day", "") == todayString()
+    }
+
+    fun markEpisodeGreeted() = synchronized(lock) {
+        prefs.edit().putString("episode_greet_day", todayString()).apply()
+    }
+
     /* ---------- eseménymemória ---------- */
 
     /** Egy elvégzett művelet rövid feljegyzése (csak a telefonon marad, 30 napig, legfeljebb 200 db). */
@@ -138,6 +237,18 @@ class Memory(context: Context) {
             out += " Amit a felhasználóról tudsz (a lista végén az újabb, ellentmondásnál az újabb az érvényes): " +
                 facts.joinToString("; ") + "."
         }
+        val eps = recentEpisodes(5)
+        if (eps.isNotEmpty()) {
+            val fmt = SimpleDateFormat("MM. dd.", Locale.forLanguageTag("hu-HU"))
+            out += " Korábbi beszélgetésekből (csak akkor hozd szóba, ha illik a mostani témához, és ne ismételd szó szerint): " +
+                eps.joinToString("; ") { fmt.format(Date(it.ts)) + ": " + it.text } + "."
+        }
+        currentMood()?.let { m ->
+            val style = MOOD_STYLES[m.label].orEmpty()
+            val whenText = SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(Date(m.ts))
+            val notePart = if (m.note.isNotBlank()) " (ezt mondta: „${m.note}”)" else ""
+            out += " A felhasználó hangulata: ${m.label} ($whenText óta)$notePart. $style"
+        }
         if (ev.isNotEmpty()) {
             out += " Legutóbbi tevékenységeid (háttér, kérdés nélkül ne hozd szóba): " + ev.joinToString("; ") + "."
         }
@@ -150,6 +261,19 @@ class Memory(context: Context) {
 
         /** Ennyi jegyzetet tárol az adatbázis. */
         const val STORE_MAX = 300
+
+        /** A hangulat ennyi ideig érvényes (utána semlegesnek számít). */
+        const val MOOD_VALID_MS = 24L * 3600 * 1000
+
+        /** Hangulatcímke -> a válasz hangneme a promptban. */
+        val MOOD_STYLES = mapOf(
+            "fáradt" to "Válaszolj rövidebben és nyugodtabban, ne viccelődj.",
+            "szomorú" to "Válaszolj kedvesen és együttérzően, kérdezz rá, hogy van.",
+            "boldog" to "Osztozz az örömében, válaszolj vidáman.",
+            "ideges" to "Válaszolj nyugodtan és röviden, ne vitatkozz és ne poénkodj.",
+            "beteg" to "Válaszolj törődően, kérdezz rá, hogy van.",
+            "izgatott" to "Válaszolj lelkesen.",
+        )
 
         private val lock = Any()
 

@@ -38,6 +38,8 @@ class DecisionEngine {
         val proactive: Boolean,
         /** Személyiségfájl: éjszaka hangtalan marad. */
         val respectSilence: Boolean,
+        /** A felhasználó aktuális hangulata (fáradt, szomorú, boldog...), ha ismert; null, ha nem. */
+        val userMood: String? = null,
     )
 
     private val shakes = ArrayDeque<Long>()
@@ -55,6 +57,11 @@ class DecisionEngine {
     private fun greeting(s: Situation, quietNight: Boolean): Decision {
         if (!s.proactive) return Decision.Silent
         if (quietNight) return Decision.Express(Mood.HAPPY)
+        // Ha a felhasználó fáradt, szomorú vagy beteg, a köszönés is halkabb, nem vidám.
+        when (s.userMood) {
+            "fáradt" -> return Decision.Say("Szia, hogy vagy?", Mood.NEUTRAL, minGapMs = 0)
+            "szomorú", "beteg" -> return Decision.Say("Szia, hogy vagy?", Mood.SAD, minGapMs = 0)
+        }
         val text = when (s.hour) {
             in 5..9 -> "Jó reggelt!"
             in 10..17 -> "Szia!"
