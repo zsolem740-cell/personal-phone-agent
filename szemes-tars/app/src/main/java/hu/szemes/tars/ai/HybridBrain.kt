@@ -57,8 +57,14 @@ class HybridBrain(
 
     override suspend fun reply(history: List<Message>, userText: String): String {
         val notes = mutableListOf<String>()
+        // Tesztkapcsoló: ha be van kapcsolva, csak az OpenRouter slot próbálkozik,
+        // a Gemini és a Groq átugrása. Hibánál / kulcs hiányában a helyi modell
+        // válaszol, a normál sorrend ilyenkor sem tér vissza.
+        val forcedOpenRouter = settings?.forceOpenRouter == true
+        val activeSlots = if (forcedOpenRouter) slots.filter { it.name == "OpenRouter" } else slots
+        if (forcedOpenRouter && activeSlots.none { it.enabled() }) notes += "csak OpenRouter teszt: nincs OpenRouter kulcs"
         if (hasNet()) {
-            for (s in slots) {
+            for (s in activeSlots) {
                 if (!s.enabled()) continue
                 val left = (pausedUntil[s.name] ?: 0L) - System.currentTimeMillis()
                 if (left > 0) {
