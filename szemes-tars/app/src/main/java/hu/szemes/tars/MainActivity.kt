@@ -442,15 +442,40 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun greet() {
-        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val text = when (h) {
-            in 5..9 -> "Jó reggelt!"
-            in 10..17 -> "Szia!"
-            in 18..22 -> "Jó estét!"
-            else -> "Szia! Még fent vagy?"
+    private val engine = DecisionEngine()
+
+    /** Csak arckifejezés (hang nélkül), rövid ideig. Nem szól bele a beszélgetésbe. */
+    fun express(mood: Mood, ms: Long = 2500) {
+        if (job?.isActive == true || reactJob?.isActive == true) return
+        reactJob = viewModelScope.launch {
+            _state.value = UiState(mood, "", brain.lastUsedOnline, continuous, mood)
+            delay(ms)
+            _state.value = UiState(online = brain.lastUsedOnline, continuous = continuous)
         }
-        react(text, Mood.HAPPY, 0)
+    }
+
+    /** Eseményt ad a döntési motornak, és végrehajtja a döntését. */
+    fun onEvent(e: DecisionEngine.Event) {
+        val p = Personality.current
+        val s = DecisionEngine.Situation(
+            nowMs = System.currentTimeMillis(),
+            hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
+            alive = settings.alive,
+            busy = job?.isActive == true || reactJob?.isActive == true,
+            proactive = p.proactive,
+            respectSilence = p.respectSilence,
+        )
+        when (val d = engine.decide(e, s)) {
+            DecisionEngine.Decision.Silent -> {}
+            is DecisionEngine.Decision.Express -> {
+                DiagLog.add("döntés: " + e.javaClass.simpleName + " → csak arc (" + d.mood + ")")
+                express(d.mood)
+            }
+            is DecisionEngine.Decision.Say -> {
+                DiagLog.add("döntés: " + e.javaClass.simpleName + " → megszólal (" + d.mood + ")")
+                react(d.text, d.mood, d.minGapMs)
+            }
+        }
     }
 
     private var previewJob: Job? = null
@@ -1143,11 +1168,7 @@ class MainActivity : ComponentActivity() {
             val now = System.currentTimeMillis()
             if (g > 24.0 && now - lastShake > 5000 && settings.alive) {
                 lastShake = now
-                when ((0..2).random()) {
-                    0 -> vm.react("Hé, ne rázz!", Mood.ANGRY)
-                    1 -> vm.react("Hoppá!", Mood.SURPRISED)
-                    else -> vm.react("Szédülök!", Mood.SURPRISED)
-                }
+                vm.onEvent(DecisionEngine.Event.Shake)
             }
         }
         override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
@@ -1226,7 +1247,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(gaze != null) {
                 val now = System.currentTimeMillis()
                 if (gaze != null) {
-                    if (alive && (lastFace == 0L || now - lastFace > 30 * 60_000L)) vm.greet()
+                    if (alive && (lastFace == 0L || now - lastFace > 30 * 60_000L)) vm.onEvent(DecisionEngine.Event.FaceAppeared)
                     lastFace = now
                 } else if (lastFace != 0L) {
                     lastFace = now
