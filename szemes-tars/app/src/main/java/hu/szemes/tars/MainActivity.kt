@@ -1025,6 +1025,11 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 BasicText("• $f", style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
                     modifier = Modifier.clickable { memory.remove(f); facts = memory.all() }.padding(vertical = 3.dp))
             }
+            var evCount by remember { mutableStateOf(memory.eventCount()) }
+            if (evCount > 0) {
+                BasicText("Feljegyzett műveletek ($evCount) — koppints a törléséhez", style = label,
+                    modifier = Modifier.clickable { memory.clearEvents(); evCount = 0 }.padding(vertical = 3.dp))
+            }
 
             BasicText(
                 "Gemini hang (természetesebb, de a Gemini-kvótát használja): " + if (gTts) "BE" else "KI",
