@@ -1,0 +1,71 @@
+package hu.szemes.tars
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+
+/** A társ állandó személyisége (azonos minden AI-szolgáltatónál). */
+data class Persona(
+    val identity: String = "Szem Társ",
+    val version: String = "2.0",
+    val traits: List<String> = listOf("barátságos", "okos", "kíváncsi", "figyelmes", "humoros", "következetes"),
+    val maxSentences: Int = 3,
+    // A viselkedés-jelzők a későbbi döntési motornak szólnak; a promptot egyelőre nem változtatják.
+    val proactive: Boolean = true,
+    val respectSilence: Boolean = true,
+    val contextAware: Boolean = true,
+)
+
+/**
+ * A személyiséget az assets/personality.json adja. Ha a telefon app-tárhelyén (files/personality.json)
+ * van ilyen fájl, az felülírja. Hibás vagy hiányzó fájlnál a beépített alapérték él, az app nem akad el.
+ */
+object Personality {
+    private const val FILE = "personality.json"
+
+    @Volatile
+    var current: Persona = Persona()
+        private set
+
+    fun init(context: Context) {
+        val app = context.applicationContext
+        val custom = File(app.filesDir, FILE)
+        val source = if (custom.exists()) "telefonon felülírt" else "beépített"
+        try {
+            val text = if (custom.exists()) custom.readText() else app.assets.open(FILE).bufferedReader().use { it.readText() }
+            current = parse(text)
+            DiagLog.add("személyiség betöltve ($source), v${current.version}")
+        } catch (e: Exception) {
+            current = Persona()
+            DiagLog.add("személyiség: alapérték (" + (e.message ?: e.javaClass.simpleName).take(80) + ")")
+        }
+    }
+
+    private fun parse(text: String): Persona {
+        val d = Persona()
+        val o = JSONObject(text)
+        val arr = o.optJSONArray("traits")
+        val traits = if (arr == null) d.traits else (0 until arr.length()).map { arr.getString(it).trim() }.filter { it.isNotBlank() }
+        val style = o.optJSONObject("style")
+        val beh = o.optJSONObject("behavior")
+        return Persona(
+            identity = o.optString("identity", d.identity).trim(),
+            version = o.optString("personality_version", d.version),
+            traits = traits.ifEmpty { d.traits },
+            maxSentences = (style?.optInt("max_sentences", d.maxSentences) ?: d.maxSentences).coerceIn(1, 8),
+            proactive = beh?.optBoolean("proactive", d.proactive) ?: d.proactive,
+            respectSilence = beh?.optBoolean("respect_silence", d.respectSilence) ?: d.respectSilence,
+            contextAware = beh?.optBoolean("context_aware", d.contextAware) ?: d.contextAware,
+        )
+    }
+
+    /** A rendszerüzenet: személyiség + eszközszabályok. */
+    fun prompt(): String {
+        val p = current
+        val traits = p.traits.joinToString(", ").replaceFirstChar { it.uppercase() }
+        return (if (p.identity.isNotBlank()) "A neved ${p.identity}. " else "") +
+            "$traits telefonos társ vagy. Magyarul beszélsz, röviden (1-${p.maxSentences} mondat), " +
+            "természetesen, felolvasásra alkalmas módon (nincs felsorolás, nincs emoji, nincs formázás). " +
+            TOOL_RULES
+    }
+}

@@ -22,7 +22,10 @@ class HybridBrain(
     private val third: Brain? = null,
 ) : Brain {
 
-    init { DiagLog.init(context) }
+    init {
+        DiagLog.init(context)
+        Personality.init(context)
+    }
 
     @Volatile
     var lastUsedOnline = true
