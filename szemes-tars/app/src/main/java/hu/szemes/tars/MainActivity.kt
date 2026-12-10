@@ -200,7 +200,36 @@ class SpeechInput(private val context: Context) {
         else -> "ismeretlen hiba"
     } + " (hibakód $code)"
 
-    suspend fun listenOnce(): String? = withContext(Dispatchers.Main) {
+    private val audio = context.getSystemService(android.media.AudioManager::class.java)
+
+    init {
+        // ha egy korábbi futás megszakadt némítás közben, itt visszakapcsoljuk a hangot
+        setMuted(false, true)
+    }
+
+    private fun setMuted(muted: Boolean, media: Boolean) {
+        val streams = listOf(android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.STREAM_SYSTEM) +
+            (if (media) listOf(android.media.AudioManager.STREAM_MUSIC) else emptyList())
+        val dir = if (muted) android.media.AudioManager.ADJUST_MUTE else android.media.AudioManager.ADJUST_UNMUTE
+        for (st in streams) {
+            try { audio.adjustStreamVolume(st, dir, 0) } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Egy mondat meghallgatása. quiet = a felismerő nyitó-záró csipogását némítjuk a hallgatás idejére;
+     * muteMedia = a médiahangot is (csak akkor, ha közben nem szól a társ saját hangja).
+     */
+    suspend fun listenOnce(quiet: Boolean = false, muteMedia: Boolean = false): String? {
+        if (quiet) setMuted(true, muteMedia)
+        try {
+            return listenRaw()
+        } finally {
+            if (quiet) setMuted(false, muteMedia)
+        }
+    }
+
+    private suspend fun listenRaw(): String? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine<String?> { cont ->
             val rec = SpeechRecognizer.createSpeechRecognizer(context)
             var done = false
@@ -413,7 +442,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             val speaker = launch { output.speak(text) }
             val ears = launch {
                 while (isActive && speaker.isActive) {
-                    val h = input.listenOnce()
+                    val h = input.listenOnce(quiet = settings.muteBeep)
                     if (h != null && h.trim().split(Regex("\\s+")).size <= 4 && (stripWake(h) != null || STOP_REGEX.containsMatchIn(h))) {
                         awakeUntil = System.currentTimeMillis() + 8000
                         speaker.cancel()
@@ -544,7 +573,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             if (wakeMode && System.currentTimeMillis() >= awakeUntil) Mood.NEUTRAL else Mood.LISTENING,
             "", brain.lastUsedOnline, continuous,
         )
-        var heard = input.listenOnce() ?: run {
+        var heard = input.listenOnce(quiet = wakeMode && settings.muteBeep, muteMedia = true) ?: run {
             _state.value = UiState(Mood.NEUTRAL, if (wakeMode) "" else "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
             return false
         }
@@ -963,6 +992,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var faceTrack by remember { mutableStateOf(settings.faceTrack) }
     var alive by remember { mutableStateOf(settings.alive) }
     var wake by remember { mutableStateOf(settings.wakeWord) }
+    var quietBeep by remember { mutableStateOf(settings.muteBeep) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
     var gTts by remember { mutableStateOf(settings.geminiTts) }
     var gVoice by remember { mutableStateOf(settings.geminiVoice) }
@@ -1008,6 +1038,11 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 "A mikrofon végig figyel, a felismerést a telefon beszédszolgáltatása végzi (lehet, hogy a Google szervere); " +
                     "ha nyit-zár hangot hallasz, az ettől van. Beszéd közben az „állj”, „elég” vagy az ébresztő szó megszakítja.",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+            )
+            if (wake) BasicText(
+                "Nyitó-záró csipogás némítása figyelés közben: " + if (quietBeep) "BE" else "KI",
+                style = TextStyle(color = if (quietBeep) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { quietBeep = !quietBeep; settings.muteBeep = quietBeep }.padding(vertical = 6.dp),
             )
             BasicText("Gemini API-kulcs (Google AI Studio)", style = label)
             BasicTextField(

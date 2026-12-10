@@ -63,6 +63,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("wake_word", false)
         set(v) = prefs.edit().putBoolean("wake_word", v).apply()
 
+    /** Ébresztő szó módban a felismerő nyitó-záró csipogásának némítása (alapból be). */
+    var muteBeep: Boolean
+        get() = prefs.getBoolean("mute_beep", true)
+        set(v) = prefs.edit().putBoolean("mute_beep", v).apply()
+
     var bigKey: String
         get() = prefs.getString("big_key", "").orEmpty()
         set(v) = prefs.edit().putString("big_key", v.trim()).apply()
