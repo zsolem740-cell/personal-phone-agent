@@ -90,7 +90,7 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putBoolean("force_openrouter", v).apply()
 
     companion object {
-        const val DEFAULT_BIG = "meta-llama/llama-3.3-70b-instruct:free"
+        const val DEFAULT_BIG = "openrouter/free"
         const val DEFAULT_GROQ = "llama-3.3-70b-versatile"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
