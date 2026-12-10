@@ -124,6 +124,18 @@ fun parseEmotion(raw: String): Pair<Mood, String> {
     return mood to rest.ifBlank { raw }
 }
 
+private val WAKE_REGEX = Regex(
+    "(?<![\\p{L}])(hé|he|hey|szia|hello|helló)\\s+szem(es)?(?![\\p{L}])|(?<![\\p{L}])szemes(?![\\p{L}])",
+    setOf(RegexOption.IGNORE_CASE),
+)
+private val STOP_REGEX = Regex("(?<![\\p{L}])(állj|stop|elég|hallgass|csend|várj)(?![\\p{L}])", RegexOption.IGNORE_CASE)
+
+/** Az ébresztő szó utáni szöveg; null, ha nem hangzott el ébresztő szó. */
+fun stripWake(text: String): String? {
+    val m = WAKE_REGEX.find(text) ?: return null
+    return text.substring(m.range.last + 1).trim(' ', ',', '.', '!', '?')
+}
+
 fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHeart(c: Offset, size: Float, color: Color) {
     val p = Path().apply {
         moveTo(c.x, c.y + size * 0.55f)
@@ -657,6 +669,54 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         it.name + if (it.isNetworkConnectionRequired) " (hálózati)" else ""
     }
 
+    @Volatile private var awakeUntil = 0L
+    private var wakeStarted = false
+
+    /** Ébresztő szó mód elindítása/leállítása a beállítás szerint (az app előterében). */
+    fun applyWake(hasMic: Boolean) {
+        if (settings.wakeWord) {
+            if (hasMic && !continuous && job?.isActive != true) {
+                continuous = true
+                wakeStarted = true
+                start(hasMic)
+            }
+        } else if (wakeStarted) {
+            onBackground()
+        }
+    }
+
+    fun onBackground() {
+        if (wakeStarted) {
+            wakeStarted = false
+            continuous = false
+            job?.cancel()
+            _state.value = UiState(online = brain.lastUsedOnline)
+        }
+    }
+
+    private suspend fun speakInterruptible(text: String) {
+        if (!(settings.wakeWord && continuous)) {
+            output.speak(text)
+            return
+        }
+        coroutineScope {
+            val speaker = launch { output.speak(text) }
+            val ears = launch {
+                while (isActive && speaker.isActive) {
+                    val h = input.listenOnce()
+                    if (h != null && h.trim().split(Regex("\\s+")).size <= 4 && (stripWake(h) != null || STOP_REGEX.containsMatchIn(h))) {
+                        awakeUntil = System.currentTimeMillis() + 8000
+                        speaker.cancel()
+                        break
+                    }
+                    delay(250)
+                }
+            }
+            speaker.join()
+            ears.cancel()
+        }
+    }
+
     private var reactJob: Job? = null
     private var lastReact = 0L
 
@@ -694,6 +754,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Koppintás: beszélgetés indítása, vagy megszakítása. */
     fun onTap(hasMicPermission: Boolean) {
+        if (settings.wakeWord && continuous && job?.isActive == true) {
+            awakeUntil = System.currentTimeMillis() + 8000
+            _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous)
+            return
+        }
         if (job?.isActive == true) {
             continuous = false
             job?.cancel()
@@ -722,8 +787,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 if (!input.isAvailable()) { say("Ezen a készüléken nincs beszédfelismerés.", Mood.SAD); return@launch }
                 var empty = 0
                 do {
+                    val wakeMode = settings.wakeWord && continuous
                     val ok = turn()
-                    if (ok) empty = 0 else if (++empty >= 3) continuous = false
+                    if (ok) empty = 0
+                    else if (wakeMode) delay(400)
+                    else if (++empty >= 3) continuous = false
                     if (continuous) delay(300)
                 } while (continuous && isActive)
             } catch (e: CancellationException) {
@@ -736,10 +804,25 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun turn(): Boolean {
         input.clearError()
-        _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous)
-        val heard = input.listenOnce() ?: run {
-            _state.value = UiState(Mood.NEUTRAL, "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
+        val wakeMode = settings.wakeWord && continuous
+        _state.value = UiState(
+            if (wakeMode && System.currentTimeMillis() >= awakeUntil) Mood.NEUTRAL else Mood.LISTENING,
+            "", brain.lastUsedOnline, continuous,
+        )
+        var heard = input.listenOnce() ?: run {
+            _state.value = UiState(Mood.NEUTRAL, if (wakeMode) "" else "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
             return false
+        }
+        if (wakeMode && System.currentTimeMillis() >= awakeUntil) {
+            val rest = stripWake(heard) ?: return true // nem hangzott el ébresztő szó: figyelmen kívül hagyjuk
+            if (rest.isBlank()) {
+                awakeUntil = System.currentTimeMillis() + 8000
+                _state.value = UiState(Mood.SPEAKING, "Igen?", brain.lastUsedOnline, continuous, Mood.HAPPY)
+                output.speak("Igen?")
+                _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous)
+                return true
+            }
+            heard = rest
         }
         // Gyakori parancsok helyben, modell nélkül (azonnali, offline is működik).
         commands.handle(heard)?.let { reply ->
@@ -749,7 +832,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             history += Message(false, reply)
             while (history.size > 40) history.removeAt(0)
             _state.value = UiState(Mood.SPEAKING, reply, brain.lastUsedOnline, continuous)
-            output.speak(reply)
+            speakInterruptible(reply)
+            awakeUntil = System.currentTimeMillis() + 8000
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
             return true
         }
@@ -764,7 +848,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         while (history.size > 40) history.removeAt(0)
 
         _state.value = UiState(Mood.SPEAKING, answer, brain.lastUsedOnline, continuous, emotion)
-        output.speak(answer)
+        speakInterruptible(answer)
+        awakeUntil = System.currentTimeMillis() + 8000
         _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         return true
     }
@@ -1142,6 +1227,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var showText by remember { mutableStateOf(settings.showText) }
     var faceTrack by remember { mutableStateOf(settings.faceTrack) }
     var alive by remember { mutableStateOf(settings.alive) }
+    var wake by remember { mutableStateOf(settings.wakeWord) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
     var gTts by remember { mutableStateOf(settings.geminiTts) }
     var gVoice by remember { mutableStateOf(settings.geminiVoice) }
@@ -1177,6 +1263,16 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 "Magától élő viselkedés (körbenézés, grimaszok, köszönés, rázásra reagál): " + if (alive) "BE" else "KI",
                 style = TextStyle(color = if (alive) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { alive = !alive; settings.alive = alive }.padding(vertical = 6.dp),
+            )
+            BasicText(
+                "Ébresztő szó („Hé, Szem”, amíg az app nyitva van figyel): " + if (wake) "BE" else "KI",
+                style = TextStyle(color = if (wake) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { wake = !wake; settings.wakeWord = wake }.padding(vertical = 6.dp),
+            )
+            if (wake) BasicText(
+                "A mikrofon végig figyel, a felismerést a telefon beszédszolgáltatása végzi (lehet, hogy a Google szervere); " +
+                    "ha nyit-zár hangot hallasz, az ettől van. Beszéd közben az „állj”, „elég” vagy az ébresztő szó megszakítja.",
+                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
             BasicText("Gemini API-kulcs (Google AI Studio)", style = label)
             BasicTextField(
@@ -1339,6 +1435,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         startTracking()
+        vm.applyWake(micGranted)
         val sm = getSystemService(android.hardware.SensorManager::class.java)
         sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let {
             sm.registerListener(shakeListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI)
@@ -1347,6 +1444,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         tracker.stop()
+        vm.onBackground()
         getSystemService(android.hardware.SensorManager::class.java).unregisterListener(shakeListener)
         super.onPause()
     }
@@ -1357,6 +1455,7 @@ class MainActivity : ComponentActivity() {
     ) {
         micGranted = it[Manifest.permission.RECORD_AUDIO] ?: micGranted
         startTracking()
+        vm.applyWake(micGranted)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1421,7 +1520,10 @@ class MainActivity : ComponentActivity() {
             }
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
-                SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }) { showSettings = false }
+                SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }) {
+                    showSettings = false
+                    vm.applyWake(micGranted)
+                }
             } else {
                 Box(
                     Modifier

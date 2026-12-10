@@ -58,6 +58,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("alive", true)
         set(v) = prefs.edit().putBoolean("alive", v).apply()
 
+    /** Ébresztő szó ("Hé, Szem"): amíg az app nyitva van, folyamatosan figyel, és csak erre a szóra reagál. */
+    var wakeWord: Boolean
+        get() = prefs.getBoolean("wake_word", false)
+        set(v) = prefs.edit().putBoolean("wake_word", v).apply()
+
     var bigKey: String
         get() = prefs.getString("big_key", "").orEmpty()
         set(v) = prefs.edit().putString("big_key", v.trim()).apply()
