@@ -657,6 +657,32 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         it.name + if (it.isNetworkConnectionRequired) " (hálózati)" else ""
     }
 
+    private var reactJob: Job? = null
+    private var lastReact = 0L
+
+    /** Magától kezdeményezett rövid reakció (köszönés, rázás). Nem szól bele a beszélgetésbe. */
+    fun react(text: String, emotion: Mood, minGapMs: Long = 4000) {
+        val now = System.currentTimeMillis()
+        if (job?.isActive == true || reactJob?.isActive == true || now - lastReact < minGapMs) return
+        lastReact = now
+        reactJob = viewModelScope.launch {
+            _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
+            output.speak(text)
+            _state.value = UiState(online = brain.lastUsedOnline, continuous = continuous)
+        }
+    }
+
+    fun greet() {
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val text = when (h) {
+            in 5..9 -> "Jó reggelt!"
+            in 10..17 -> "Szia!"
+            in 18..22 -> "Jó estét!"
+            else -> "Szia! Még fent vagy?"
+        }
+        react(text, Mood.HAPPY, 0)
+    }
+
     private var previewJob: Job? = null
 
     /** Hangpróba: az előző próbát leállítja, így nem szólnak egyszerre. */
@@ -1115,6 +1141,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var face by remember { mutableStateOf(settings.face) }
     var showText by remember { mutableStateOf(settings.showText) }
     var faceTrack by remember { mutableStateOf(settings.faceTrack) }
+    var alive by remember { mutableStateOf(settings.alive) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
     var gTts by remember { mutableStateOf(settings.geminiTts) }
     var gVoice by remember { mutableStateOf(settings.geminiVoice) }
@@ -1145,6 +1172,11 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 "Arckövetés (előlapi kamera, a képek nem hagyják el a telefont): " + if (faceTrack) "BE" else "KI",
                 style = TextStyle(color = if (faceTrack) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { faceTrack = !faceTrack; settings.faceTrack = faceTrack }.padding(vertical = 6.dp),
+            )
+            BasicText(
+                "Magától élő viselkedés (körbenézés, grimaszok, köszönés, rázásra reagál): " + if (alive) "BE" else "KI",
+                style = TextStyle(color = if (alive) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { alive = !alive; settings.alive = alive }.padding(vertical = 6.dp),
             )
             BasicText("Gemini API-kulcs (Google AI Studio)", style = label)
             BasicTextField(
@@ -1287,13 +1319,35 @@ class MainActivity : ComponentActivity() {
         if (settings.faceTrack && checkSelfPermission(Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) tracker.start()
     }
 
+    private var lastShake = 0L
+    private val shakeListener = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            val g = Math.sqrt((e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]).toDouble())
+            val now = System.currentTimeMillis()
+            if (g > 24.0 && now - lastShake > 5000 && settings.alive) {
+                lastShake = now
+                when ((0..2).random()) {
+                    0 -> vm.react("Hé, ne rázz!", Mood.ANGRY)
+                    1 -> vm.react("Hoppá!", Mood.SURPRISED)
+                    else -> vm.react("Szédülök!", Mood.SURPRISED)
+                }
+            }
+        }
+        override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+    }
+
     override fun onResume() {
         super.onResume()
         startTracking()
+        val sm = getSystemService(android.hardware.SensorManager::class.java)
+        sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let {
+            sm.registerListener(shakeListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        }
     }
 
     override fun onPause() {
         tracker.stop()
+        getSystemService(android.hardware.SensorManager::class.java).unregisterListener(shakeListener)
         super.onPause()
     }
     private val settings by lazy { Settings(this) }
@@ -1329,9 +1383,39 @@ class MainActivity : ComponentActivity() {
                     sleepy = true
                 }
             }
+            val alive = settings.alive
+            var idleGaze by remember { mutableStateOf<Offset?>(null) }
+            var flash by remember { mutableStateOf<Mood?>(null) }
+            LaunchedEffect(ui.mood, gaze != null, sleepy, alive) {
+                idleGaze = null
+                flash = null
+                if (!alive || ui.mood != Mood.NEUTRAL || gaze != null || sleepy) return@LaunchedEffect
+                while (true) {
+                    delay(Random.nextLong(2500, 6500))
+                    idleGaze = Offset(Random.nextFloat() * 2f - 1f, Random.nextFloat() - 0.5f)
+                    if (Random.nextInt(4) == 0) {
+                        flash = listOf(Mood.SURPRISED, Mood.WINK, Mood.HAPPY, Mood.THINKING).random()
+                        delay(1600)
+                        flash = null
+                    }
+                    delay(Random.nextLong(1200, 2500))
+                    idleGaze = null
+                }
+            }
+            var lastFace by remember { mutableStateOf(0L) }
+            LaunchedEffect(gaze != null) {
+                val now = System.currentTimeMillis()
+                if (gaze != null) {
+                    if (alive && (lastFace == 0L || now - lastFace > 30 * 60_000L)) vm.greet()
+                    lastFace = now
+                } else if (lastFace != 0L) {
+                    lastFace = now
+                }
+            }
             val effMood = when {
                 ui.mood != Mood.NEUTRAL -> ui.mood
                 smiling -> Mood.HAPPY
+                flash != null -> flash!!
                 sleepy -> Mood.SLEEPY
                 else -> Mood.NEUTRAL
             }
@@ -1350,7 +1434,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze, emotion = ui.emotion) else EyesCanvas(effMood, gaze = gaze, emotion = ui.emotion)
+                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion)
                     BasicText(
                         text = "beállítások",
                         style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),

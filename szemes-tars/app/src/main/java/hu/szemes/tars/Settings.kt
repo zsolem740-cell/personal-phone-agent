@@ -53,6 +53,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("face_track", true)
         set(v) = prefs.edit().putBoolean("face_track", v).apply()
 
+    /** Magától élő viselkedés: körbenézés, grimaszok, köszönés, rázásra reagálás. */
+    var alive: Boolean
+        get() = prefs.getBoolean("alive", true)
+        set(v) = prefs.edit().putBoolean("alive", v).apply()
+
     var bigKey: String
         get() = prefs.getString("big_key", "").orEmpty()
         set(v) = prefs.edit().putString("big_key", v.trim()).apply()
