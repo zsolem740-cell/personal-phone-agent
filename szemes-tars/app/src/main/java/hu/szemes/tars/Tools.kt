@@ -183,7 +183,25 @@ class Tools(private val ctx: Context) {
     }
 
     /** Végrehajt egy műveletet, és rövid szöveges eredményt ad vissza a modellnek. */
-    fun execute(name: String, a: JSONObject): String = try {
+    fun execute(name: String, a: JSONObject): String {
+        val r = doExecute(name, a)
+        try { logEvent(name, a, r) } catch (_: Exception) {}
+        return r
+    }
+
+    /** A sikeres műveleteket feljegyzi az eseménymemóriába (telefonszámot nem ment). */
+    private fun logEvent(name: String, a: JSONObject, r: String) {
+        if (r.startsWith("Hiba") || r.startsWith("Ismeretlen")) return
+        when (name) {
+            "set_timer" -> memory.addEvent("időzítő", "${a.optInt("seconds")} másodperc")
+            "set_alarm" -> memory.addEvent("ébresztő", "%02d:%02d".format(a.optInt("hour"), a.optInt("minute")))
+            "add_event" -> memory.addEvent("naptár", "szerkesztő megnyitva: " + a.optString("title"))
+            "open_app" -> memory.addEvent("alkalmazás", "megnyitva: " + a.optString("name"))
+            "dial" -> memory.addEvent("tárcsázó", "megnyitva")
+        }
+    }
+
+    private fun doExecute(name: String, a: JSONObject): String = try {
         when (name) {
             "get_time" -> SimpleDateFormat("yyyy. MM. dd., EEEE, HH:mm", Locale.forLanguageTag("hu-HU")).format(Date())
             "set_timer" -> {
