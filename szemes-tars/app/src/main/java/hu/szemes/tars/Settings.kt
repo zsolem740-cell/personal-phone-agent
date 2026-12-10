@@ -89,6 +89,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("force_openrouter", false)
         set(v) = prefs.edit().putBoolean("force_openrouter", v).apply()
 
+    /** Beszélgetések összegzése ülés végén (a nagy aggyal); csak a telefonon tárolódik. Alapból be. */
+    var summarizeChats: Boolean
+        get() = prefs.getBoolean("summarize_chats", true)
+        set(v) = prefs.edit().putBoolean("summarize_chats", v).apply()
+
     companion object {
         const val DEFAULT_BIG = "openrouter/free"
         const val DEFAULT_GROQ = "llama-3.3-70b-versatile"

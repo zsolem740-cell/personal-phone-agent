@@ -125,6 +125,32 @@ fun parseEmotion(raw: String): Pair<Mood, String> {
     return mood to rest.ifBlank { raw }
 }
 
+/** A felhasználó hangulatának szabályalapú felismerése magyar kulcsszavakból (offline, azonnali).
+ *  Csak egyértelmű kifejezésekre lő; null, ha nem derül ki a hangulat. Az iróniát nem érti. */
+private val MOOD_KEYWORDS = listOf(
+    "fáradt" to listOf("fáradt", "kimerült", "álmos", "fáradtság"),
+    "szomorú" to listOf("szomorú", "rossz kedvem", "elsírom", "szomorúság"),
+    "boldog" to listOf("boldog", "jó kedvem", "örülök", "öröm", "nagyszerűen érzem"),
+    "ideges" to listOf("ideges", "dühös", "feszült", "mérges", "idegesség"),
+    "beteg" to listOf("beteg", "fáj a", "rosszul vagyok", "lázas"),
+    "izgatott" to listOf("izgatott", "alig várom", "izgalom"),
+)
+
+fun detectUserMood(text: String): String? {
+    val t = " " + text.lowercase(Locale.forLanguageTag("hu-HU")) + " "
+    for ((label, kws) in MOOD_KEYWORDS) {
+        for (kw in kws) {
+            val idx = t.indexOf(kw)
+            if (idx < 0) continue
+            // Egyszerű tagadás-szűrés: "nem vagyok fáradt" nem hangulat.
+            val before = t.substring(0, idx).takeLast(14)
+            if (before.contains("nem ") || before.contains("nincs ")) continue
+            return label
+        }
+    }
+    return null
+}
+
 private val WAKE_REGEX = Regex(
     "(?<![\\p{L}])(hé|he|hey|szia|hello|helló)\\s+szem(es)?(?![\\p{L}])|(?<![\\p{L}])szemes(?![\\p{L}])",
     setOf(RegexOption.IGNORE_CASE),
@@ -166,6 +192,9 @@ const val TOOL_RULES =
         "használd a remember_fact eszközt; ha elfelejtetni kér valamit, a forget_fact-ot. " +
         "Naptár kérdéshez a get_calendar, új eseményhez az add_event, telefonszámhoz a find_contact eszközt használd. " +
         "Nehéz, elemzős vagy tervezős kérdésnél használhatod a think_hard eszközt, egyszerűnél ne. " +
+        "Ha a felhasználó a hangulatáról beszél (fáradt, szomorú, boldog, ideges, beteg, izgatott), ne jegyezd meg remember_fact-tel, " +
+        "mert a hangulat nem tartós tény; az app magától érzékeli, te pedig a válaszaid hangnemében igazodj hozzá. " +
+        "Korábbi beszélgetésekből csak akkor hozz szóba valamit, ha illik a mostani témához, és ne ismételd szó szerint. " +
         "A végső válaszod elejére mindig írj egy hangulatcímkét szögletes zárójelben, ami illik a válaszhoz: " +
         "[vidám], [szomorú], [meglepett], [szeretet], [nevet], [kacsint], [morcos], [gondolkodó] vagy [semleges]. " +
         "A címkét nem kell kimondani."
@@ -380,7 +409,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val tools = Tools(app)
     private val commands = LocalCommands(tools)
     private val cloud = CloudBrain(settings, tools)
-    private val brain = HybridBrain(app, cloud, LocalBrain(), OpenAiBrain(settings, tools), settings, OpenRouterBrain(settings, tools))
+    private val brain = HybridBrain(app, cloud, LocalBrain { tools.memoryText() }, OpenAiBrain(settings, tools), settings, OpenRouterBrain(settings, tools))
     init {
         val big = BigBrain(settings)
         tools.think = { q -> big.ask(q) }
@@ -391,6 +420,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val history = mutableListOf<Message>()
     private var job: Job? = null
     private var continuous = false
+
+    /** Ülés-számlálók a beszélgetés-összefoglalóhoz: hány felhasználói kör volt az utolsó összegzés óta. */
+    private var sessionUserTurns = 0
+    @Volatile private var sessionSummarized = false
+    private var summarizingJob: Job? = null
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
@@ -425,11 +459,57 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onBackground() {
+        maybeSummarizeSession()
         if (wakeStarted) {
             wakeStarted = false
             continuous = false
             job?.cancel()
             _state.value = UiState(online = brain.lastUsedOnline)
+        }
+    }
+
+    /** Az app 90 másodperce tétlen (elálmosodott): az ülés véget ért. */
+    fun onIdle() {
+        maybeSummarizeSession()
+    }
+
+    /**
+     * Ülés-végi beszélgetés-összefoglaló: a nagy agy (think_hard) 1-3 rövid mondatban összefoglalja,
+     * mit érdemes megjegyezni a beszélgetésből; a mondatok epizódokként mentődnek.
+     * Ülésenként legfeljebb 1 hívás, legalább 4 felhasználói kör kell hozzá. Offline (nincs think)
+     * nem mentünk semmit, nyers szöveget soha nem tárolunk. A naplóba csak az epizódok száma kerül.
+     */
+    private fun maybeSummarizeSession() {
+        if (!settings.summarizeChats || sessionSummarized) return
+        if (sessionUserTurns < 4 || history.size < 8) return
+        val think = tools.think ?: return
+        if (summarizingJob?.isActive == true) return
+        val snapshot = history.toList()
+        summarizingJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val transcript = snapshot.takeLast(20).joinToString("\n") {
+                    if (it.fromUser) "Felhasználó: ${it.text}" else "Te: ${it.text}"
+                }
+                val q = "Foglald össze 1-3 rövid, egy-egy mondatos pontban, mit érdemes megjegyezni ebből a " +
+                    "beszélgetésből a felhasználóról (terv, érzés, fontos téma). Csak azt írd, ami tartósan érdekes; " +
+                    "udvariassági köröket, időjárás-kérdést, időt ne. Minden pont külön sorba, számozás és " +
+                    "felsorolásjel nélkül, egy mondat legfeljebb 200 karakter.\n\n$transcript"
+                val out = think(q)
+                val points = out.lines()
+                    .map { it.trim().replace(Regex("^\\d+[.)]\\s*"), "").trimStart('-', '•', '*', ' ').trim() }
+                    .filter { it.length >= 8 }
+                    .take(3)
+                var saved = 0
+                points.forEach { tools.addEpisode(it.take(200)); saved++ }
+                if (saved > 0) {
+                    sessionSummarized = true
+                    DiagLog.add("beszélgetés összefoglalva: $saved epizód")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DiagLog.add("összefoglaló hiba: " + (e.message ?: e.javaClass.simpleName).replace('\n', ' ').take(80))
+            }
         }
     }
 
@@ -493,6 +573,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             busy = job?.isActive == true || reactJob?.isActive == true,
             proactive = p.proactive,
             respectSilence = p.respectSilence,
+            userMood = tools.currentMoodLabel(),
         )
         when (val d = engine.decide(e, s)) {
             DecisionEngine.Decision.Silent -> {}
@@ -502,9 +583,26 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             }
             is DecisionEngine.Decision.Say -> {
                 DiagLog.add("döntés: " + e.javaClass.simpleName + " → megszólal (" + d.mood + ")")
-                react(d.text, d.mood, d.minGapMs)
+                react(maybeAddEpisodeCallback(e, s, d.text), d.mood, d.minGapMs)
             }
         }
+    }
+
+    /**
+     * Reggeli visszautalás (csak arc-megjelenéskor, 5-9 óra között, naponta max egyszer):
+     * ha az elmúlt 24 órában készült beszélgetés-emlék, a köszönéshez hozzáfűzi.
+     */
+    private fun maybeAddEpisodeCallback(e: DecisionEngine.Event, s: DecisionEngine.Situation, text: String): String {
+        if (e !is DecisionEngine.Event.FaceAppeared || s.hour !in 5..9) return text
+        val ep = try { tools.latestEpisodeWithin(24) } catch (_: Exception) { null } ?: return text
+        if (tools.episodeGreetedToday()) return text
+        tools.markEpisodeGreeted()
+        val todayStart = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val whenWord = if (ep.ts < todayStart) "Tegnap azt mondtad" else "Ma már mondtad"
+        return "$text $whenWord: „${ep.text}”"
     }
 
     private var previewJob: Job? = null
@@ -588,6 +686,16 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             }
             heard = rest
         }
+        // A felhasználó hangulatának érzékelése magyar kulcsszavakból (offline, sosem omolhat össze).
+        try {
+            detectUserMood(heard)?.let { tools.noteMood(it, heard.trim().take(100)) }
+        } catch (_: Exception) {}
+        // Új ülés kezdete egy korábbi összegzés után: a számlálók nullázódnak.
+        if (sessionSummarized) {
+            sessionSummarized = false
+            sessionUserTurns = 0
+        }
+        sessionUserTurns++
         // Gyakori parancsok helyben, modell nélkül (azonnali, offline is működik).
         commands.handle(heard)?.let { reply ->
             _timing.value = "helyi parancs, modell nélkül"
@@ -595,6 +703,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             history += Message(true, heard)
             history += Message(false, reply)
             while (history.size > 40) history.removeAt(0)
+            if (history.size >= 20) maybeSummarizeSession()
             _state.value = UiState(Mood.SPEAKING, reply, brain.lastUsedOnline, continuous)
             speakInterruptible(reply)
             awakeUntil = System.currentTimeMillis() + 8000
@@ -610,6 +719,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         history += Message(true, heard)
         history += Message(false, answerRaw)
         while (history.size > 40) history.removeAt(0)
+        if (history.size >= 20) maybeSummarizeSession()
 
         _state.value = UiState(Mood.SPEAKING, answer, brain.lastUsedOnline, continuous, emotion)
         speakInterruptible(answer)
@@ -987,6 +1097,9 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var gKey by remember { mutableStateOf(settings.groqKey) }
     var gModel by remember { mutableStateOf(settings.groqModel) }
     var forceOpenRouter by remember { mutableStateOf(settings.forceOpenRouter) }
+    var summarize by remember { mutableStateOf(settings.summarizeChats) }
+    var episodes by remember { mutableStateOf(memory.episodeList()) }
+    var userMood by remember { mutableStateOf(memory.currentMood()) }
     var facts by remember { mutableStateOf(memory.all()) }
     var face by remember { mutableStateOf(settings.face) }
     var showText by remember { mutableStateOf(settings.showText) }
@@ -1090,6 +1203,23 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 "Teszt üzemmód: minden kérdés csak az OpenRouterre megy, eszközhívással. Ha az OpenRouter hibázik, a helyi modell válaszol. Kikapcsolás után visszaáll a normál sorrend (Gemini → Groq → OpenRouter).",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
+            BasicText(
+                "Beszélgetések összegzése (ülés végén, a nagy aggyal; csak a telefonon tárolódik): " + if (summarize) "BE" else "KI",
+                style = TextStyle(color = if (summarize) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { summarize = !summarize; settings.summarizeChats = summarize }.padding(vertical = 6.dp),
+            )
+            if (userMood != null) BasicText(
+                "Mostani hangulatod: ${userMood!!.label} (" + java.text.SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(java.util.Date(userMood!!.ts)) + " óta, 24 óráig érvényes)",
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 15.sp),
+            )
+            BasicText("Korábbi beszélgetések (${episodes.size}) — koppints a törléséhez", style = label)
+            episodes.forEach { ep ->
+                BasicText(
+                    "• " + java.text.SimpleDateFormat("MM. dd.", Locale.forLanguageTag("hu-HU")).format(java.util.Date(ep.ts)) + ": ${ep.text}",
+                    style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
+                    modifier = Modifier.clickable { memory.removeEpisodeById(ep.id); episodes = memory.episodeList() }.padding(vertical = 3.dp),
+                )
+            }
             BasicText("Amit rólad tudok (${facts.size} jegyzet) — koppints a törléséhez", style = label)
             facts.forEach { f ->
                 BasicText("• $f", style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
@@ -1267,6 +1397,7 @@ class MainActivity : ComponentActivity() {
                 if (ui.mood == Mood.NEUTRAL && gaze == null) {
                     delay(90_000)
                     sleepy = true
+                    vm.onIdle()
                 }
             }
             val alive = settings.alive

@@ -25,6 +25,22 @@ class Tools(private val ctx: Context) {
     var think: ((String) -> String)? = null
     fun memoryText(): String = memory.promptText()
 
+    /** Beszélgetés-emlék mentése (az ülés-végi összefoglalóból). */
+    fun addEpisode(text: String) = memory.addEpisode(text)
+
+    /** A legfrissebb beszélgetés-emlék az elmúlt `hours` órából, ha van. */
+    fun latestEpisodeWithin(hours: Int): Memory.Episode? = memory.latestEpisodeWithin(hours)
+
+    /** Ma már köszönt-e a társ egy epizódra visszautalva. */
+    fun episodeGreetedToday(): Boolean = memory.episodeGreetedToday()
+    fun markEpisodeGreeted() = memory.markEpisodeGreeted()
+
+    /** A felhasználó hangulatának mentése (24 óráig érvényes). */
+    fun noteMood(label: String, note: String) = memory.setMood(label, note)
+
+    /** Az aktuális (érvényes) hangulat címkéje, ha van. */
+    fun currentMoodLabel(): String? = memory.currentMood()?.label
+
 
     private fun str(desc: String) = JSONObject().put("type", "STRING").put("description", desc)
     private fun int(desc: String) = JSONObject().put("type", "INTEGER").put("description", desc)
@@ -235,7 +251,16 @@ class Tools(private val ctx: Context) {
             "add_event" -> addEvent(a)
             "find_contact" -> findContact(a.getString("name"))
             "remember_fact" -> memory.add(a.getString("fact"))
-            "forget_fact" -> memory.remove(a.getString("about"))
+            "forget_fact" -> {
+                val about = a.getString("about")
+                val f = memory.remove(about)
+                val n = memory.removeEpisodesAbout(about)
+                when {
+                    n > 0 && f.startsWith("Elfelejtve") -> "$f Emellett $n beszélgetés-emlék is törölve."
+                    n > 0 -> "Elfelejtve ($n beszélgetés-emlék)."
+                    else -> f
+                }
+            }
             "dial" -> {
                 val n = a.getString("number").trim()
                 require(Regex("[+0-9 ()/-]{3,25}").matches(n)) { "Érvénytelen telefonszám." }
