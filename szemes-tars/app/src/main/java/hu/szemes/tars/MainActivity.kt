@@ -323,9 +323,6 @@ class SpeechInput(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hu-HU")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                // Lassú, szünetekkel tagolt mondatokat ne vágjon ketté a felismerő.
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000)
             }
             rec.startListening(intent)
             cont.invokeOnCancellation {
@@ -898,6 +895,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         )
         var heard = listenWithRetry(quiet = wakeMode && settings.muteBeep, muteMedia = true) ?: run {
             _state.value = UiState(Mood.NEUTRAL, if (wakeMode) "" else "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
+            // A felismerési hiba kódja a naplóba kerül (beszélgetés-szöveg nélkül), hogy legközelebb látszódjon az ok.
+            DiagLog.add("hallgatás hiba: " + input.lastError.ifBlank { "nincs eredmény" })
             return if (input.lastWasSilence()) TurnResult.SILENCE else TurnResult.ERROR
         }
         if (wakeMode && System.currentTimeMillis() >= awakeUntil) {
