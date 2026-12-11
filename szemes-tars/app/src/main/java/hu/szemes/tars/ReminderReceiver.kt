@@ -28,6 +28,7 @@ class ReminderReceiver : BroadcastReceiver() {
             ReminderScheduler.ensureChannel(ctx)
             val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
             val night = hour >= 23 || hour < 5
+            val channelId = if (night) ReminderScheduler.QUIET_CHANNEL_ID else ReminderScheduler.CHANNEL_ID
             val open = Intent(ctx, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -35,13 +36,12 @@ class ReminderReceiver : BroadcastReceiver() {
                 ctx, id.toInt(), open,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val builder = Notification.Builder(ctx, ReminderScheduler.CHANNEL_ID)
+            val builder = Notification.Builder(ctx, channelId)
                 .setContentTitle("Emlékeztető")
                 .setContentText(task.title.take(120))
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(pi)
                 .setAutoCancel(true)
-            if (night) builder.setSilent(true)
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
             nm.notify(id.toInt(), builder.build())
             DiagLog.add("emlékeztető megjelent")

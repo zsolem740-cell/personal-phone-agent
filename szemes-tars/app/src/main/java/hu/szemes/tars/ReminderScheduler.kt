@@ -15,6 +15,7 @@ import android.os.Build
  */
 object ReminderScheduler {
     const val CHANNEL_ID = "szemes_tars_reminders"
+    const val QUIET_CHANNEL_ID = "szemes_tars_reminders_quiet"
     const val ACTION_REMINDER = "hu.szemes.tars.ACTION_REMINDER"
     const val EXTRA_TASK_ID = "task_id"
 
@@ -26,6 +27,12 @@ object ReminderScheduler {
             description = "A Szemes társ feladat-emlékeztetői"
         }
         nm.createNotificationChannel(ch)
+        if (nm.getNotificationChannel(QUIET_CHANNEL_ID) == null) {
+            val quiet = NotificationChannel(QUIET_CHANNEL_ID, "Emlékeztetők (éjszaka)", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Éjszakai, csendes feladat-emlékeztetők"
+            }
+            nm.createNotificationChannel(quiet)
+        }
     }
 
     /** Megadható-e pontos ébresztő (Android 12+ rendszerbeállítás). */
