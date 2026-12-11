@@ -13,6 +13,7 @@ class BootReceiver : BroadcastReceiver() {
         try {
             if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
             ReminderScheduler.rescheduleAll(ctx)
+            GreetingScheduler.reschedule(ctx)
         } catch (_: Exception) {
             // A receiver hibája sosem omolhatja össze a rendszert.
         }

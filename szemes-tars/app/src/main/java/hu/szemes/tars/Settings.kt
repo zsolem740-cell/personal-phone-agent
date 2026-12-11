@@ -121,10 +121,30 @@ class Settings(context: Context) {
         get() = prefs.getString("remind_quiet_hours", "23:00–05:00").orEmpty().ifBlank { "23:00–05:00" }
         set(v) = prefs.edit().putString("remind_quiet_hours", v.trim()).apply()
 
-    /** Csendes órák (v1-ben csak kijelzés; a proaktív megszólalás még nincs bekapcsolva). */
+    /** Csendes órák (v1-ben csak kijelzés; éjszaka a proaktív megszólalás néma). */
     var notifQuietHours: String
         get() = prefs.getString("notif_quiet_hours", "23:00–05:00").orEmpty().ifBlank { "23:00–05:00" }
         set(v) = prefs.edit().putString("notif_quiet_hours", v.trim()).apply()
+
+    /** Magától beköszönés főkapcsolója (arcos üdvözlés + reggeli értesítés). Alapból ki. */
+    var proactiveHello: Boolean
+        get() = prefs.getBoolean("proactive_hello", false)
+        set(v) = prefs.edit().putBoolean("proactive_hello", v).apply()
+
+    /** Arcos üdvözlés (csak akkor él, ha a főkapcsoló be van kapcsolva). Alapból be. */
+    var proactiveFaceGreeting: Boolean
+        get() = prefs.getBoolean("proactive_face_greeting", true)
+        set(v) = prefs.edit().putBoolean("proactive_face_greeting", v).apply()
+
+    /** Reggeli értesítés 07:30-kor (csak akkor él, ha a főkapcsoló be van kapcsolva). Alapból ki. */
+    var proactiveMorning: Boolean
+        get() = prefs.getBoolean("proactive_morning", false)
+        set(v) = prefs.edit().putBoolean("proactive_morning", v).apply()
+
+    /** Feladatok említése a köszönésben (csak akkor él, ha a főkapcsoló be van kapcsolva). Alapból be. */
+    var proactiveTaskMention: Boolean
+        get() = prefs.getBoolean("proactive_task_mention", true)
+        set(v) = prefs.edit().putBoolean("proactive_task_mention", v).apply()
 
     companion object {
         const val DEFAULT_BIG = "openrouter/free"

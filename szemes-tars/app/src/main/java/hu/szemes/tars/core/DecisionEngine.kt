@@ -40,7 +40,22 @@ class DecisionEngine {
         val respectSilence: Boolean,
         /** A felhasználó aktuális hangulata (fáradt, szomorú, boldog...), ha ismert; null, ha nem. */
         val userMood: String? = null,
+        /** A Beállítások főkapcsolója (és az arcos üdvözlés rész-kapcsolója): ha KI, a társ nem kezdeményez.
+         *  A személyiségfájl `proactive` mezőjénél erősebb. */
+        val proactiveEnabled: Boolean = true,
+        /** Ma hány hangos kezdeményezés volt már (arcos üdvözlés + reggeli beköszönés együtt). */
+        val initiativesToday: Int = 0,
+        /** Hány perce volt az utolsó hangos kezdeményezés; Int.MAX_VALUE, ha ma még nem volt. */
+        val minutesSinceLastInitiative: Int = Int.MAX_VALUE,
     )
+
+    companion object {
+        /** Naponta legfeljebb ennyi hangos kezdeményezés lehet. */
+        const val MAX_INITIATIVES_PER_DAY = 3
+
+        /** Két hangos kezdeményezés között legalább ennyi percnek kell eltelnie. */
+        const val MIN_INITIATIVE_GAP_MIN = 60
+    }
 
     private val shakes = ArrayDeque<Long>()
     private var shakeQuietUntil = 0L
@@ -55,8 +70,13 @@ class DecisionEngine {
     }
 
     private fun greeting(s: Situation, quietNight: Boolean): Decision {
-        if (!s.proactive) return Decision.Silent
+        if (!s.proactive || !s.proactiveEnabled) return Decision.Silent
         if (quietNight) return Decision.Express(Mood.HAPPY)
+        // Gyakorisági korlát: naponta max 3 hangos kezdeményezés, legalább 60 perc szünet.
+        // Ha a kvóta vagy a szünet nem engedi, csak arckifejezés, hang nélkül.
+        if (s.initiativesToday >= MAX_INITIATIVES_PER_DAY || s.minutesSinceLastInitiative < MIN_INITIATIVE_GAP_MIN) {
+            return Decision.Express(Mood.HAPPY)
+        }
         // Ha a felhasználó fáradt, szomorú vagy beteg, a köszönés is halkabb, nem vidám.
         when (s.userMood) {
             "fáradt" -> return Decision.Say("Szia, hogy vagy?", Mood.NEUTRAL, minGapMs = 0)
