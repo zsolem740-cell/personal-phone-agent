@@ -25,7 +25,7 @@ class NotificationService : NotificationListenerService() {
             val n = sbn.notification ?: return
             val flags = n.flags
             if (flags and Notification.FLAG_ONGOING_EVENT != 0) return
-            if (flags and Notification.FLAG_GROUP_SUMMARY != 0 || n.isGroupSummary) return
+            if (flags and Notification.FLAG_GROUP_SUMMARY != 0) return
             if (n.priority < Notification.PRIORITY_DEFAULT) return
             val category = n.category.orEmpty()
             if (category == Notification.CATEGORY_PROGRESS || category == Notification.CATEGORY_SERVICE) return
