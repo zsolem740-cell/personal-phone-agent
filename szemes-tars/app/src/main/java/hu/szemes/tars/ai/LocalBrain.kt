@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import kotlinx.coroutines.CancellationException
@@ -97,14 +98,136 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
+/** A helyi modell letöltésének állapota (a Beállítások-sorhoz). */
+enum class LocalModelStatus { UNKNOWN, AVAILABLE, DOWNLOADING, DOWNLOADABLE, UNAVAILABLE, FAILED }
+
 /** Helyi Gemini Nano (ML Kit Prompt API), internet nélkül. */
 class LocalBrain(private val memoryText: () -> String = { "" }) : Brain {
     private val model = Generation.getClient()
+
+    /** A helyi modell letöltési állapota (a Beállítások-sor ezt figyeli). */
+    val downloadState = MutableStateFlow(LocalModelStatus.UNKNOWN)
+    /** A letöltésből eddig megérkezett bájtok (-1, ha ismeretlen). */
+    val downloadedBytes = MutableStateFlow(-1L)
+    /** A letöltendő bájtok összesen (-1, ha ismeretlen). */
+    val bytesToDownload = MutableStateFlow(-1L)
+
+    /** Igaz, amíg egy letöltés-gyűjtés fut (párhuzamos letöltés-indítást nem engedünk). */
+    private val downloading = AtomicBoolean(false)
+    /** Igaz, ha a modell bemelegítése már megtörtént. */
+    @Volatile private var warmedUp = false
+
+    /** Az aktuális állapot lekérdezése (hiba esetén UNKNOWN). A checkStatus() suspend, ezért ez is suspend. */
+    suspend fun currentStatus(): LocalModelStatus {
+        return try {
+            when (model.checkStatus()) {
+                FeatureStatus.AVAILABLE -> LocalModelStatus.AVAILABLE
+                FeatureStatus.DOWNLOADING -> LocalModelStatus.DOWNLOADING
+                FeatureStatus.UNAVAILABLE -> LocalModelStatus.UNAVAILABLE
+                else -> LocalModelStatus.DOWNLOADABLE
+            }
+        } catch (e: Exception) {
+            LocalModelStatus.UNKNOWN
+        }
+    }
+
+    /**
+     * A helyi modell letöltése, ha még nincs letöltve. Háttérszálon hívandó
+     * (a letöltés ~1 GB, percekig tarthat); nem a reply()-ből indul.
+     * Többszöri hívás biztonságos: futó letöltés mellett azonnal visszatér.
+     */
+    suspend fun ensureDownloaded() {
+        if (!downloading.compareAndSet(false, true)) {
+            DiagLog.add("helyi modell letöltése már folyamatban")
+            return
+        }
+        try {
+            when (model.checkStatus()) {
+                FeatureStatus.AVAILABLE -> {
+                    downloadState.value = LocalModelStatus.AVAILABLE
+                    warmUpIfNeeded()
+                    return
+                }
+                FeatureStatus.UNAVAILABLE -> {
+                    downloadState.value = LocalModelStatus.UNAVAILABLE
+                    DiagLog.add("helyi modell nem támogatott ezen a készüléken")
+                    return
+                }
+                FeatureStatus.DOWNLOADING -> {
+                    downloadState.value = LocalModelStatus.DOWNLOADING
+                    DiagLog.add("helyi modell letöltése már folyamatban")
+                }
+                FeatureStatus.DOWNLOADABLE -> {
+                    downloadState.value = LocalModelStatus.DOWNLOADABLE
+                    DiagLog.add("helyi modell letöltése indul")
+                }
+                else -> {
+                    downloadState.value = LocalModelStatus.UNKNOWN
+                    DiagLog.add("helyi modell állapota ismeretlen")
+                    return
+                }
+            }
+            var totalBytes = -1L
+            var lastLoggedPercent = -1
+            model.download().collect { status ->
+                when (status) {
+                    is DownloadStatus.DownloadStarted -> {
+                        totalBytes = status.bytesToDownload
+                        bytesToDownload.value = totalBytes
+                        downloadedBytes.value = 0L
+                        downloadState.value = LocalModelStatus.DOWNLOADING
+                        DiagLog.add("helyi modell letöltése indul: " + (totalBytes / 1024 / 1024) + " MB")
+                    }
+                    is DownloadStatus.DownloadProgress -> {
+                        downloadedBytes.value = status.totalBytesDownloaded
+                        downloadState.value = LocalModelStatus.DOWNLOADING
+                        if (totalBytes > 0) {
+                            val percent = ((status.totalBytesDownloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
+                            if (percent >= lastLoggedPercent + 10) {
+                                lastLoggedPercent = percent
+                                DiagLog.add("helyi modell letöltése: " + percent + "%")
+                            }
+                        }
+                    }
+                    DownloadStatus.DownloadCompleted -> {
+                        downloadState.value = LocalModelStatus.AVAILABLE
+                        downloading.set(false)
+                        DiagLog.add("helyi modell letöltve")
+                        warmUpIfNeeded()
+                    }
+                    is DownloadStatus.DownloadFailed -> {
+                        downloadState.value = LocalModelStatus.FAILED
+                        downloading.set(false)
+                        DiagLog.add("helyi modell letöltése sikertelen: " + (status.e.message ?: status.e.javaClass.simpleName).replace('\n', ' ').take(80))
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            downloadState.value = LocalModelStatus.FAILED
+            DiagLog.add("helyi modell letöltése sikertelen: " + (e.message ?: e.javaClass.simpleName).replace('\n', ' ').take(80))
+        } finally {
+            downloading.set(false)
+        }
+    }
+
+    /** A modell bemelegítése az első helyi válasz előtt (csak egyszer, csak ha letöltve van). A warmup() suspend, ezért ez is suspend. */
+    private suspend fun warmUpIfNeeded() {
+        if (warmedUp) return
+        try {
+            model.warmup()
+            warmedUp = true
+        } catch (e: Exception) {
+            DiagLog.add("helyi modell bemelegítése sikertelen: " + (e.message ?: e.javaClass.simpleName).replace('\n', ' ').take(80))
+        }
+    }
 
     override suspend fun reply(history: List<Message>, userText: String): String {
         when (model.checkStatus()) {

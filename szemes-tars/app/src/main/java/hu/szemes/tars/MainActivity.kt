@@ -446,12 +446,56 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val tools = Tools(app)
     private val commands = LocalCommands(tools)
     private val cloud = CloudBrain(settings, tools)
-    private val brain = HybridBrain(app, cloud, LocalBrain { tools.memoryText() }, OpenAiBrain(settings, tools), settings, OpenRouterBrain(settings, tools))
+    private val localBrain = LocalBrain { tools.memoryText() }
+    private val brain = HybridBrain(app, cloud, localBrain, OpenAiBrain(settings, tools), settings, OpenRouterBrain(settings, tools))
     init {
         val big = BigBrain(settings)
         tools.think = { q -> big.ask(q) }
         viewModelScope.launch(Dispatchers.IO) { CloudBrain.warmUp() }
+        viewModelScope.launch(Dispatchers.IO) { startLocalModelDownloadIfWifi() }
         cloud.onStatus = { msg -> _state.value = _state.value.copy(subtitle = msg) }
+    }
+
+    /** A helyi modell letöltési állapota a Beállítások-sorhoz. */
+    val localModelState: StateFlow<LocalModelStatus> get() = localBrain.downloadState
+    /** A helyi modell letöltéséből eddig megérkezett bájtok (-1, ha ismeretlen). */
+    val localDownloadedBytes: StateFlow<Long> get() = localBrain.downloadedBytes
+    /** A helyi modell letöltendő bájtjai összesen (-1, ha ismeretlen). */
+    val localBytesToDownload: StateFlow<Long> get() = localBrain.bytesToDownload
+
+    /** Wi-Fi-n vagyunk-e (a helyi modell csak Wi-Fi-n töltődik). */
+    private fun isWifi(): Boolean {
+        val cm = getApplication<Application>().getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    /** A helyi modell letöltésének indítása (kézzel, a Beállításokból). */
+    fun startLocalModelDownload() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                localBrain.ensureDownloaded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                DiagLog.add("helyi modell letöltése sikertelen: " + (e.message ?: e.javaClass.simpleName).replace('\n', ' ').take(80))
+            }
+        }
+    }
+
+    /** Induláskori automatikus letöltés: csak Wi-Fi-n; mobilneten csak az állapot frissül. */
+    private suspend fun startLocalModelDownloadIfWifi() {
+        if (!isWifi()) {
+            localBrain.downloadState.value = localBrain.currentStatus()
+            return
+        }
+        try {
+            localBrain.ensureDownloaded()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DiagLog.add("helyi modell letöltése sikertelen: " + (e.message ?: e.javaClass.simpleName).replace('\n', ' ').take(80))
+        }
     }
 
     private val history = mutableListOf<Message>()
@@ -1325,7 +1369,7 @@ fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
 /* ===================== Beállítások ===================== */
 
 @Composable
-fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, onDone: () -> Unit) {
+fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, localModelState: StateFlow<LocalModelStatus>, localDownloadedBytes: StateFlow<Long>, localBytesToDownload: StateFlow<Long>, onLocalDownload: () -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
     var key by remember { mutableStateOf(settings.apiKey) }
     var model by remember { mutableStateOf(settings.model) }
@@ -1360,6 +1404,9 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var proactiveMorning by remember { mutableStateOf(settings.proactiveMorning) }
     var proactiveTaskMention by remember { mutableStateOf(settings.proactiveTaskMention) }
     var initiativesToday by remember { mutableStateOf(memory.initiativesToday()) }
+    val localState by localModelState.collectAsState()
+    val localDownloaded by localDownloadedBytes.collectAsState()
+    val localTotal by localBytesToDownload.collectAsState()
     var wake by remember { mutableStateOf(settings.wakeWord) }
     var quietBeep by remember { mutableStateOf(settings.muteBeep) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
@@ -1502,6 +1549,21 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             if (forceOpenRouter) BasicText(
                 "Teszt üzemmód: minden kérdés csak az OpenRouterre megy, eszközhívással. Ha az OpenRouter hibázik, a helyi modell válaszol. Kikapcsolás után visszaáll a normál sorrend (Gemini → Groq → OpenRouter).",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+            )
+            BasicText(
+                "Helyi modell (Gemini Nano, internet nélkül): " + when (localState) {
+                    LocalModelStatus.AVAILABLE -> "letöltve"
+                    LocalModelStatus.DOWNLOADING -> {
+                        val pct = if (localTotal > 0 && localDownloaded >= 0) " " + ((localDownloaded * 100 / localTotal).toInt().coerceIn(0, 100)) + "%" else if (localDownloaded >= 0) " " + (localDownloaded / 1024 / 1024) + " MB" else ""
+                        "letöltés alatt$pct"
+                    }
+                    LocalModelStatus.DOWNLOADABLE -> "letölthető (koppints a letöltéshez, csak Wi-Fi-n töltődik)"
+                    LocalModelStatus.UNAVAILABLE -> "nem támogatott ezen a készüléken"
+                    LocalModelStatus.FAILED -> "a letöltés sikertelen (koppints az újrapróbálkozáshoz)"
+                    LocalModelStatus.UNKNOWN -> "állapot ismeretlen (koppints az ellenőrzéshez)"
+                },
+                style = TextStyle(color = if (localState == LocalModelStatus.AVAILABLE) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { onLocalDownload() }.padding(vertical = 6.dp),
             )
             BasicText(
                 "Beszélgetések összegzése (ülés végén, a nagy aggyal — az ülés szövege kimegy a nagy agyhoz; csak az elkészült összefoglaló tárolódik a telefonon): " + if (summarize) "BE" else "KI",
@@ -1847,7 +1909,7 @@ class MainActivity : ComponentActivity() {
             }
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
-                SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }) {
+                SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }, vm.localModelState, vm.localDownloadedBytes, vm.localBytesToDownload, { vm.startLocalModelDownload() }) {
                     showSettings = false
                     vm.applyWake(micGranted)
                 }
