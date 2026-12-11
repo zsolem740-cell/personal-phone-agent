@@ -270,7 +270,7 @@ class Memory(context: Context) {
                 best = Conflict(r.id, r.text, newFact.trim().take(200))
             }
         }
-        best
+        return best
     }
 
     /** A meglévő jegyzetek közti első ellentmondás (a legrégebben frissített pártól), vagy null. */
