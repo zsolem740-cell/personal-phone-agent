@@ -9,8 +9,9 @@ import java.util.Locale
 /**
  * Gyakori parancsok helyi felismerése, modell és internet nélkül (azonnali és offline).
  * A handle() null-t ad, ha a mondat nem helyi parancs: ilyenkor az agy válaszol.
+ * A beszélőváltó parancsok az onSpeaker visszahíváson át állítják a beszélőt (lásd MainActivity).
  */
-class LocalCommands(private val tools: Tools) {
+class LocalCommands(private val tools: Tools, private val onSpeaker: (Speaker) -> Unit = {}) {
 
     private val hu = Locale.forLanguageTag("hu-HU")
 
@@ -18,6 +19,9 @@ class LocalCommands(private val tools: Tools) {
         val t = raw.lowercase(hu).trim().trimEnd('.', '!', '?', ' ')
         if (t.isBlank() || t.split(' ').size > 14) return null
         return when {
+            t.contains("andi beszél") || t.contains("én vagyok andi") || t.contains("andi vagyok") -> switchSpeaker(Speaker.ANDI)
+            t.contains("zsolti beszél") || t.contains("zsolt beszél") || t.contains("most én beszélek") ||
+                t.contains("én vagyok zsolti") || t.contains("zsolt vagyok") || t.contains("zsolti vagyok") -> switchSpeaker(Speaker.ZSOLTI)
             t.contains("időzít") || t.contains("visszaszámol") -> timer(t)
             t.contains("ébressz") || t.contains("ébresztő") -> alarm(t)
             t.contains("emlékeztess") -> remind(t)
@@ -30,6 +34,14 @@ class LocalCommands(private val tools: Tools) {
                 t.contains("sugo") -> HelpContent.spokenAnswer
             else -> openApp(t)
         }
+    }
+
+    /** Beszélőváltás hangparanccsal („Most Andi beszél” / „Most én beszélek”): a beszélő
+     *  munkamenet-állapot, nem jegyzet — nem kerül a remember_fact-be, csak a promptba. */
+    private fun switchSpeaker(speaker: Speaker): String {
+        onSpeaker(speaker)
+        return if (speaker == Speaker.ANDI) "Rendben, most veled beszélek, Andi."
+        else "Rendben, Zsolti, veled beszélek."
     }
 
     private fun time(): String {
