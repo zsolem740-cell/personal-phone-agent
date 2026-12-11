@@ -94,10 +94,29 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("summarize_chats", true)
         set(v) = prefs.edit().putBoolean("summarize_chats", v).apply()
 
+    /** Értesítések olvasása (NotificationListenerService); az értesítés-szöveg csak a telefonon marad. Alapból ki. */
+    var readNotifications: Boolean
+        get() = prefs.getBoolean("read_notifications", false)
+        set(v) = prefs.edit().putBoolean("read_notifications", v).apply()
+
+    /** Mely appok értesítéseit olvassa (csomagnevek halmaza). */
+    var notifApps: Set<String>
+        get() = prefs.getString("notif_apps", DEFAULT_NOTIF_APPS).orEmpty()
+            .split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
+            .ifEmpty { DEFAULT_NOTIF_APPS.split(",").toSet() }
+        set(v) = prefs.edit().putString("notif_apps", v.joinToString(",")).apply()
+
+    /** Csendes órák (v1-ben csak kijelzés; a proaktív megszólalás még nincs bekapcsolva). */
+    var notifQuietHours: String
+        get() = prefs.getString("notif_quiet_hours", "23:00–05:00").orEmpty().ifBlank { "23:00–05:00" }
+        set(v) = prefs.edit().putString("notif_quiet_hours", v.trim()).apply()
+
     companion object {
         const val DEFAULT_BIG = "openrouter/free"
         const val DEFAULT_GROQ = "llama-3.3-70b-versatile"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+        /** Alapértelmezett értesítés-appok (csomagnevek, vesszővel elválasztva). */
+        const val DEFAULT_NOTIF_APPS = "com.facebook.orca,com.whatsapp,com.viber.voip,com.google.android.apps.messaging,com.google.android.gm,com.google.android.dialer"
     }
 }

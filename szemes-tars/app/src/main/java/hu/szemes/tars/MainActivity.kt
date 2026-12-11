@@ -195,6 +195,9 @@ const val TOOL_RULES =
         "Ha a felhasználó a hangulatáról beszél (fáradt, szomorú, boldog, ideges, beteg, izgatott), ne jegyezd meg remember_fact-tel, " +
         "mert a hangulat nem tartós tény; az app magától érzékeli, te pedig a válaszaid hangnemében igazodj hozzá. " +
         "Korábbi beszélgetésekből csak akkor hozz szóba valamit, ha illik a mostani témához, és ne ismételd szó szerint. " +
+        "Értesítés-kérdéshez (ki írt, van-e új üzenetem, olvastad-e az értesítéseimet) a get_notifications eszközt használd; " +
+        "ha üres a lista, ne találj ki értesítést. Az értesítés szövegét csak röviden, legfeljebb egy mondatban idézd. " +
+        "Törléshez a clear_notifications eszközt használd. " +
         "A végső válaszod elejére mindig írj egy hangulatcímkét szögletes zárójelben, ami illik a válaszhoz: " +
         "[vidám], [szomorú], [meglepett], [szeretet], [nevet], [kacsint], [morcos], [gondolkodó] vagy [semleges]. " +
         "A címkét nem kell kimondani."
@@ -492,7 +495,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val q = "Foglald össze 1-3 rövid, egy-egy mondatos pontban, mit érdemes megjegyezni ebből a " +
                     "beszélgetésből a felhasználóról (terv, érzés, fontos téma). Csak azt írd, ami tartósan érdekes; " +
-                    "udvariassági köröket, időjárás-kérdést, időt ne. Minden pont külön sorba, számozás és " +
+                    "udvariassági köröket, időjárás-kérdést, időt ne. Értesítés-szöveget ne ments el nyersen; ha a " +
+                    "beszélgetés egy értesítésről szólt, csak a témát írd le (például: „Andi üzenetéről beszéltünk”). " +
+                    "Minden pont külön sorba, számozás és " +
                     "felsorolásjel nélkül, egy mondat legfeljebb 200 karakter.\n\n$transcript"
                 val out = think(q)
                 val points = out.lines()
@@ -1090,6 +1095,7 @@ fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
 
 @Composable
 fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, onDone: () -> Unit) {
+    val ctx = LocalContext.current
     var key by remember { mutableStateOf(settings.apiKey) }
     var model by remember { mutableStateOf(settings.model) }
     var bKey by remember { mutableStateOf(settings.bigKey) }
@@ -1098,6 +1104,14 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var gModel by remember { mutableStateOf(settings.groqModel) }
     var forceOpenRouter by remember { mutableStateOf(settings.forceOpenRouter) }
     var summarize by remember { mutableStateOf(settings.summarizeChats) }
+    var readNotif by remember { mutableStateOf(settings.readNotifications) }
+    var notifs by remember { mutableStateOf(memory.notificationList()) }
+    var notifApps by remember { mutableStateOf(settings.notifApps) }
+    val installedNotifApps = remember {
+        NotificationService.NOTIF_APPS.filter { (pkg, _) ->
+            try { ctx.packageManager.getApplicationInfo(pkg, 0); true } catch (_: Exception) { false }
+        }
+    }
     var episodes by remember { mutableStateOf(memory.episodeList()) }
     var userMood by remember { mutableStateOf(memory.currentMood()) }
     var facts by remember { mutableStateOf(memory.all()) }
@@ -1208,6 +1222,54 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 style = TextStyle(color = if (summarize) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { summarize = !summarize; settings.summarizeChats = summarize }.padding(vertical = 6.dp),
             )
+            BasicText(
+                "Értesítések olvasása (Messenger, WhatsApp, Viber, SMS, Gmail, Telefon; csak kérésre válaszol): " + if (readNotif) "BE" else "KI",
+                style = TextStyle(color = if (readNotif) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { readNotif = !readNotif; settings.readNotifications = readNotif }.padding(vertical = 6.dp),
+            )
+            if (readNotif) {
+                val notifGranted = NotificationService.isListenerEnabled(ctx)
+                BasicText(
+                    "Rendszerengedély: " + if (notifGranted) "megadva" else "nincs megadva — koppints a megadáshoz",
+                    style = TextStyle(color = if (notifGranted) Color(0xFF7CFFB2) else Color(0xFFFFD27C), fontSize = 15.sp),
+                    modifier = Modifier.clickable {
+                        try { ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
+                    }.padding(vertical = 6.dp),
+                )
+                BasicText(
+                    "Az értesítés-hozzáférés erős engedély: aki megkapja, minden értesítést lát, banki kódokat is. " +
+                        "Az értesítések csak ezen a telefonon tárolódnak, legfeljebb 24 óráig, és a naplóba csak darabszám kerül. " +
+                        "Az SMS-t kikapcsolhatod az alábbi listában. A rendszerengedélyt visszavonni csak a rendszerbeállításokban lehet.",
+                    style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+                )
+                BasicText("Mely appokból olvasson:", style = label)
+                installedNotifApps.forEach { (pkg, name) ->
+                    val on = notifApps.contains(pkg)
+                    BasicText(
+                        (if (on) "✓ " else "   ") + name,
+                        style = TextStyle(color = if (on) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                        modifier = Modifier.clickable {
+                            notifApps = if (on) notifApps - pkg else notifApps + pkg
+                            settings.notifApps = notifApps
+                        }.padding(vertical = 4.dp),
+                    )
+                }
+                BasicText("Csendes órák: ${settings.notifQuietHours} (v1-ben csak kijelzés)", style = label)
+                BasicText("Utolsó értesítések (${notifs.size}) — koppints a törléséhez", style = label)
+                notifs.forEach { n ->
+                    BasicText(
+                        "• " + java.text.SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(java.util.Date(n.ts)) +
+                            " · ${n.app}" + (if (n.sender.isNotBlank()) " · ${n.sender}" else "") + ": ${n.text.take(80)}",
+                        style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
+                        modifier = Modifier.clickable { memory.removeNotificationById(n.id); notifs = memory.notificationList() }.padding(vertical = 3.dp),
+                    )
+                }
+                if (notifs.isNotEmpty()) BasicText(
+                    "Összes értesítés törlése",
+                    style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 15.sp),
+                    modifier = Modifier.clickable { memory.clearNotifications(); notifs = memory.notificationList() }.padding(vertical = 6.dp),
+                )
+            }
             if (userMood != null) BasicText(
                 "Mostani hangulatod: ${userMood!!.label} (" + java.text.SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(java.util.Date(userMood!!.ts)) + " óta, 24 óráig érvényes)",
                 style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 15.sp),

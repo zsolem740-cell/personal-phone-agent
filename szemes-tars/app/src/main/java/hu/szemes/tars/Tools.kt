@@ -19,6 +19,7 @@ import java.util.Locale
 /** A társ által használható telefonos műveletek (Gemini függvényhívás). */
 class Tools(private val ctx: Context) {
     private val memory = Memory(ctx)
+    private val settings = Settings(ctx)
 
     /** A nagy agy hívása (a ViewModel köti be); null, ha nincs beállítva. */
     @Volatile
@@ -40,6 +41,36 @@ class Tools(private val ctx: Context) {
 
     /** Az aktuális (érvényes) hangulat címkéje, ha van. */
     fun currentMoodLabel(): String? = memory.currentMood()?.label
+
+    /** Az értesítés-olvasás be van-e kapcsolva, és megvan-e a rendszerengedély. */
+    fun notificationsEnabled(): Boolean =
+        settings.readNotifications && NotificationService.isListenerEnabled(ctx)
+
+    /** Az eltárolt értesítések listája a Beállítások képernyőhöz. */
+    fun notificationList(): List<Memory.NotificationItem> = memory.notificationList()
+    fun removeNotificationById(id: Long) = memory.removeNotificationById(id)
+    fun clearNotifications(): Int { val n = memory.notificationCount(); memory.clearNotifications(); return n }
+
+    /** Értesítések szöveges listája a modellnek (app + feladó + rövid szöveg, max ~120 karakter). */
+    fun notificationsText(count: Int, unreadOnly: Boolean, app: String): String {
+        if (!settings.readNotifications) return "Nincs bekapcsolva az értesítések olvasása. Kapcsold be a Beállításokban."
+        if (!NotificationService.isListenerEnabled(ctx)) return "Nincs megadva az értesítés-hozzáférés. A Beállításokban koppints az állapot-sorra, és kapcsold be."
+        val all = if (unreadOnly) memory.unreadNotifications(50) else memory.recentNotifications(50)
+        val filtered = if (app.isBlank()) all else all.filter {
+            it.app.contains(app, ignoreCase = true) || it.pkg.contains(app, ignoreCase = true)
+        }
+        if (filtered.isEmpty()) return "Nincs új értesítésed."
+        val fmt = SimpleDateFormat("HH:mm", Locale.forLanguageTag("hu-HU"))
+        val lines = filtered.take(count.coerceIn(1, 5)).map { n ->
+            val short = n.text.replace('\n', ' ').trim().take(120)
+            val sender = if (n.sender.isNotBlank()) n.sender + ": " else ""
+            fmt.format(Date(n.ts)) + " · " + n.app + " · " + sender + short
+        }
+        val extra = filtered.size - lines.size
+        DiagLog.add("értesítések lekérve: ${lines.size} db")
+        if (unreadOnly) memory.markNotificationsRead()
+        return lines.joinToString("\n") + if (extra > 0) "\n…és még $extra értesítésed van." else ""
+    }
 
 
     private fun str(desc: String) = JSONObject().put("type", "STRING").put("description", desc)
@@ -137,6 +168,18 @@ class Tools(private val ctx: Context) {
                 "dial", "A tárcsázó megnyitása egy telefonszámmal. A hívást a felhasználó indítja el.",
                 JSONObject().put("number", str("A telefonszám")), listOf("number")
             )
+        )
+        .put(
+            fn(
+                "get_notifications", "Az utolsó értesítések listája (app, feladó, rövid szöveg, idő). Csak akkor használd, ha a felhasználó az értesítéseiről kérdez (ki írt, van-e új üzenetem, olvastad-e az értesítéseimet).",
+                JSONObject().put("count", int("Hány értesítés, 1-5, alapból 5"))
+                    .put("unread_only", int("Csak az olvasatlanok: 1, különben 0, alapból 1"))
+                    .put("app", str("Szűrés app-névre, pl. Messenger; üres = minden app")),
+                emptyList()
+            )
+        )
+        .put(
+            fn("clear_notifications", "Az eltárolt értesítések listájának törlése (a telefon értesítési sávját nem érinti).")
         )
 
     private fun has(perm: String) = ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
@@ -260,6 +303,11 @@ class Tools(private val ctx: Context) {
                     n > 0 -> "Elfelejtve ($n beszélgetés-emlék)."
                     else -> f
                 }
+            }
+            "get_notifications" -> notificationsText(a.optInt("count", 5), a.optInt("unread_only", 1) != 0, a.optString("app", ""))
+            "clear_notifications" -> {
+                val n = clearNotifications()
+                "Törölve ($n értesítés)."
             }
             "dial" -> {
                 val n = a.getString("number").trim()

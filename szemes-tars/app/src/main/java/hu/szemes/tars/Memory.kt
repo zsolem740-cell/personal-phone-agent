@@ -10,18 +10,22 @@ import java.util.Date
 import java.util.Locale
 
 /** Helyi SQLite adatbázis a társ emlékeinek (csak a telefonon tárolódik). */
-internal class MemoryDb(context: Context) : SQLiteOpenHelper(context, "szemes_tars_memory.db", null, 2) {
+internal class MemoryDb(context: Context) : SQLiteOpenHelper(context, "szemes_tars_memory.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS episodes (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS moods (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, mood TEXT NOT NULL, note TEXT)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, pkg TEXT NOT NULL, app TEXT NOT NULL, sender TEXT, text TEXT, category TEXT, dedup TEXT NOT NULL UNIQUE)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("CREATE TABLE IF NOT EXISTS episodes (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL)")
             db.execSQL("CREATE TABLE IF NOT EXISTS moods (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, mood TEXT NOT NULL, note TEXT)")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, pkg TEXT NOT NULL, app TEXT NOT NULL, sender TEXT, text TEXT, category TEXT, dedup TEXT NOT NULL UNIQUE)")
         }
     }
 }
@@ -200,6 +204,80 @@ class Memory(context: Context) {
         prefs.edit().putString("episode_greet_day", todayString()).apply()
     }
 
+    /* ---------- értesítések (csak kérésre olvasva, max 24 óra) ---------- */
+
+    /** Egy eltárolt értesítés. */
+    data class NotificationItem(val id: Long, val ts: Long, val pkg: String, val app: String, val sender: String, val text: String, val category: String)
+
+    /** Értesítés mentése (max 200 karakter szöveg, max 50 db, max 24 óra; ismétlődés nem mentődik). */
+    fun addNotification(pkg: String, app: String, sender: String, text: String, category: String, dedup: String) = synchronized(lock) {
+        val t = text.replace('\n', ' ').trim().take(200)
+        if (t.isBlank()) return@synchronized
+        val now = System.currentTimeMillis()
+        // Ugyanattól a feladótól 5 percen belüli, azonos szövegű értesítés nem duplikálódik.
+        val dup = db.rawQuery(
+            "SELECT COUNT(*) FROM notifications WHERE pkg=? AND sender=? AND text=? AND ts > ?",
+            arrayOf(pkg, sender.take(100), t, (now - 5 * 60_000L).toString())
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        if (dup > 0) return@synchronized
+        val cv = ContentValues().apply {
+            put("ts", now); put("pkg", pkg); put("app", app.take(60))
+            put("sender", sender.take(100)); put("text", t)
+            put("category", category.take(30)); put("dedup", dedup)
+        }
+        db.insertWithOnConflict("notifications", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        db.delete("notifications", "ts < ?", arrayOf((now - NOTIF_KEEP_MS).toString()))
+        db.execSQL("DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY id DESC LIMIT $NOTIF_MAX)")
+    }
+
+    private fun notificationRows(where: String?, args: Array<String>?, max: Int): List<NotificationItem> {
+        val sql = "SELECT id, ts, pkg, app, sender, text, category FROM notifications" +
+            (if (where != null) " WHERE $where" else "") + " ORDER BY ts DESC, id DESC LIMIT $max"
+        return db.rawQuery(sql, args).use { c ->
+            val out = ArrayList<NotificationItem>()
+            while (c.moveToNext()) out += NotificationItem(
+                c.getLong(0), c.getLong(1), c.getString(2).orEmpty(), c.getString(3).orEmpty(),
+                c.getString(4).orEmpty(), c.getString(5).orEmpty(), c.getString(6).orEmpty()
+            )
+            out
+        }
+    }
+
+    /** A legfrissebb értesítések, legújabb elöl. */
+    fun recentNotifications(max: Int = 5): List<NotificationItem> = synchronized(lock) { notificationRows(null, null, max) }
+
+    /** Az olvasatlan (a legutóbbi lekérdezés óta érkezett) értesítések. */
+    fun unreadNotifications(max: Int = 5): List<NotificationItem> = synchronized(lock) {
+        notificationRows("ts > ?", arrayOf(prefs.getLong("notif_last_read_ts", 0L).toString()), max)
+    }
+
+    /** Az olvasatlan értesítések száma. */
+    fun unreadCount(): Int = synchronized(lock) {
+        db.rawQuery(
+            "SELECT COUNT(*) FROM notifications WHERE ts > ?",
+            arrayOf(prefs.getLong("notif_last_read_ts", 0L).toString())
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    /** Minden értesítés a Beállítások listájához (legújabb elöl, max 50). */
+    fun notificationList(): List<NotificationItem> = recentNotifications(NOTIF_MAX)
+
+    fun removeNotificationById(id: Long) = synchronized(lock) { db.delete("notifications", "id=?", arrayOf(id.toString())); Unit }
+
+    /** Tárolt értesítés törlése a dedup-kulcs alapján (értesítés-sávból való elhúzáskor). */
+    fun removeNotificationByDedup(dedup: String) = synchronized(lock) { db.delete("notifications", "dedup=?", arrayOf(dedup)); Unit }
+
+    fun clearNotifications() = synchronized(lock) { db.delete("notifications", null, null); Unit }
+
+    fun notificationCount(): Int = synchronized(lock) {
+        db.rawQuery("SELECT COUNT(*) FROM notifications", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    /** Minden eddigi értesítést olvasottnak jelöl (a lekérdezés vízjele). */
+    fun markNotificationsRead() = synchronized(lock) {
+        prefs.edit().putLong("notif_last_read_ts", System.currentTimeMillis()).apply()
+    }
+
     /* ---------- eseménymemória ---------- */
 
     /** Egy elvégzett művelet rövid feljegyzése (csak a telefonon marad, 30 napig, legfeljebb 200 db). */
@@ -264,6 +342,12 @@ class Memory(context: Context) {
 
         /** A hangulat ennyi ideig érvényes (utána semlegesnek számít). */
         const val MOOD_VALID_MS = 24L * 3600 * 1000
+
+        /** Az értesítések ennyi ideig maradnak meg. */
+        const val NOTIF_KEEP_MS = 24L * 3600 * 1000
+
+        /** Ennyi értesítést tárolunk legfeljebb. */
+        const val NOTIF_MAX = 50
 
         /** Hangulatcímke -> a válasz hangneme a promptban. */
         val MOOD_STYLES = mapOf(
