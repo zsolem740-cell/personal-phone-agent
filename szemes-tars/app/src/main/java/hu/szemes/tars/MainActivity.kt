@@ -205,6 +205,10 @@ const val TOOL_RULES =
         "megcsináltad, amit az eszköz eredménye sikeresnek jelzett; hibánál mondd el röviden, mi nem sikerült. " +
         "Ha a felhasználó azt kéri, hogy jegyezz meg valamit, vagy tartós tényt mond magáról (név, család, szokás, kedvenc), " +
         "használd a remember_fact eszközt; ha elfelejtetni kér valamit, a forget_fact-ot. " +
+        "Ha a remember_fact eredménye ELLENTMONDÁST jelez, kérdezd meg a felhasználót, melyik az igaz, és a válasza alapján " +
+        "hívd a resolve_fact eszközt (regi / uj / mindketto); ne dönts helyette, és ne törölj semmit, amíg nem válaszol. " +
+        "Ha a felhasználó azt kérdezi, van-e ellentmondás a jegyzeteiben, a check_facts eszközt használd, és egyszerre csak egy " +
+        "ellentmondást hozz szóba. " +
         "Naptár kérdéshez a get_calendar, új eseményhez az add_event, telefonszámhoz a find_contact eszközt használd. " +
         "Nehéz, elemzős vagy tervezős kérdésnél használhatod a think_hard eszközt, egyszerűnél ne. " +
         "Ha a felhasználó a hangulatáról beszél (fáradt, szomorú, boldog, ideges, beteg, izgatott), ne jegyezd meg remember_fact-tel, " +
@@ -1331,6 +1335,8 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var gModel by remember { mutableStateOf(settings.groqModel) }
     var forceOpenRouter by remember { mutableStateOf(settings.forceOpenRouter) }
     var summarize by remember { mutableStateOf(settings.summarizeChats) }
+    var checkContra by remember { mutableStateOf(settings.checkContradictions) }
+    var pendingFact by remember { mutableStateOf(memory.pendingFact()) }
     var remindTasks by remember { mutableStateOf(settings.remindTasks) }
     var remindBefore by remember { mutableStateOf(settings.remindBeforeMin) }
     var tasks by remember { mutableStateOf(memory.taskList()) }
@@ -1503,6 +1509,11 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 modifier = Modifier.clickable { summarize = !summarize; settings.summarizeChats = summarize }.padding(vertical = 6.dp),
             )
             BasicText(
+                "Ellentmondás-ellenőrzés (ha egy új jegyzet ellentmond egy réginek, rákérdez, melyik az igaz): " + if (checkContra) "BE" else "KI",
+                style = TextStyle(color = if (checkContra) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { checkContra = !checkContra; settings.checkContradictions = checkContra }.padding(vertical = 6.dp),
+            )
+            BasicText(
                 "Feladatkövetés és emlékeztetők: " + if (remindTasks) "BE" else "KI",
                 style = TextStyle(color = if (remindTasks) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { remindTasks = !remindTasks; settings.remindTasks = remindTasks }.padding(vertical = 6.dp),
@@ -1594,6 +1605,13 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     "• " + java.text.SimpleDateFormat("MM. dd.", Locale.forLanguageTag("hu-HU")).format(java.util.Date(ep.ts)) + ": ${ep.text}",
                     style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
                     modifier = Modifier.clickable { memory.removeEpisodeById(ep.id); episodes = memory.episodeList() }.padding(vertical = 3.dp),
+                )
+            }
+            if (pendingFact != null) {
+                BasicText(
+                    "Függőben lévő kérdés egy jegyzetről — koppints az elvetéséhez (a régi jegyzet marad)",
+                    style = TextStyle(color = Color(0xFFFFD27C), fontSize = 14.sp),
+                    modifier = Modifier.clickable { memory.clearPending(); pendingFact = memory.pendingFact() }.padding(vertical = 3.dp),
                 )
             }
             BasicText("Amit rólad tudok (${facts.size} jegyzet) — koppints a törléséhez", style = label)

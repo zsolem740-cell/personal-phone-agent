@@ -88,6 +88,14 @@ class Tools(private val ctx: Context) {
     fun morningGreetedToday(): Boolean = memory.morningGreetedToday()
     fun markMorningGreeted() = memory.markMorningGreeted()
 
+    /* ---------- ellentmondó jegyzetek ---------- */
+
+    /** Függőben lévő (még fel nem oldott) ellentmondás, ha van. */
+    fun pendingFact(): Memory.PendingFact? = memory.pendingFact()
+
+    /** Függőben lévő ellentmondás elvetése (a régi jegyzet marad). */
+    fun clearPendingFact(): String = memory.clearPending()
+
     /** ISO-időpont ("2026-12-12 08:00" vagy "2026-12-12T08:00") -> epoch ms; null, ha üres vagy értelmezhetetlen. */
     private fun parseDue(s: String): Long? {
         val t = s.trim()
@@ -171,6 +179,25 @@ class Tools(private val ctx: Context) {
     }
 
 
+    /** Új jegyzet mentése ellentmondás-ellenőrzéssel (vagy csendben, ha a kapcsoló ki van kapcsolva). */
+    private fun rememberFactChecked(fact: String): String {
+        if (!settings.checkContradictions) return memory.add(fact)
+        return when (val r = memory.addWithCheck(fact)) {
+            is Memory.AddResult.Saved -> r.message
+            is Memory.AddResult.ConflictHeld -> "ELLENTMONDÁS: ez a régi jegyzet mást állít: „" + r.oldText +
+                "”. Kérdezd meg a felhasználót, melyik az igaz: a régi, vagy amit most mondott. " +
+                "Ne dönts helyette, és ne törölj semmit, amíg nem válaszol."
+        }
+    }
+
+    /** A meglévő jegyzetek közti első ellentmondás a modellnek (vagy a nincs találat üzenet). */
+    private fun checkFactsText(): String {
+        if (!settings.checkContradictions) return "Az ellentmondás-ellenőrzés ki van kapcsolva."
+        val c = memory.checkAllFacts() ?: return "Nem találtam ellentmondást a jegyzeteidben."
+        return "ELLENTMONDÁS a jegyzeteidben: „" + c.oldText + "” és „" + c.newText + "” ellentmond egymásnak. " +
+            "Kérdezd meg a felhasználót, melyik az igaz; ha válaszolt, a rosszat a forget_fact eszközzel töröld."
+    }
+
     private fun str(desc: String) = JSONObject().put("type", "STRING").put("description", desc)
     private fun int(desc: String) = JSONObject().put("type", "INTEGER").put("description", desc)
 
@@ -251,8 +278,19 @@ class Tools(private val ctx: Context) {
         )
         .put(
             fn(
-                "remember_fact", "Tartós jegyzet a felhasználóról (név, család, szokás, kedvenc, fontos tény). Akkor használd, ha kéri, hogy jegyezd meg, vagy ha magától mond ilyet.",
+                "remember_fact", "Tartós jegyzet a felhasználóról (név, család, szokás, kedvenc, fontos tény). Akkor használd, ha kéri, hogy jegyezd meg, vagy ha magától mond ilyet. Ha az eredmény ELLENTMONDÁST jelez, kérdezd meg a felhasználót, melyik az igaz, és a válasza alapján hívd a resolve_fact eszközt.",
                 JSONObject().put("fact", str("A megjegyzendő tény, rövid magyar mondat")), listOf("fact")
+            )
+        )
+        .put(
+            fn(
+                "resolve_fact", "Függőben lévő ellentmondás feloldása a felhasználó döntése alapján. Csak akkor hívd, ha a felhasználó válaszolt arra a kérdésre, hogy egy új jegyzet vagy egy régi jegyzet az igaz, vagy mindkettő.",
+                JSONObject().put("action", str("A felhasználó döntése: regi (a régi az igaz) / uj (az új az igaz) / mindketto (mindkettő igaz)")), listOf("action")
+            )
+        )
+        .put(
+            fn(
+                "check_facts", "A meglévő jegyzetek ellenőrzése ellentmondásokra. Csak akkor használd, ha a felhasználó azt kérdezi, van-e ellentmondás a jegyzeteiben, vagy ellenőriztesd őket. Egyszerre csak az első találatot adja vissza."
             )
         )
         .put(
@@ -393,6 +431,7 @@ class Tools(private val ctx: Context) {
             "add_task" -> memory.addEvent("feladat", "felvéve")
             "complete_task" -> memory.addEvent("feladat", "kész")
             "remove_task" -> memory.addEvent("feladat", "törölve")
+            "resolve_fact" -> memory.addEvent("jegyzet", "ellentmondás feloldva")
             "snooze_task" -> memory.addEvent("feladat", "halasztva")
             "dial" -> memory.addEvent("tárcsázó", "megnyitva")
         }
@@ -431,7 +470,9 @@ class Tools(private val ctx: Context) {
             "get_calendar" -> calendar(a.optInt("days", 2).coerceIn(1, 14))
             "add_event" -> addEvent(a)
             "find_contact" -> findContact(a.getString("name"))
-            "remember_fact" -> memory.add(a.getString("fact"))
+            "remember_fact" -> rememberFactChecked(a.getString("fact"))
+            "resolve_fact" -> memory.resolvePending(a.getString("action"))
+            "check_facts" -> checkFactsText()
             "forget_fact" -> {
                 val about = a.getString("about")
                 val f = memory.remove(about)
