@@ -106,6 +106,21 @@ class Settings(context: Context) {
             .ifEmpty { DEFAULT_NOTIF_APPS.split(",").toSet() }
         set(v) = prefs.edit().putString("notif_apps", v.joinToString(",")).apply()
 
+    /** Feladatkövetés és emlékeztetők főkapcsolója. Alapból be. */
+    var remindTasks: Boolean
+        get() = prefs.getBoolean("remind_tasks", true)
+        set(v) = prefs.edit().putBoolean("remind_tasks", v).apply()
+
+    /** Alapértelmezett előzetes emlékeztetés percekben (0 = pont a határidőkor). */
+    var remindBeforeMin: Int
+        get() = prefs.getInt("remind_before_min", 0)
+        set(v) = prefs.edit().putInt("remind_before_min", v.coerceIn(0, 120)).apply()
+
+    /** Csendes órák az emlékeztetőknél is (23:00–05:00, v1-ben fix, csak kijelzés). */
+    var remindQuietHours: String
+        get() = prefs.getString("remind_quiet_hours", "23:00–05:00").orEmpty().ifBlank { "23:00–05:00" }
+        set(v) = prefs.edit().putString("remind_quiet_hours", v.trim()).apply()
+
     /** Csendes órák (v1-ben csak kijelzés; a proaktív megszólalás még nincs bekapcsolva). */
     var notifQuietHours: String
         get() = prefs.getString("notif_quiet_hours", "23:00–05:00").orEmpty().ifBlank { "23:00–05:00" }

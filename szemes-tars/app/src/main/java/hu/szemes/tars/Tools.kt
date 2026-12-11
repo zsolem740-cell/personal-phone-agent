@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.ContactsContract
@@ -50,6 +51,85 @@ class Tools(private val ctx: Context) {
     fun notificationList(): List<Memory.NotificationItem> = memory.notificationList()
     fun removeNotificationById(id: Long) = memory.removeNotificationById(id)
     fun clearNotifications(): Int { val n = memory.notificationCount(); memory.clearNotifications(); return n }
+
+    /* ---------- feladatok ---------- */
+
+    /** Minden feladat a Beállítások listájához. */
+    fun taskList(): List<Memory.Task> = memory.taskList()
+    fun completeTaskById(id: Long) { ReminderScheduler.cancel(ctx, id); memory.markTaskDone(id) }
+    fun removeTaskById(id: Long) { ReminderScheduler.cancel(ctx, id); memory.removeTaskById(id) }
+    fun clearDoneTasks(): Int = memory.clearDoneTasks()
+
+    /** Már megjelent, de hanggal még ki nem mondott emlékeztetők (app-nyitáskor). */
+    fun dueTasksToSpeak(): List<Memory.Task> = memory.pendingSpokenTasks()
+    fun markTaskSpoken(id: Long) = memory.markTaskSpoken(id)
+
+    /** Mai + lejárt feladatok a reggeli összefoglalóhoz. */
+    fun todayTasks(): List<Memory.Task> = memory.todayTasks()
+    fun overdueTasks(): List<Memory.Task> = memory.overdueTasks()
+    fun tasksGreetedToday(): Boolean = memory.tasksGreetedToday()
+    fun markTasksGreeted() = memory.markTasksGreeted()
+
+    /** ISO-időpont ("2026-12-12 08:00" vagy "2026-12-12T08:00") -> epoch ms; null, ha üres vagy értelmezhetetlen. */
+    private fun parseDue(s: String): Long? {
+        val t = s.trim()
+        if (t.isBlank()) return null
+        val formats = listOf("yyyy-MM-dd HH:mm", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd")
+        for (f in formats) {
+            try {
+                val d = SimpleDateFormat(f, Locale.forLanguageTag("hu-HU")).parse(t) ?: continue
+                return d.time
+            } catch (_: Exception) { }
+        }
+        return null
+    }
+
+    private fun fmtDue(ts: Long): String =
+        SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(Date(ts))
+
+    /** Feladat felvétele az add_task eszközből (+ emlékeztető ütemezése). */
+    private fun addTask(a: JSONObject): String {
+        if (!settings.remindTasks) return "A feladatkövetés ki van kapcsolva. Kapcsold be a Beállításokban."
+        val title = a.optString("title", "").trim()
+        if (title.isBlank()) return "Hiba: nincs megadva a feladat szövege."
+        val dueStr = a.optString("due", "").trim()
+        val due = if (dueStr.isBlank()) null else parseDue(dueStr)
+        if (dueStr.isNotBlank() && due == null) return "Nem tudtam értelmezni a határidőt: $dueStr. Mondd el másképp, például: holnap 08:00."
+        val before = a.optInt("remind_before_min", settings.remindBeforeMin).coerceIn(0, 120)
+        val remindAt = due?.minus(before * 60_000L)
+        val id = memory.addTask(title, due, remindAt)
+        var note = ""
+        if (remindAt != null) {
+            val exact = ReminderScheduler.schedule(ctx, id, remindAt, title)
+            if (!exact) {
+                note = " A pontos emlékeztetőhöz engedély kell: megnyitom a rendszerbeállítást (Ébresztők és emlékeztetők)."
+                try {
+                    start(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        data = Uri.parse("package:" + ctx.packageName)
+                    })
+                } catch (_: Exception) { }
+            }
+            if (Build.VERSION.SDK_INT >= 33 && !has(Manifest.permission.POST_NOTIFICATIONS)) {
+                note += " Értesítési engedély nélkül csak akkor tudok szólni, ha nyitva vagyok."
+            }
+        }
+        return if (due != null) "Felvettem: $title (${fmtDue(due)}-kor szólok).$note"
+        else "Felvettem a feladataid közé: $title.$note"
+    }
+
+    /** Feladatlista szövegesen a modellnek (max 10 sor). */
+    private fun listTasksText(filter: String): String {
+        val list = when (filter.lowercase()) {
+            "ma" -> memory.todayTasks()
+            "lejárt", "lejart" -> memory.overdueTasks()
+            else -> memory.openTasks()
+        }
+        if (list.isEmpty()) return "Nincs ilyen feladatod."
+        val now = System.currentTimeMillis()
+        return list.take(10).joinToString("\n") { t ->
+            "• " + t.title + (if (t.due != null) " (" + fmtDue(t.due) + (if (t.due < now) ", lejárt" else "") + ")" else " (határidő nélkül)")
+        }
+    }
 
     /** Értesítések szöveges listája a modellnek (app + feladó + rövid szöveg, max ~120 karakter). */
     fun notificationsText(count: Int, unreadOnly: Boolean, app: String): String {
@@ -181,6 +261,42 @@ class Tools(private val ctx: Context) {
         .put(
             fn("clear_notifications", "Az eltárolt értesítések listájának törlése (a telefon értesítési sávját nem érinti).")
         )
+        .put(
+            fn(
+                "add_task", "Feladat felvétele és emlékeztető beállítása. A határidőt a mostani dátumból/időből számold ki, és ISO-formában add át (éééé-hh-nn óó:pp).",
+                JSONObject().put("title", str("A feladat rövid szövege, pl. Hívd fel Andit"))
+                    .put("due", str("Határidő ISO-formában, pl. 2026-12-12 08:00; üres = határidő nélkül"))
+                    .put("remind_before_min", int("Hány perccel előtte szóljon, alapból 0")),
+                listOf("title")
+            )
+        )
+        .put(
+            fn(
+                "list_tasks", "Az aktív feladatok listája.",
+                JSONObject().put("filter", str("Szűrés: ma / összes / lejárt, alapból összes")),
+                emptyList()
+            )
+        )
+        .put(
+            fn(
+                "complete_task", "Feladat készre jelölése kulcsszó vagy sorszám alapján.",
+                JSONObject().put("about", str("A feladat kulcsszava, pl. tej")), listOf("about")
+            )
+        )
+        .put(
+            fn(
+                "remove_task", "Feladat törlése kulcsszó alapján.",
+                JSONObject().put("about", str("A törlendő feladat kulcsszava")), listOf("about")
+            )
+        )
+        .put(
+            fn(
+                "snooze_task", "Emlékeztető elhalasztása (új időpontra ütemezi).",
+                JSONObject().put("about", str("A feladat kulcsszava; üres = az utolsó emlékeztetett feladat"))
+                    .put("minutes", int("Hány perccel halassza el, alapból 60")),
+                emptyList()
+            )
+        )
 
     private fun has(perm: String) = ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
 
@@ -256,6 +372,10 @@ class Tools(private val ctx: Context) {
             "set_alarm" -> memory.addEvent("ébresztő", "%02d:%02d".format(a.optInt("hour"), a.optInt("minute")))
             "add_event" -> memory.addEvent("naptár", "szerkesztő megnyitva: " + a.optString("title"))
             "open_app" -> memory.addEvent("alkalmazás", "megnyitva: " + a.optString("name"))
+            "add_task" -> memory.addEvent("feladat", "felvéve")
+            "complete_task" -> memory.addEvent("feladat", "kész")
+            "remove_task" -> memory.addEvent("feladat", "törölve")
+            "snooze_task" -> memory.addEvent("feladat", "halasztva")
             "dial" -> memory.addEvent("tárcsázó", "megnyitva")
         }
     }
@@ -302,6 +422,46 @@ class Tools(private val ctx: Context) {
                     n > 0 && f.startsWith("Elfelejtve") -> "$f Emellett $n beszélgetés-emlék is törölve."
                     n > 0 -> "Elfelejtve ($n beszélgetés-emlék)."
                     else -> f
+                }
+            }
+            "add_task" -> addTask(a)
+            "list_tasks" -> listTasksText(a.optString("filter", "összes"))
+            "complete_task" -> {
+                val about = a.getString("about")
+                val open = memory.openTasks().filter { it.title.contains(about, ignoreCase = true) }
+                if (open.isEmpty()) "Nem találtam ilyen feladatot: $about."
+                else {
+                    open.forEach { ReminderScheduler.cancel(ctx, it.id) }
+                    val n = memory.markTaskDoneAbout(about)
+                    "Készre jelöltem ($n db): " + open.joinToString(", ") { it.title } + "."
+                }
+            }
+            "remove_task" -> {
+                val about = a.getString("about")
+                val open = memory.openTasks().filter { it.title.contains(about, ignoreCase = true) }
+                if (open.isEmpty()) "Nem találtam ilyen feladatot: $about."
+                else {
+                    open.forEach { ReminderScheduler.cancel(ctx, it.id) }
+                    val n = memory.removeTasksAbout(about)
+                    "Töröltem ($n db): " + open.joinToString(", ") { it.title } + "."
+                }
+            }
+            "snooze_task" -> {
+                val about = a.optString("about", "").trim()
+                val minutes = a.optInt("minutes", 60).coerceIn(1, 1440)
+                val target = if (about.isNotBlank()) {
+                    memory.openTasks().filter { it.title.contains(about, ignoreCase = true) }
+                } else {
+                    listOfNotNull(memory.pendingSpokenTasks().lastOrNull())
+                }
+                if (target.isEmpty()) "Nem találtam ilyen feladatot" + if (about.isNotBlank()) ": $about." else "."
+                else {
+                    val at = System.currentTimeMillis() + minutes * 60_000L
+                    target.forEach {
+                        memory.rescheduleTask(it.id, at)
+                        ReminderScheduler.schedule(ctx, it.id, at, it.title)
+                    }
+                    "Elhalasztva $minutes perccel: " + target.joinToString(", ") { it.title } + "."
                 }
             }
             "get_notifications" -> notificationsText(a.optInt("count", 5), a.optInt("unread_only", 1) != 0, a.optString("app", ""))

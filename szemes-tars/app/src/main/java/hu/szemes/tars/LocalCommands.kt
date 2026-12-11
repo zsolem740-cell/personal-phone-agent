@@ -20,6 +20,8 @@ class LocalCommands(private val tools: Tools) {
         return when {
             t.contains("időzít") || t.contains("visszaszámol") -> timer(t)
             t.contains("ébressz") || t.contains("ébresztő") -> alarm(t)
+            t.contains("emlékeztess") -> remind(t)
+            t.contains("feladataim közé") || t.startsWith("vedd fel") -> addTaskNoDue(t)
             t.contains("hány óra") || t.contains("mennyi az idő") || t.contains("mennyi idő van") -> time()
             t.contains("hányadika") || t.contains("milyen nap van") || t.contains("melyik nap van") ||
                 t.contains("mai dátum") -> date()
@@ -117,6 +119,34 @@ class LocalCommands(private val tools: Tools) {
         val (h, m) = parseTime(t) ?: return "Hány órára állítsam be az ébresztőt?"
         val r = tools.execute("set_alarm", JSONObject().put("hour", h).put("minute", m))
         return if (r.startsWith("Ébresztő beállítva")) "Rendben, ébresztő beállítva %d óra %02d percre.".format(h, m) else r
+    }
+
+    /** Offline emlékeztető: „emlékeztess X perc/óra múlva, hogy …” (bonyolult időpontnál null -> az agy veszi át). */
+    private fun remind(t: String): String? {
+        val sec = parseDuration(t) ?: return null
+        var title = t
+            .replace(Regex("(\\d+|\\p{L}+)\\s*(másodperc|perc|óra)"), " ")
+            .replace("háromnegyed óra", " ").replace("negyed óra", " ").replace("fél óra", " ")
+            .replace("emlékeztess", " ").replace("múlva", " ")
+            .replace(Regex("\\s+"), " ").trim().trimStart(',', ' ')
+            .removePrefix("hogy ").removePrefix("arra, hogy ").removePrefix("arról, hogy ").removePrefix("majd ")
+            .trim().trimEnd('.', '!', '?', ' ', ',')
+        if (title.isBlank()) title = "Emlékeztető"
+        val due = SimpleDateFormat("yyyy-MM-dd HH:mm", hu).format(Date(System.currentTimeMillis() + sec * 1000L))
+        val r = tools.execute("add_task", JSONObject().put("title", title).put("due", due))
+        return if (r.startsWith("Felvettem")) "Rendben, ${spokenDuration(sec)} múlva szólok: $title." else r
+    }
+
+    /** Offline feladatfelvétel határidő nélkül: „vedd fel a feladataim közé, hogy …”. */
+    private fun addTaskNoDue(t: String): String? {
+        var title = t
+            .replace("vedd fel", " ").replace("feladataim közé", " ").replace("feladataid közé", " ")
+            .replace(Regex("\\s+"), " ").trim().trimStart(',', ' ')
+            .removePrefix("hogy ").removePrefix("azt, hogy ").removePrefix("azt ").removePrefix("majd ")
+            .trim().trimEnd('.', '!', '?', ' ', ',')
+        if (title.isBlank()) return "Mit vegyek fel a feladataid közé?"
+        val r = tools.execute("add_task", JSONObject().put("title", title))
+        return if (r.startsWith("Felvettem")) r else r
     }
 
     private fun openApp(t: String): String? {

@@ -10,13 +10,14 @@ import java.util.Date
 import java.util.Locale
 
 /** Helyi SQLite adatbázis a társ emlékeinek (csak a telefonon tárolódik). */
-internal class MemoryDb(context: Context) : SQLiteOpenHelper(context, "szemes_tars_memory.db", null, 3) {
+internal class MemoryDb(context: Context) : SQLiteOpenHelper(context, "szemes_tars_memory.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS episodes (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS moods (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, mood TEXT NOT NULL, note TEXT)")
         db.execSQL("CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, pkg TEXT NOT NULL, app TEXT NOT NULL, sender TEXT, text TEXT, category TEXT, dedup TEXT NOT NULL UNIQUE)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, due INTEGER, created INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, done_ts INTEGER, remind_at INTEGER, notified INTEGER NOT NULL DEFAULT 0)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -26,6 +27,9 @@ internal class MemoryDb(context: Context) : SQLiteOpenHelper(context, "szemes_ta
         }
         if (oldVersion < 3) {
             db.execSQL("CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, pkg TEXT NOT NULL, app TEXT NOT NULL, sender TEXT, text TEXT, category TEXT, dedup TEXT NOT NULL UNIQUE)")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, due INTEGER, created INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, done_ts INTEGER, remind_at INTEGER, notified INTEGER NOT NULL DEFAULT 0)")
         }
     }
 }
@@ -278,6 +282,162 @@ class Memory(context: Context) {
         prefs.edit().putLong("notif_last_read_ts", System.currentTimeMillis()).apply()
     }
 
+
+    /* ---------- feladatok (max 100 aktív, kész 30 nap után törlődik) ---------- */
+
+    /** Egy feladat. */
+    data class Task(val id: Long, val title: String, val due: Long?, val created: Long, val done: Boolean, val remindAt: Long?, val notified: Boolean)
+
+    private fun taskRows(where: String?, args: Array<String>?, order: String, max: Int): List<Task> {
+        val sql = "SELECT id, title, due, created, done, remind_at, notified FROM tasks" +
+            (if (where != null) " WHERE $where" else "") + " ORDER BY $order LIMIT $max"
+        return db.rawQuery(sql, args).use { c ->
+            val out = ArrayList<Task>()
+            while (c.moveToNext()) out += Task(
+                c.getLong(0), c.getString(1).orEmpty(),
+                if (c.isNull(2)) null else c.getLong(2), c.getLong(3), c.getInt(4) != 0,
+                if (c.isNull(5)) null else c.getLong(5), c.getInt(6) != 0
+            )
+            out
+        }
+    }
+
+    private fun pruneDoneTasks(now: Long) {
+        db.delete("tasks", "done=1 AND done_ts IS NOT NULL AND done_ts < ?", arrayOf((now - TASK_DONE_KEEP_MS).toString()))
+    }
+
+    /** Feladat felvétele; visszaadja az id-t (az ütemezéshez kell). */
+    fun addTask(title: String, due: Long?, remindAt: Long?): Long = synchronized(lock) {
+        val t = title.trim().take(200)
+        require(t.isNotBlank()) { "Üres feladat." }
+        val now = System.currentTimeMillis()
+        pruneDoneTasks(now)
+        val id = db.insert("tasks", null, ContentValues().apply {
+            put("title", t)
+            if (due != null) put("due", due) else putNull("due")
+            put("created", now)
+            put("done", 0)
+            if (remindAt != null) put("remind_at", remindAt) else putNull("remind_at")
+            put("notified", 0)
+        })
+        val extra = db.rawQuery("SELECT COUNT(*) FROM tasks WHERE done=0", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 } - TASK_MAX
+        if (extra > 0) {
+            // Túl sok aktív feladat: a legfrissebb kész feladatokat töröljük; aktív sosem törlődik magától.
+            db.execSQL("DELETE FROM tasks WHERE id IN (SELECT id FROM tasks WHERE done=1 ORDER BY done_ts ASC LIMIT ?)", arrayOf<Any>(extra))
+        }
+        id
+    }
+
+    /** Aktív (nem kész) feladatok, határidő szerint, határidő nélküliek a végén. */
+    fun openTasks(): List<Task> = synchronized(lock) {
+        taskRows("done=0", null, "CASE WHEN due IS NULL THEN 1 ELSE 0 END, due ASC, created ASC", TASK_MAX)
+    }
+
+    /** Esedékes feladatok (emlékeztető ideje lejárt, még nem jelent meg, nem kész). */
+    fun dueTasks(now: Long = System.currentTimeMillis()): List<Task> = synchronized(lock) {
+        taskRows("done=0 AND notified=0 AND remind_at IS NOT NULL AND remind_at <= ?", arrayOf(now.toString()), "remind_at ASC", 10)
+    }
+
+    /** Lejárt, de még nem kész feladatok. */
+    fun overdueTasks(now: Long = System.currentTimeMillis()): List<Task> = synchronized(lock) {
+        taskRows("done=0 AND due IS NOT NULL AND due < ?", arrayOf(now.toString()), "due ASC", 10)
+    }
+
+    /** Mai határidejű + lejárt aktív feladatok. */
+    fun todayTasks(now: Long = System.currentTimeMillis()): List<Task> = synchronized(lock) {
+        val dayEnd = java.util.Calendar.getInstance().apply {
+            timeInMillis = now
+            set(java.util.Calendar.HOUR_OF_DAY, 23); set(java.util.Calendar.MINUTE, 59)
+            set(java.util.Calendar.SECOND, 59); set(java.util.Calendar.MILLISECOND, 999)
+        }.timeInMillis
+        taskRows("done=0 AND due IS NOT NULL AND due <= ?", arrayOf(dayEnd.toString()), "due ASC", 10)
+    }
+
+    /** Minden feladat a Beállítások listájához (aktív elöl, kész utána, max 100). */
+    fun taskList(): List<Task> = synchronized(lock) {
+        taskRows(null, null, "done ASC, CASE WHEN due IS NULL THEN 1 ELSE 0 END, due ASC, created ASC", 100)
+    }
+
+    /** Aktív feladat id-k kulcsszó alapján (az emlékeztető törléséhez készre jelöléskor/törléskor). */
+    fun taskIdsAbout(part: String): List<Long> = synchronized(lock) {
+        val p = part.trim().lowercase()
+        if (p.isBlank()) return@synchronized emptyList()
+        openTasks().filter { it.title.lowercase().contains(p) }.map { it.id }
+    }
+
+    fun markTaskDone(id: Long): Boolean = synchronized(lock) {
+        val n = db.update("tasks", ContentValues().apply {
+            put("done", 1); put("done_ts", System.currentTimeMillis())
+        }, "id=? AND done=0", arrayOf(id.toString()))
+        n > 0
+    }
+
+    /** Készre jelölés kulcsszó alapján; a készre jelöltek számát adja vissza. */
+    fun markTaskDoneAbout(part: String): Int = synchronized(lock) {
+        var n = 0
+        taskIdsAbout(part).forEach { if (markTaskDone(it)) n++ }
+        n
+    }
+
+    fun removeTaskById(id: Long) = synchronized(lock) { db.delete("tasks", "id=?", arrayOf(id.toString())); Unit }
+
+    /** Törlés kulcsszó alapján; a töröltek számát adja vissza. */
+    fun removeTasksAbout(part: String): Int = synchronized(lock) {
+        val ids = taskIdsAbout(part)
+        ids.forEach { db.delete("tasks", "id=?", arrayOf(it.toString())) }
+        ids.size
+    }
+
+    /** A kész feladatok törlése (Beállítások: „Kész feladatok törlése”). */
+    fun clearDoneTasks(): Int = synchronized(lock) {
+        db.delete("tasks", "done=1", null)
+    }
+
+    fun markTaskNotified(id: Long) = synchronized(lock) {
+        db.update("tasks", ContentValues().apply { put("notified", 1) }, "id=?", arrayOf(id.toString())); Unit
+    }
+
+    /** Emlékeztető időpontjának átállítása („halaszd el”); a notified visszaáll 0-ra. */
+    fun rescheduleTask(id: Long, remindAt: Long) = synchronized(lock) {
+        db.update("tasks", ContentValues().apply { put("remind_at", remindAt); put("notified", 0) }, "id=? AND done=0", arrayOf(id.toString())); Unit
+    }
+
+    /** Már megjelent, de hanggal még ki nem mondott emlékeztetők (app-nyitáskor szólalnak meg). */
+    fun pendingSpokenTasks(now: Long = System.currentTimeMillis()): List<Task> = synchronized(lock) {
+        val spoken = prefs.getStringSet("spoken_task_ids", emptySet()).orEmpty()
+        taskRows("done=0 AND notified=1 AND remind_at IS NOT NULL AND remind_at <= ?", arrayOf(now.toString()), "remind_at ASC", 10)
+            .filter { it.id.toString() !in spoken }
+    }
+
+    fun markTaskSpoken(id: Long) = synchronized(lock) {
+        val spoken = prefs.getStringSet("spoken_task_ids", emptySet()).orEmpty().toMutableSet()
+        spoken.add(id.toString())
+        while (spoken.size > 30) spoken.remove(spoken.first())
+        prefs.edit().putStringSet("spoken_task_ids", spoken).apply()
+    }
+
+    /** Ma már említette-e a társ reggel a feladatokat (naponta max egyszer). */
+    fun tasksGreetedToday(): Boolean = synchronized(lock) {
+        prefs.getString("tasks_greet_day", "") == todayString()
+    }
+
+    fun markTasksGreeted() = synchronized(lock) {
+        prefs.edit().putString("tasks_greet_day", todayString()).apply()
+    }
+
+    /** A promptba kerülő rövid, szűrt feladatlista (mai + lejárt, max 5). */
+    fun tasksPromptText(): String = synchronized(lock) {
+        val list = todayTasks()
+        if (list.isEmpty()) return@synchronized ""
+        val fmt = SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU"))
+        val now = System.currentTimeMillis()
+        " Mai/lejárt feladataid (csak akkor hozd szóba, ha illik, vagy ha rákérdez): " +
+            list.take(5).joinToString("; ") {
+                (if (it.due != null && it.due < now) "lejárt: " else "") + it.title +
+                    (if (it.due != null) " (" + fmt.format(Date(it.due)) + ")" else "")
+            } + "."
+    }
+
     /* ---------- eseménymemória ---------- */
 
     /** Egy elvégzett művelet rövid feljegyzése (csak a telefonon marad, 30 napig, legfeljebb 200 db). */
@@ -327,6 +487,8 @@ class Memory(context: Context) {
             val notePart = if (m.note.isNotBlank()) " (ezt mondta: „${m.note}”)" else ""
             out += " A felhasználó hangulata: ${m.label} ($whenText óta)$notePart. $style"
         }
+        val tasks = tasksPromptText()
+        if (tasks.isNotEmpty()) out += tasks
         if (ev.isNotEmpty()) {
             out += " Legutóbbi tevékenységeid (háttér, kérdés nélkül ne hozd szóba): " + ev.joinToString("; ") + "."
         }
@@ -348,6 +510,12 @@ class Memory(context: Context) {
 
         /** Ennyi értesítést tárolunk legfeljebb. */
         const val NOTIF_MAX = 50
+
+        /** Ennyi aktív feladatot tárolunk legfeljebb. */
+        const val TASK_MAX = 100
+
+        /** A kész feladat ennyi ideig marad meg (utána automatikusan törlődik). */
+        const val TASK_DONE_KEEP_MS = 30L * 24 * 3600 * 1000
 
         /** Hangulatcímke -> a válasz hangneme a promptban. */
         val MOOD_STYLES = mapOf(
