@@ -153,7 +153,7 @@ class Settings(context: Context) {
 
     companion object {
         const val DEFAULT_BIG = "openrouter/free"
-        const val DEFAULT_GROQ = "llama-3.3-70b-versatile"
+        const val DEFAULT_GROQ = "openai/gpt-oss-120b"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
         /** Alapértelmezett értesítés-appok (csomagnevek, vesszővel elválasztva). */
