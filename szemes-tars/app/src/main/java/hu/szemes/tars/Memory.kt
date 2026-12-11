@@ -82,28 +82,317 @@ class Memory(context: Context) {
         val f = fact.trim().take(200)
         require(f.isNotBlank()) { "Üres jegyzet." }
         synchronized(lock) {
-            val n = norm(f)
-            val now = System.currentTimeMillis()
-            for (r in rows()) {
-                val e = norm(r.text)
-                if (e == n || (n.length >= 8 && e.contains(n))) {
-                    // már tudjuk (vagy részletesebben tudjuk): csak frissítjük az időbélyeget
-                    db.update("facts", ContentValues().apply { put("updated", now) }, "id=?", arrayOf(r.id.toString()))
-                    return "Megjegyezve."
-                }
-                if (e.length >= 8 && n.contains(e)) {
-                    // a régi jegyzet pontosított változata: összevonjuk
-                    db.update("facts", ContentValues().apply { put("text", f); put("updated", now) }, "id=?", arrayOf(r.id.toString()))
-                    return "Megjegyezve."
-                }
-            }
-            insert(f, now)
-            val extra = rows().size - STORE_MAX
-            if (extra > 0) {
-                db.execSQL("DELETE FROM facts WHERE id IN (SELECT id FROM facts ORDER BY updated ASC, id ASC LIMIT ?)", arrayOf<Any>(extra))
-            }
+            if (tryDedup(f)) return "Megjegyezve."
+            insertFact(f)
         }
         return "Megjegyezve."
+    }
+
+    /** A dedup-szabályok (pontos egyezés / részszöveg-tartalmazás) egy új jegyzetre. Igaz, ha kezelve lett. */
+    private fun tryDedup(f: String): Boolean {
+        val n = norm(f)
+        val now = System.currentTimeMillis()
+        for (r in rows()) {
+            val e = norm(r.text)
+            if (e == n || (n.length >= 8 && e.contains(n))) {
+                // már tudjuk (vagy részletesebben tudjuk): csak frissítjük az időbélyeget
+                db.update("facts", ContentValues().apply { put("updated", now) }, "id=?", arrayOf(r.id.toString()))
+                return true
+            }
+            if (e.length >= 8 && n.contains(e)) {
+                // a régi jegyzet pontosított változata: összevonjuk
+                db.update("facts", ContentValues().apply { put("text", f); put("updated", now) }, "id=?", arrayOf(r.id.toString()))
+                return true
+            }
+        }
+        return false
+    }
+
+    /** Új jegyzet beszúrása (dedup nélkül), a 300-as korlát betartásával. */
+    private fun insertFact(f: String) {
+        insert(f, System.currentTimeMillis())
+        val extra = rows().size - STORE_MAX
+        if (extra > 0) {
+            db.execSQL("DELETE FROM facts WHERE id IN (SELECT id FROM facts ORDER BY updated ASC, id ASC LIMIT ?)", arrayOf<Any>(extra))
+        }
+    }
+
+    /* ---------- ellentmondó jegyzetek felismerése ---------- */
+
+    /** Egy ellentmondó jegyzetpár: a régi jegyzet (id + szöveg) és az új szöveg. */
+    data class Conflict(val oldId: Long, val oldText: String, val newText: String)
+
+    /** Egy új jegyzet mentésének eredménye (ellentmondás-ellenőrzéssel). */
+    sealed class AddResult {
+        data class Saved(val message: String = "Megjegyezve.") : AddResult()
+        data class ConflictHeld(val oldText: String, val newText: String) : AddResult()
+    }
+
+    /** Függőben lévő (még fel nem oldott) ellentmondás. */
+    data class PendingFact(val text: String, val oldId: Long, val oldText: String, val ts: Long)
+
+    /** Ismert nevek a tárgy-egyezéshez (kisbetűsítve, normálva). */
+    private val KNOWN_NAMES = listOf("andi", "balázs", "kitti", "mari", "timi", "cuki", "zsolt", "zsolti")
+
+    /** Tartalmi szavak szűréséhez: ezek nem számítanak közös szónak. */
+    private val STOPWORDS = setOf(
+        "egy", "az", "a", "és", "is", "van", "volt", "nem", "hogy", "aki", "ami", "ezt", "azt",
+        "meg", "el", "ki", "be", "le", "fel", "nagyon", "sok", "kevés", "mindig", "néha",
+        "neki", "neki", "ő", "ők", "én", "te", "mi", "ti", "vagy", "vagyok", "vagyunk"
+    )
+
+    /** Egyértelmű antonima-párok (csak ezek számítanak ellentmondásnak). */
+    private val ANTONYMS = listOf(
+        "dolgozik" to "nyugdíjas", "fiú" to "lány", "férfi" to "nő", "kutya" to "macska",
+        "egyedülálló" to "házas", "szereti" to "utálja", "szeret" to "utál",
+        "rendőr" to "katona", "tanár" to "diák", "orvos" to "beteg",
+        "dohányzik" to "nemdohányzik", "iszik" to "nemiszik"
+    )
+
+    /** Állatfajták: ugyanaz az állat két különböző fajtával ellentmondás. */
+    private val BREEDS = setOf(
+        "maltipoo", "labrador", "golden", "retriever", "tacskó", "puli", "vizsla", "németjuhász",
+        "bulldog", "csivava", "spániel", "terrier", "uszkár", "husky", "berni", "baltico",
+        "perzsa", "maine", "coon", "bengáli", "sziámi", "brit", "rövidszőrű"
+    )
+
+    /** Igék, amelyeknél az állítás/tagadás ellentmondás (pl. szereti vs nem szereti). */
+    private val VERB_STEMS = listOf(
+        "szereti", "szeret", "dohányzik", "iszik", "eszik", "dolgozik", "tud", "lakik",
+        "jár", "játszik", "olvas", "főz", "vezet", "tanul", "alszik", "fut", "úszik"
+    )
+
+    /** Függőben lévő jegyzet 7 nap után automatikusan mentődik (mindkettő megtartva). */
+    private val PENDING_KEEP_MS = 7L * 24 * 3600 * 1000
+
+    /** Egy jegyzet tartalmi szavai (kisbetűsítve, stopszó-szűrve, min. 3 betű). */
+    private fun contentWords(text: String): Set<String> =
+        norm(text).split(Regex("[^a-záéíóöőúüű]+")).filter { it.length >= 3 && it !in STOPWORDS }.toSet()
+
+    /** A két jegyzet ugyanarról a tárgyról szól-e (azonos ismert név vagy legalább 2 közös tartalmi szó). */
+    private fun sameSubject(a: String, b: String): Boolean {
+        val na = norm(a)
+        val nb = norm(b)
+        if (KNOWN_NAMES.any { na.contains(it) && nb.contains(it) }) return true
+        val common = contentWords(a).intersect(contentWords(b))
+        return common.size >= 2
+    }
+
+    /** Szám + utána álló szó párok egy jegyzetből (pl. "77 éves" -> (77, "éves")). */
+    private fun numberPairs(text: String): List<Pair<Int, String>> {
+        val out = ArrayList<Pair<Int, String>>()
+        val re = Regex("(\\d+)\\s+([a-záéíóöőúüű]+)")
+        for (m in re.findAll(norm(text))) {
+            val n = m.groupValues[1].toIntOrNull() ?: continue
+            out += n to m.groupValues[2]
+        }
+        return out
+    }
+
+    /** Életkor-ellentmondás? Ha az új életkor kisebb a réginél: igen. Ha nagyobb: nem (az idő telt el). */
+    private fun ageConflict(oldText: String, newText: String): Boolean? {
+        val oldAge = numberPairs(oldText).firstOrNull { it.second == "éves" }?.first
+        val newAge = numberPairs(newText).firstOrNull { it.second == "éves" }?.first
+        if (oldAge == null || newAge == null || oldAge == newAge) return null
+        return newAge < oldAge
+    }
+
+    /** Két jegyzet ellentmond-e egymásnak (csak egyértelmű, szabályalapú esetekben jelez). */
+    private fun conflictsWith(oldText: String, newText: String): Boolean {
+        if (!sameSubject(oldText, newText)) return false
+        val oldN = norm(oldText)
+        val newN = norm(newText)
+        // A dedup-szabályok alá eső esetek nem ellentmondások.
+        if (oldN == newN || (newN.length >= 8 && oldN.contains(newN)) || (oldN.length >= 8 && newN.contains(oldN))) return false
+        // Életkor: külön szabály (kisebb = ellentmondás, nagyobb = csendes frissítés).
+        ageConflict(oldText, newText)?.let { return it }
+        // Szám-ellentmondás ugyanannál a szónál (pl. "2 kutyája" vs "1 kutyája").
+        val oldNums = numberPairs(oldText)
+        val newNums = numberPairs(newText)
+        for ((n1, w1) in oldNums) {
+            for ((n2, w2) in newNums) {
+                if (w1 == w2 && n1 != n2) return true
+            }
+        }
+        // Tagadás: ugyanaz az ige egyszer állítva, egyszer tagadva.
+        for (stem in VERB_STEMS) {
+            val oldNeg = oldN.contains("nem $stem") || oldN.contains("soha $stem") || oldN.contains("nincs $stem")
+            val newNeg = newN.contains("nem $stem") || newN.contains("soha $stem") || newN.contains("nincs $stem")
+            val oldPos = Regex("(^|[^a-záéíóöőúüű])$stem([^a-záéíóöőúüű]|$)").containsMatchIn(oldN) && !oldNeg
+            val newPos = Regex("(^|[^a-záéíóöőúüű])$stem([^a-záéíóöőúüű]|$)").containsMatchIn(newN) && !newNeg
+            if ((oldNeg && newPos) || (oldPos && newNeg)) return true
+        }
+        if ((oldN.contains("nincs") && newN.contains(" van ")) || (newN.contains("nincs") && oldN.contains(" van "))) {
+            if (contentWords(oldText).intersect(contentWords(newText)).size >= 2) return true
+        }
+        // Antonima-párok (csak egyértelműek).
+        val oldWords = contentWords(oldText)
+        val newWords = contentWords(newText)
+        for ((w1, w2) in ANTONYMS) {
+            if ((w1 in oldWords && w2 in newWords) || (w2 in oldWords && w1 in newWords)) return true
+        }
+        // Állatfajta: ugyanaz az állat, két különböző fajta.
+        val oldBreed = BREEDS.intersect(oldWords)
+        val newBreed = BREEDS.intersect(newWords)
+        if (oldBreed.isNotEmpty() && newBreed.isNotEmpty() && oldBreed != newBreed) return true
+        return false
+    }
+
+    /** Egy feloldott (mindkettő igaz) pár kulcsa: a két normalizált szöveg rendezve. */
+    private fun pairKey(a: String, b: String): String {
+        val x = norm(a)
+        val y = norm(b)
+        return if (x <= y) "$x|$y" else "$y|$x"
+    }
+
+    private fun resolvedPairs(): Set<String> =
+        prefs.getStringSet("resolved_conflict_pairs", emptySet()).orEmpty()
+
+    private fun markPairResolved(a: String, b: String) {
+        val set = resolvedPairs().toMutableSet()
+        set += pairKey(a, b)
+        prefs.edit().putStringSet("resolved_conflict_pairs", set).apply()
+    }
+
+    /** Az új jegyzetnek ellentmondó régi jegyzet (a legjobban illeszkedő), vagy null. */
+    fun findConflict(newFact: String): Conflict? = synchronized(lock) { findConflictLocked(newFact) }
+
+    private fun findConflictLocked(newFact: String): Conflict? {
+        val rows = rows()
+        var best: Conflict? = null
+        var bestScore = -1
+        for (r in rows) {
+            if (pairKey(r.text, newFact) in resolvedPairs()) continue
+            if (!conflictsWith(r.text, newFact)) continue
+            val score = contentWords(r.text).intersect(contentWords(newFact)).size
+            if (score >= bestScore) {
+                bestScore = score
+                best = Conflict(r.id, r.text, newFact.trim().take(200))
+            }
+        }
+        best
+    }
+
+    /** A meglévő jegyzetek közti első ellentmondás (a legrégebben frissített pártól), vagy null. */
+    fun checkAllFacts(): Conflict? = synchronized(lock) {
+        val rows = rows()
+        for (i in rows.indices) {
+            for (j in i + 1 until rows.size) {
+                val a = rows[i]
+                val b = rows[j]
+                if (pairKey(a.text, b.text) in resolvedPairs()) continue
+                // A később frissített jegyzet az "új" (az életkor-szabály így működik).
+                if (conflictsWith(a.text, b.text)) return@synchronized Conflict(a.id, a.text, b.text)
+            }
+        }
+        null
+    }
+
+    /** Új jegyzet mentése ellentmondás-ellenőrzéssel: mentés vagy függőben tartás. */
+    fun addWithCheck(fact: String): AddResult = synchronized(lock) {
+        val f = fact.trim().take(200)
+        require(f.isNotBlank()) { "Üres jegyzet." }
+        if (tryDedup(f)) return@synchronized AddResult.Saved()
+        // Ha van függőben lévő jegyzet, az új jegyzet érkezésekor automatikusan mentődik (mindkettő marad).
+        flushPendingAsBoth()
+        val c = findConflictLocked(f)
+        if (c == null) {
+            insertFact(f)
+            return@synchronized AddResult.Saved()
+        }
+        holdPending(c, f)
+        val subject = KNOWN_NAMES.firstOrNull { norm(c.oldText).contains(it) || norm(f).contains(it) }.orEmpty()
+        DiagLog.add(if (subject.isNotBlank()) "ellentmondás találva: $subject" else "ellentmondás találva")
+        AddResult.ConflictHeld(c.oldText, f)
+    }
+
+    /** Függőben lévő jegyzet mentése a régi mellé (semmi nem törlődik). */
+    private fun flushPendingAsBoth() {
+        val p = pendingFactLocked() ?: return
+        insertFact(p.text)
+        markPairResolved(p.oldText, p.text)
+        clearPendingLocked()
+        DiagLog.add("ellentmondás: függőben maradt, mindkettő megtartva")
+    }
+
+    /** Függőben lévő jegyzet tárolása (SharedPreferences, nincs DB-migráció). */
+    private fun holdPending(c: Conflict, newText: String) {
+        prefs.edit()
+            .putString("pending_fact", newText)
+            .putLong("pending_old_id", c.oldId)
+            .putString("pending_old_text", c.oldText)
+            .putLong("pending_fact_ts", System.currentTimeMillis())
+            .apply()
+    }
+
+    /** A függőben lévő jegyzet (lejárt: 7 nap után automatikusan mentődik, mindkettő marad). */
+    fun pendingFact(): PendingFact? = synchronized(lock) { pendingFactLocked() }
+
+    private fun pendingFactLocked(): PendingFact? {
+        val text = prefs.getString("pending_fact", "").orEmpty()
+        if (text.isBlank()) return null
+        val ts = prefs.getLong("pending_fact_ts", 0L)
+        if (ts != 0L && System.currentTimeMillis() - ts > PENDING_KEEP_MS) {
+            // Lejárt: mentődik a régi mellé (nem hívjuk a flushPendingAsBoth()-ot,
+            // mert az visszahívná ezt a függvényt).
+            val oldText = prefs.getString("pending_old_text", "").orEmpty()
+            insertFact(text)
+            markPairResolved(oldText, text)
+            clearPendingLocked()
+            DiagLog.add("ellentmondás: lejárt, mindkettő megtartva")
+            return null
+        }
+        return PendingFact(
+            text,
+            prefs.getLong("pending_old_id", -1L),
+            prefs.getString("pending_old_text", "").orEmpty(),
+            ts
+        )
+    }
+
+    private fun clearPendingLocked() {
+        prefs.edit()
+            .remove("pending_fact").remove("pending_old_id")
+            .remove("pending_old_text").remove("pending_fact_ts")
+            .apply()
+    }
+
+    /** Függőben lévő jegyzet elvetése (a régi jegyzet marad, semmi nem törlődik). */
+    fun clearPending(): String = synchronized(lock) {
+        if (pendingFactLocked() == null) return@synchronized "Nincs függőben lévő ellentmondás."
+        clearPendingLocked()
+        "A függőben lévő kérdés elvetve, a régi jegyzet marad."
+    }
+
+    /**
+     * A függőben lévő ellentmondás feloldása a felhasználó döntése alapján.
+     * action: "regi" (a régi az igaz), "uj" (az új az igaz), "mindketto" (mindkettő igaz).
+     */
+    fun resolvePending(action: String): String = synchronized(lock) {
+        val p = pendingFactLocked() ?: return@synchronized "Nincs függőben lévő ellentmondás."
+        val a = action.trim().lowercase(Locale.forLanguageTag("hu-HU"))
+            .replace('á', 'a').replace('é', 'e').replace('í', 'i')
+            .replace('ó', 'o').replace('ö', 'o').replace('ő', 'o')
+            .replace('ú', 'u').replace('ü', 'u').replace('ű', 'u')
+        when (a) {
+            "regi", "old", "regi az igaz" -> {
+                clearPendingLocked()
+                "A régi jegyzet marad, az újat nem jegyeztem meg."
+            }
+            "uj", "new", "uj az igaz" -> {
+                if (p.oldId >= 0) db.delete("facts", "id=?", arrayOf(p.oldId.toString()))
+                clearPendingLocked()
+                insertFact(p.text)
+                "Az új jegyzet mentve, a régi törölve."
+            }
+            "mindketto", "both", "mindketto igaz" -> {
+                insertFact(p.text)
+                markPairResolved(p.oldText, p.text)
+                clearPendingLocked()
+                "Mindkét jegyzet megmaradt."
+            }
+            else -> "Nem értem a választ: mondd azt, hogy a régi az igaz, az új az igaz, vagy mindkettő igaz."
+        }
     }
 
     fun remove(part: String): String {
@@ -513,8 +802,11 @@ class Memory(context: Context) {
         val ev = recentEvents()
         var out = ""
         if (facts.isNotEmpty()) {
-            out += " Amit a felhasználóról tudsz (a lista végén az újabb, ellentmondásnál az újabb az érvényes): " +
+            out += " Amit a felhasználóról tudsz (a lista végén az újabb; ha két jegyzet ellentmond egymásnak, kérdezz rá, melyik az igaz, és ne dönts helyette): " +
                 facts.joinToString("; ") + "."
+        }
+        if (pendingFactLocked() != null) {
+            out += " Függőben lévő kérdésed van egy jegyzetről: a felhasználó még nem válaszolt, melyik az igaz. Kérdezz rá újra, röviden."
         }
         val eps = recentEpisodes(5)
         if (eps.isNotEmpty()) {

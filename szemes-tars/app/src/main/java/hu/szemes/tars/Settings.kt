@@ -94,6 +94,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("summarize_chats", true)
         set(v) = prefs.edit().putBoolean("summarize_chats", v).apply()
 
+    /** Ellentmondás-ellenőrzés: ha egy új jegyzet ellentmond egy réginek, a társ rákérdez, melyik az igaz. Alapból be. */
+    var checkContradictions: Boolean
+        get() = prefs.getBoolean("check_contradictions", true)
+        set(v) = prefs.edit().putBoolean("check_contradictions", v).apply()
+
     /** Értesítések olvasása (NotificationListenerService); az értesítés-szöveg csak a telefonon marad. Alapból ki. */
     var readNotifications: Boolean
         get() = prefs.getBoolean("read_notifications", false)
