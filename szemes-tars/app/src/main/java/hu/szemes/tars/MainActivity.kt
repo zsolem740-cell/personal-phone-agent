@@ -198,6 +198,11 @@ const val TOOL_RULES =
         "Értesítés-kérdéshez (ki írt, van-e új üzenetem, olvastad-e az értesítéseimet) a get_notifications eszközt használd; " +
         "ha üres a lista, ne találj ki értesítést. Az értesítés szövegét csak röviden, legfeljebb egy mondatban idézd. " +
         "Törléshez a clear_notifications eszközt használd. " +
+        "Ha a felhasználó feladatot mond (\"emlékeztess\", \"vedd fel\", \"ne felejtsem el\", \"el kell intéznem\"), az add_task eszközt használd; " +
+        "a határidőt a mostani dátumból/időből számold ki, és ISO-formában (éééé-hh-nn óó:pp) add át. Ha nincs időpont, hagyd üresen. " +
+        "Feladatlistát csak akkor sorolj fel, ha kéri (\"mik a feladataim\", \"mi van mára\") — a list_tasks eszközzel. " +
+        "Készre jelöléshez complete_task, törléshez remove_task, halasztáshoz snooze_task. " +
+        "Ha a feladat szövege tartós tény is, akkor a remember_fact — a kettő nem ugyanaz: a feladat elvégzendő, a jegyzet tudnivaló. " +
         "A végső válaszod elejére mindig írj egy hangulatcímkét szögletes zárójelben, ami illik a válaszhoz: " +
         "[vidám], [szomorú], [meglepett], [szeretet], [nevet], [kacsint], [morcos], [gondolkodó] vagy [semleges]. " +
         "A címkét nem kell kimondani."
@@ -497,6 +502,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                     "beszélgetésből a felhasználóról (terv, érzés, fontos téma). Csak azt írd, ami tartósan érdekes; " +
                     "udvariassági köröket, időjárás-kérdést, időt ne. Értesítés-szöveget ne ments el nyersen; ha a " +
                     "beszélgetés egy értesítésről szólt, csak a témát írd le (például: „Andi üzenetéről beszéltünk”). " +
+                    "A feladatlistát ne sorold fel, csak említsd meg, ha feladatot vett fel vagy végzett el. " +
                     "Minden pont külön sorba, számozás és " +
                     "felsorolásjel nélkül, egy mondat legfeljebb 200 karakter.\n\n$transcript"
                 val out = think(q)
@@ -588,7 +594,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             }
             is DecisionEngine.Decision.Say -> {
                 DiagLog.add("döntés: " + e.javaClass.simpleName + " → megszólal (" + d.mood + ")")
-                react(maybeAddEpisodeCallback(e, s, d.text), d.mood, d.minGapMs)
+                react(maybeAddTaskCallback(e, s, maybeAddEpisodeCallback(e, s, d.text)), d.mood, d.minGapMs)
             }
         }
     }
@@ -608,6 +614,44 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }.timeInMillis
         val whenWord = if (ep.ts < todayStart) "Tegnap azt mondtad" else "Ma már mondtad"
         return "$text $whenWord: „${ep.text}”"
+    }
+
+    /**
+     * Reggeli feladat-említés (csak arc-megjelenéskor, 5-9 óra között, naponta max egyszer):
+     * a köszönéshez hozzáfűzi a mai és a lejárt feladatokat. Fáradt/szomorú hangulatnál rövidebben.
+     */
+    private fun maybeAddTaskCallback(e: DecisionEngine.Event, s: DecisionEngine.Situation, text: String): String {
+        if (e !is DecisionEngine.Event.FaceAppeared || s.hour !in 5..9) return text
+        if (!settings.remindTasks) return text
+        if (tools.tasksGreetedToday()) return text
+        val today = try { tools.todayTasks() } catch (_: Exception) { return text }
+        val overdue = try { tools.overdueTasks() } catch (_: Exception) { emptyList() }
+        if (today.isEmpty() && overdue.isEmpty()) return text
+        tools.markTasksGreeted()
+        val tired = tools.currentMoodLabel() in listOf("fáradt", "szomorú")
+        return if (tired) {
+            "$text Ma ${today.size} feladatod van" + if (overdue.isNotEmpty()) ", ebből ${overdue.size} lejárt." else "."
+        } else {
+            val names = (today - overdue.toSet()).take(3).joinToString(", ") { it.title }
+            "$text Ma ${today.size} feladatod van: $names." +
+                if (overdue.isNotEmpty()) " Tegnapról maradt: " + overdue.take(2).joinToString(", ") { it.title } + "." else ""
+        }
+    }
+
+    /** App-nyitáskor a már megjelent, de hanggal még ki nem mondott emlékeztetők kimondása. */
+    fun speakDueReminders() {
+        if (!settings.remindTasks) return
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        if (hour >= 23 || hour < 5) return // éjszaka nem szólal meg hanggal
+        if (job?.isActive == true || reactJob?.isActive == true) return
+        val due = try { tools.dueTasksToSpeak() } catch (_: Exception) { return }
+        if (due.isEmpty()) return
+        viewModelScope.launch {
+            due.forEach { t ->
+                tools.markTaskSpoken(t.id)
+                say("Emlékeztető: ${t.title}.", Mood.NEUTRAL)
+            }
+        }
     }
 
     private var previewJob: Job? = null
@@ -1104,6 +1148,9 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var gModel by remember { mutableStateOf(settings.groqModel) }
     var forceOpenRouter by remember { mutableStateOf(settings.forceOpenRouter) }
     var summarize by remember { mutableStateOf(settings.summarizeChats) }
+    var remindTasks by remember { mutableStateOf(settings.remindTasks) }
+    var remindBefore by remember { mutableStateOf(settings.remindBeforeMin) }
+    var tasks by remember { mutableStateOf(memory.taskList()) }
     var readNotif by remember { mutableStateOf(settings.readNotifications) }
     var notifs by remember { mutableStateOf(memory.notificationList()) }
     var notifApps by remember { mutableStateOf(settings.notifApps) }
@@ -1222,6 +1269,40 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 style = TextStyle(color = if (summarize) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { summarize = !summarize; settings.summarizeChats = summarize }.padding(vertical = 6.dp),
             )
+            BasicText(
+                "Feladatkövetés és emlékeztetők: " + if (remindTasks) "BE" else "KI",
+                style = TextStyle(color = if (remindTasks) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { remindTasks = !remindTasks; settings.remindTasks = remindTasks }.padding(vertical = 6.dp),
+            )
+            if (remindTasks) {
+                BasicText(
+                    "Emlékeztess előtte: $remindBefore perc (koppints a váltáshoz: 0 / 10 / 30 perc)",
+                    style = TextStyle(color = Color.White, fontSize = 16.sp),
+                    modifier = Modifier.clickable {
+                        remindBefore = when (remindBefore) { 0 -> 10; 10 -> 30; else -> 0 }
+                        settings.remindBeforeMin = remindBefore
+                    }.padding(vertical = 6.dp),
+                )
+                BasicText("Csendes órák: ${settings.remindQuietHours} (éjszaka csak csendes értesítés)", style = label)
+                BasicText("Feladataim (${tasks.size}) — koppints a készre jelöléshez, kész feladatnál a törléshez", style = label)
+                tasks.forEach { t ->
+                    BasicText(
+                        (if (t.done) "✓ " else "• ") + t.title +
+                            (if (t.due != null) " · " + java.text.SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(java.util.Date(t.due)) else " · határidő nélkül"),
+                        style = TextStyle(color = if (t.done) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
+                        modifier = Modifier.clickable {
+                            if (t.done) memory.removeTaskById(t.id)
+                            else { ReminderScheduler.cancel(ctx, t.id); memory.markTaskDone(t.id) }
+                            tasks = memory.taskList()
+                        }.padding(vertical = 3.dp),
+                    )
+                }
+                if (tasks.any { it.done }) BasicText(
+                    "Kész feladatok törlése",
+                    style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 15.sp),
+                    modifier = Modifier.clickable { memory.clearDoneTasks(); tasks = memory.taskList() }.padding(vertical = 6.dp),
+                )
+            }
             BasicText(
                 "Értesítések olvasása (Messenger, WhatsApp, Viber, SMS, Gmail, Telefon; csak kérésre válaszol): " + if (readNotif) "BE" else "KI",
                 style = TextStyle(color = if (readNotif) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
@@ -1415,6 +1496,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         startTracking()
         vm.applyWake(micGranted)
+        vm.speakDueReminders()
         val sm = getSystemService(android.hardware.SensorManager::class.java)
         sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let {
             sm.registerListener(shakeListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI)
@@ -1442,7 +1524,8 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        val wanted = listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA)
+        val wanted = (listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS, Manifest.permission.CAMERA) +
+            (if (android.os.Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()))
             .filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
         if (wanted.isNotEmpty()) permissions.launch(wanted.toTypedArray())
 
