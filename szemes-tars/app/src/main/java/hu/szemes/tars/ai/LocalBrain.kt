@@ -123,8 +123,8 @@ class LocalBrain(private val memoryText: () -> String = { "" }) : Brain {
     /** Igaz, ha a modell bemelegítése már megtörtént. */
     @Volatile private var warmedUp = false
 
-    /** Az aktuális állapot lekérdezése (olcsó, szinkron hívás; hiba esetén UNKNOWN). */
-    fun currentStatus(): LocalModelStatus {
+    /** Az aktuális állapot lekérdezése (hiba esetén UNKNOWN). A checkStatus() suspend, ezért ez is suspend. */
+    suspend fun currentStatus(): LocalModelStatus {
         return try {
             when (model.checkStatus()) {
                 FeatureStatus.AVAILABLE -> LocalModelStatus.AVAILABLE
@@ -218,8 +218,8 @@ class LocalBrain(private val memoryText: () -> String = { "" }) : Brain {
         }
     }
 
-    /** A modell bemelegítése az első helyi válasz előtt (csak egyszer, csak ha letöltve van). */
-    private fun warmUpIfNeeded() {
+    /** A modell bemelegítése az első helyi válasz előtt (csak egyszer, csak ha letöltve van). A warmup() suspend, ezért ez is suspend. */
+    private suspend fun warmUpIfNeeded() {
         if (warmedUp) return
         try {
             model.warmup()
