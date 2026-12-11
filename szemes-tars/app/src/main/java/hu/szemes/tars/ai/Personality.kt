@@ -74,11 +74,9 @@ object Personality {
     fun prompt(): String {
         val p = current
         val traits = p.traits.joinToString(", ").replaceFirstChar { it.uppercase() }
-        val modeNames = mapOf("jatekos" to "játékos-kíváncsi", "bolcs" to "bölcs-nyugodt", "vagany" to "vagány-humoros")
-        val modesText = modeNames.entries.mapNotNull { (key, name) ->
-            val desc = p.modok[key] ?: return@mapNotNull null
-            "$name ($desc)"
-        }.joinToString(", ")
+        val modesText = listOf("jatekos", "bolcs", "vagany").mapNotNull { key ->
+            p.modok[key]
+        }.joinToString("; ")
         val modes = if (modesText.isEmpty()) "" else "Hangnemeid: $modesText. "
         return (if (p.identity.isNotBlank()) "A neved ${p.identity}. " else "") +
             "$traits telefonos társ vagy. $modes" +

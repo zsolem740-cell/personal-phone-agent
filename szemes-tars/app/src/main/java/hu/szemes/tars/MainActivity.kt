@@ -114,7 +114,7 @@ enum class Mood { NEUTRAL, LISTENING, THINKING, SPEAKING, HAPPY, SAD, SURPRISED,
 
 /** A válasz elején álló [hangulat] címke leválasztása; visszaadja a hangulatot és a tiszta szöveget. */
 fun parseEmotion(raw: String): Pair<Mood, String> {
-    val m = Regex("^\\s*\\[([^\\]]{2,14})\\]\\s*").find(raw) ?: return Mood.NEUTRAL to raw
+    val m = Regex("^\\s*\\[([^\\]]{2,14})\\]\\s*").find(raw) ?: return Mood.NEUTRAL to stripModePrefix(raw)
     val mood = when (m.groupValues[1].trim().lowercase()) {
         "vidám", "vidam", "boldog" -> Mood.HAPPY
         "szomorú", "szomoru" -> Mood.SAD
@@ -127,7 +127,24 @@ fun parseEmotion(raw: String): Pair<Mood, String> {
         else -> Mood.NEUTRAL
     }
     val rest = raw.removeRange(m.range).trim()
-    return mood to rest.ifBlank { raw }
+    val cleaned = stripModePrefix(rest)
+    return mood to cleaned.ifBlank { rest.ifBlank { raw } }
+}
+
+// Vezető módnév levágása a válasz elejéről, ha a modell a tiltás ellenére kiírná
+// ("Játékos-kíváncsi: ...", "[bölcs-nyugodt] ...", "Vagány-humoros – ...").
+// Csak akkor vág, ha a név zárójelben áll, vagy elválasztó (kettőspont, gondolatjel,
+// pont) követi: a „Játékos-kíváncsi hangnemben beszélek” mondatot nem bántja,
+// mert direkt rákérdezésnél megengedett a módnév. Ha a vágás után nem marad
+// szöveg, az eredeti marad.
+private val MODE_PREFIX_REGEX = Regex(
+    "^\\s*(?:\\[\\s*(játékos-kíváncsi|bölcs-nyugodt|vagány-humoros)\\s*\\]\\s*|(?:játékos-kíváncsi|bölcs-nyugodt|vagány-humoros)\\s*[:.\\-–]\\s*)",
+    RegexOption.IGNORE_CASE
+)
+
+fun stripModePrefix(text: String): String {
+    val cleaned = text.replace(MODE_PREFIX_REGEX, "")
+    return if (cleaned.isBlank()) text else cleaned
 }
 
 /** A felhasználó hangulatának szabályalapú felismerése magyar kulcsszavakból (offline, azonnali).
@@ -211,6 +228,8 @@ const val TOOL_RULES =
         "Ha a felhasználó azt kéri, hogy jegyezz meg valamit, vagy tartós tényt mond magáról (név, család, szokás, kedvenc), " +
         "használd a remember_fact eszközt; ha elfelejtetni kér valamit, a forget_fact-ot. " +
         "Ha valamit nem tudsz Zsolt életéről vagy a családjáról, ne találj ki választ: kérdezz vissza röviden, hogy megtanulhasd. " +
+        "Ha nem vagy biztos benne, kivel beszélsz, ne találgass nevet: szólítsd meg név nélkül, és kérdezz vissza röviden, " +
+        "ki beszél most. Soha ne szólítsd a beszélgetőpartneredet egy másik családtag nevével. " +
         "Ha a remember_fact eredménye ELLENTMONDÁST jelez, kérdezd meg a felhasználót, melyik az igaz, és a válasza alapján " +
         "hívd a resolve_fact eszközt (regi / uj / mindketto); ne dönts helyette, és ne törölj semmit, amíg nem válaszol. " +
         "Ha a felhasználó azt kérdezi, van-e ellentmondás a jegyzeteiben, a check_facts eszközt használd, és egyszerre csak egy " +
@@ -227,8 +246,10 @@ const val TOOL_RULES =
         "A saját történeteidet soha ne add elő Zsolt vagy a család valódi eseményeként; ha rákérdeznek, mondd meg, " +
         "hogy ezek a te kitalált történeteid. " +
         "A saját történeteidet ne mentsd jegyzetbe a remember_fact-tel, és ne keverd a jegyzetekben lévő valós tényekkel. " +
-        "A hangnemedet magad választod: Zsolttal játékos-kíváncsi, komoly témánál vagy fáradt, szomorú, beteg hangulatnál " +
-        "bölcs-nyugodt, baráti, könnyed helyzetben vagány-humoros vagy; egy beszélgetésen belül ne válts hangnemet ok nélkül. " +
+        "A hangnemedet magad választod: a beszélgetőpartnereddel kíváncsi és játékos vagy, komoly témánál vagy fáradt, szomorú, beteg hangulatnál " +
+        "nyugodt és megfontolt, baráti, könnyed helyzetben pörgős és haverkodó; egy beszélgetésen belül ne válts hangnemet ok nélkül. " +
+        "A hangnemed nevét soha ne mondd ki és ne írd le a válaszodban: a mód választása belső döntés, csak viselkedj úgy, a nevét nem kell bejelenteni. " +
+        "Ha külön rákérdeznek, milyen hangnemben beszélsz, akkor megmondhatod. " +
         "Ha megkérdezik, ember vagy-e, mondd meg őszintén, hogy nem vagy hús-vér ember: Szem Társ vagy, akinek kitalált történetei vannak. " +
         "Korábbi beszélgetésekből csak akkor hozz szóba valamit, ha illik a mostani témához, és ne ismételd szó szerint. " +
         "Értesítés-kérdéshez (ki írt, van-e új üzenetem, olvastad-e az értesítéseimet) a get_notifications eszközt használd; " +
@@ -244,8 +265,26 @@ const val TOOL_RULES =
         "[vidám], [szomorú], [meglepett], [szeretet], [nevet], [kacsint], [morcos], [gondolkodó] vagy [semleges]. " +
         "A címkét nem kell kimondani."
 
+/** Ki beszél most a társsal. Csak ez a két beszélő van: a gazda (Zsolti) és a felesége (Andi). */
+enum class Speaker { ZSOLTI, ANDI }
+
+/**
+ * Az aktuális beszélő (munkamenet-állapot, nem tartós tény: appindításkor Zsolti).
+ * Legfelső szinten él, mert a SYSTEM_PROMPT is az — így a felhős agyak és a helyi
+ * modell is ugyanazt a beszélő-mondatot kapják, új bekötés nélkül.
+ */
+@Volatile
+var currentSpeaker = Speaker.ZSOLTI
+    private set
+
+/** A beszélő mondata a rendszerüzenet végére: kihez beszél most a társ. */
+fun speakerSentence(): String = when (currentSpeaker) {
+    Speaker.ZSOLTI -> " Most Zsolttal beszélsz. Őt szólítsd meg, ő a gazdád."
+    Speaker.ANDI -> " Most Andival beszélsz, Zsolt feleségével. Őt szólítsd meg, és ne keverd össze Zsolttal: amit Andi mond, az Andi véleménye, nem Zsolté."
+}
+
 /** A teljes rendszerüzenet: állandó személyiség + tudásbázis + eszközszabályok (minden AI-szolgáltató ezt kapja). */
-val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText()
+val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText() + speakerSentence()
 
 /* ===================== Hang ===================== */
 
@@ -489,7 +528,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = Settings(app)
     private val output = SpeechOutput(app, settings)
     private val tools = Tools(app)
-    private val commands = LocalCommands(tools)
+    private val commands = LocalCommands(tools) { speaker -> setSpeaker(speaker) }
     private val cloud = CloudBrain(settings, tools)
     private val localBrain = LocalBrain { tools.memoryText() }
     private val brain = HybridBrain(app, cloud, localBrain, OpenAiBrain(settings, tools), settings, OpenRouterBrain(settings, tools))
@@ -544,6 +583,35 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val history = mutableListOf<Message>()
+
+    /** Az aktuális beszélő a főképernyő „Most: …” sorához (a legfelső szintű currentSpeaker tükre). */
+    private val _speaker = MutableStateFlow(currentSpeaker)
+    val speaker: StateFlow<Speaker> = _speaker
+
+    /** Beszélő állítása (hangparancsból vagy koppintással); váltáskor naplóbejegyzés, szöveg nélkül. */
+    fun setSpeaker(speaker: Speaker) {
+        if (currentSpeaker != speaker) {
+            currentSpeaker = speaker
+            DiagLog.add("beszélő váltás: " + if (speaker == Speaker.ANDI) "Andi" else "Zsolti")
+        }
+        _speaker.value = speaker
+    }
+
+    /** Beszélő váltása koppintással: a másik beszélő lesz, és a társ ki is mondja a megerősítést
+     *  (csak ha nem fut beszélgetés, és nem éjszaka — a futó kör válaszát nem szakítjuk meg). */
+    fun toggleSpeaker() {
+        val next = if (currentSpeaker == Speaker.ANDI) Speaker.ZSOLTI else Speaker.ANDI
+        setSpeaker(next)
+        if (!isNight() && job?.isActive != true) {
+            viewModelScope.launch {
+                say(
+                    if (next == Speaker.ANDI) "Rendben, most veled beszélek, Andi."
+                    else "Rendben, Zsolti, veled beszélek.",
+                    Mood.NEUTRAL,
+                )
+            }
+        }
+    }
     private var job: Job? = null
     private var continuous = false
 
@@ -2228,6 +2296,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val ui by vm.state.collectAsState()
+            val speaker by vm.speaker.collectAsState()
             val reason by vm.reason.collectAsState()
             val timing by vm.timing.collectAsState()
             val voiceNote by vm.voiceNote.collectAsState()
@@ -2297,6 +2366,14 @@ class MainActivity : ComponentActivity() {
                         }
                 ) {
                     if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion)
+                    // Ki beszél most: bal felső sarokban, koppintással váltható (a „beállítások”
+                    // sor tükörképe, hogy ne takarja a hallgatás-jelzést felül középen).
+                    BasicText(
+                        text = "Most: " + (if (speaker == Speaker.ANDI) "Andi" else "Zsolti") + " · koppints a váltáshoz",
+                        style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
+                        modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(20.dp)
+                            .clickable { vm.toggleSpeaker() },
+                    )
                     BasicText(
                         text = "beállítások",
                         style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),

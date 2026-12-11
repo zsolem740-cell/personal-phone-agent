@@ -70,6 +70,7 @@ object HelpContent {
         HelpGroup(
             "Beszélgetés",
             listOf(
+                HelpItem("Beszélőváltás", "Megmondhatod, ki beszél éppen, hogy ne keverjen össze Andit és Zsoltit; a főképernyőn a „Most: …” sorra koppintva is válthatsz.", "„Most Andi beszél.”", true),
                 HelpItem("Nehéz kérdések", "Elemzős, tervezős kérdésekre a nagy agy válaszol.", "„Tervezd meg a hétvégémet.”", false),
                 HelpItem("Hangulat", "Érzékeli a hangulatodat, és a válaszai hangnemében igazodik hozzá.", "„Fáradt vagyok.”", false),
                 HelpItem("Beszélgetés-összefoglalók", "Az ülés végén összefoglalja a beszélgetést, és később visszautal rá.", "„Emlékszel, miről beszélgettünk tegnap?”", false),
