@@ -126,8 +126,7 @@ class Tools(private val ctx: Context) {
         }
         if (list.isEmpty()) return "Nincs ilyen feladatod."
         val now = System.currentTimeMillis()
-        return list.take(10).joinToString("
-") { t ->
+        return list.take(10).joinToString("\n") { t ->
             "• " + t.title + (if (t.due != null) " (" + fmtDue(t.due) + (if (t.due < now) ", lejárt" else "") + ")" else " (határidő nélkül)")
         }
     }
