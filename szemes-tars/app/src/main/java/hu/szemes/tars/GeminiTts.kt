@@ -23,6 +23,13 @@ class GeminiTts(private val settings: Settings) {
 
     class Audio(val pcm: ByteArray, val rate: Int)
 
+    /**
+     * Beszédszintézis. A kérésbe pontosan a felolvasandó szöveg kerül, semmi más:
+     * a Gemini TTS-modell mindent kimond, amit a kérés szövegeként kap, ezért
+     * stílusutasítást SOHA nem szabad a szöveg elé fűzni (a 2026-12-11-i hiba:
+     * a "Beszélj ... hangon:" előtagot a modell felolvasta a történet előtt).
+     * A módok közti különbséget a rendszerhang tempó/hangmagasság szorzói adják.
+     */
     suspend fun synth(text: String): Audio = withContext(Dispatchers.IO) {
         val key = settings.apiKey
         require(key.isNotBlank()) { "Nincs API-kulcs" }

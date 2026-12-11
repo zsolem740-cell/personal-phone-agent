@@ -220,6 +220,16 @@ const val TOOL_RULES =
         "Ha a felhasználó a hangulatáról beszél (fáradt, szomorú, boldog, ideges, beteg, izgatott), ne jegyezd meg remember_fact-tel, " +
         "mert a hangulat nem tartós tény; az app magától érzékeli, te pedig a válaszaid hangnemében igazodj hozzá. " +
         "Ha a hangulat fáradt, szomorú vagy beteg, ne viccelődj, csak nyugodtan és röviden válaszolj. " +
+        "Ha azt kérik, mesélj magadról, egy történetet vagy egy emléket a saját életedből, a saját történeteidből meríts; " +
+        "egy beszélgetésben legfeljebb egy történetet mesélj el, röviden. " +
+        "Ha nincs a kéréshez illő történeted, ne találj ki újat a helyszínen: mondd, hogy azt még nem élted meg, " +
+        "és kérdezz vissza, miről meséljek. " +
+        "A saját történeteidet soha ne add elő Zsolt vagy a család valódi eseményeként; ha rákérdeznek, mondd meg, " +
+        "hogy ezek a te kitalált történeteid. " +
+        "A saját történeteidet ne mentsd jegyzetbe a remember_fact-tel, és ne keverd a jegyzetekben lévő valós tényekkel. " +
+        "A hangnemedet magad választod: Zsolttal játékos-kíváncsi, komoly témánál vagy fáradt, szomorú, beteg hangulatnál " +
+        "bölcs-nyugodt, baráti, könnyed helyzetben vagány-humoros vagy; egy beszélgetésen belül ne válts hangnemet ok nélkül. " +
+        "Ha megkérdezik, ember vagy-e, mondd meg őszintén, hogy nem vagy hús-vér ember: Szem Társ vagy, akinek kitalált történetei vannak. " +
         "Korábbi beszélgetésekből csak akkor hozz szóba valamit, ha illik a mostani témához, és ne ismételd szó szerint. " +
         "Értesítés-kérdéshez (ki írt, van-e új üzenetem, olvastad-e az értesítéseimet) a get_notifications eszközt használd; " +
         "ha üres a lista, ne találj ki értesítést. Az értesítés szövegét csak röviden, legfeljebb egy mondatban idézd. " +
@@ -384,44 +394,71 @@ class SpeechOutput(context: Context, private val settings: Settings) {
         emptyList()
     }
 
-    private fun applyVoice() {
+    /**
+     * A rendszerhang beállítása. Ha a hangkarakterek be vannak kapcsolva, a felhasználó
+     * Beállításokban megadott tempója és hangmagassága az alap, a mód csak szorzóként
+     * módosítja; kikapcsolt hangkaraktereknél pontosan a beállított értékek élnek.
+     */
+    private fun applyVoice(mode: VoiceMode = VoiceMode.JATEKOS) {
         val e = tts ?: return
         val all = voices()
         val chosen = all.firstOrNull { it.name == settings.ttsVoice } ?: all.firstOrNull()
         if (chosen != null) e.voice = chosen
-        e.setSpeechRate(settings.ttsRate)
-        e.setPitch(settings.ttsPitch)
+        if (settings.voiceStyles) {
+            e.setSpeechRate(VoiceStyle.rateFor(settings.ttsRate, mode))
+            e.setPitch(VoiceStyle.pitchFor(settings.ttsPitch, mode))
+        } else {
+            e.setSpeechRate(settings.ttsRate)
+            e.setPitch(settings.ttsPitch)
+        }
     }
 
     /** Felolvasás: Gemini hanggal, ha be van kapcsolva; hiba vagy lassúság esetén a rendszerhanggal. */
-    suspend fun speak(text: String) = speakLock.withLock { speakInner(text) }
+    suspend fun speak(text: String, mode: VoiceMode = VoiceMode.JATEKOS) = speakLock.withLock { speakInner(text, mode) }
 
-    private suspend fun speakInner(text: String) {
-        if (settings.geminiTts && settings.apiKey.isNotBlank()) {
-            try {
-                _note.value = "Gemini hang kéri: ${settings.geminiVoice}…"
-                val audio = withTimeout(20_000) { gemini.synth(text) }
-                _note.value = "Gemini hang szól: ${settings.geminiVoice}"
-                gemini.play(audio)
-                return
-            } catch (_: TimeoutCancellationException) {
-                _note.value = "Gemini hang: időtúllépés, rendszerhang"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _note.value = "Gemini hang: " + (e.message ?: e.javaClass.simpleName).take(110) + " (rendszerhang)"
-            }
+    /** Gemini hanggal próbálkozik; true, ha sikerült a felolvasás. Hiba esetén false,
+     *  és a hívó a rendszerhangra esik vissza. A Gemini-hívásba csak a felolvasandó
+     *  szöveg kerül, stílusutasítás nélkül (a modell az utasítást is kimondaná). */
+    private suspend fun tryGemini(text: String): Boolean {
+        if (!settings.geminiTts || settings.apiKey.isBlank()) return false
+        return try {
+            _note.value = "Gemini hang kéri: ${settings.geminiVoice}…"
+            val audio = withTimeout(20_000) { gemini.synth(text) }
+            _note.value = "Gemini hang szól: ${settings.geminiVoice}"
+            gemini.play(audio)
+            true
+        } catch (_: TimeoutCancellationException) {
+            _note.value = "Gemini hang: időtúllépés, rendszerhang"
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _note.value = "Gemini hang: " + (e.message ?: e.javaClass.simpleName).take(110) + " (rendszerhang)"
+            false
         }
-        speakSystem(text)
     }
 
-    private suspend fun speakSystem(text: String) = suspendCancellableCoroutine<Unit> { cont ->
+    private suspend fun speakInner(text: String, mode: VoiceMode) {
+        if (settings.voiceStyles) {
+            // Rövid válasz: Gemini-hang, stílusutasítás NÉLKÜL (az utasítást a modell
+            // kimondaná a szöveg előtt). Hosszú válasz: a Gemini-hangot ki sem hívjuk,
+            // a rendszerhang szól a mód paramétereivel (a szűk keret védelmében).
+            if (text.length <= VoiceStyle.GEMINI_MAX_CHARS && tryGemini(text)) return
+            speakSystem(text, mode)
+            return
+        }
+        // Hangkarakterek ki: a régi viselkedés, változatlanul (Gemini-hang, majd rendszerhang).
+        if (tryGemini(text)) return
+        speakSystem(text, mode)
+    }
+
+    private suspend fun speakSystem(text: String, mode: VoiceMode = VoiceMode.JATEKOS) = suspendCancellableCoroutine<Unit> { cont ->
         val engine = tts
         if (!ready || engine == null) {
             cont.resume(Unit)
             return@suspendCancellableCoroutine
         }
-        applyVoice()
+        applyVoice(mode)
         val used = engine.voice?.name ?: "alapértelmezett"
         if (!_note.value.startsWith("Gemini hang:")) _note.value = "Rendszerhang szól: $used"
         val id = UUID.randomUUID().toString()
@@ -618,6 +655,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         return null
     }
 
+    /** A felolvasás hangkaraktere a válaszhoz: rossz hangulatnál mindig bölcs, történetnél
+     *  a történet módja, különben a válasz hangulata dönti el (lásd VoiceStyle.resolve). */
+    private fun voiceModeFor(text: String, emotion: Mood): VoiceMode =
+        VoiceStyle.resolve(emotion, tools.currentMoodLabel(), Knowledge.storyModFor(text))
+
     /**
      * Válasz kimondása; éjszaka (23:00–05:00) hang nélkül, csak szöveggel jelenik meg.
      * A felolvasás alatti „állj” / ébresztő szó megszakítást a speakInterruptible végzi.
@@ -629,7 +671,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         } else {
             _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
-            speakInterruptible(text)
+            speakInterruptible(text, voiceModeFor(text, emotion))
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         }
     }
@@ -682,13 +724,13 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun speakInterruptible(text: String) {
+    private suspend fun speakInterruptible(text: String, mode: VoiceMode = VoiceMode.JATEKOS) {
         if (!(settings.wakeWord && continuous)) {
-            output.speak(text)
+            output.speak(text, mode)
             return
         }
         coroutineScope {
-            val speaker = launch { output.speak(text) }
+            val speaker = launch { output.speak(text, mode) }
             val ears = launch {
                 while (isActive && speaker.isActive) {
                     val h = input.listenOnce(quiet = settings.muteBeep)
@@ -718,7 +760,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         lastReact = now
         reactJob = viewModelScope.launch {
             _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
-            output.speak(text)
+            output.speak(text, voiceModeFor(text, emotion))
             _state.value = UiState(online = brain.lastUsedOnline, continuous = continuous)
             if (openListening) openListeningAfterQuestion()
         }
@@ -1018,7 +1060,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun say(text: String, mood: Mood) {
         _state.value = UiState(mood, text, brain.lastUsedOnline, continuous)
-        output.speak(text)
+        output.speak(text, voiceModeFor(text, mood))
         _state.value = UiState(online = brain.lastUsedOnline, continuous = continuous)
     }
 
@@ -1480,6 +1522,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var ttsModel by remember { mutableStateOf(settings.ttsModel) }
     var rate by remember { mutableStateOf(settings.ttsRate) }
     var pitch by remember { mutableStateOf(settings.ttsPitch) }
+    var voiceStyles by remember { mutableStateOf(settings.voiceStyles) }
     val fieldStyle = TextStyle(color = Color.White, fontSize = 16.sp)
     val label = TextStyle(color = Color.White, fontSize = 15.sp)
     var query by remember { mutableStateOf("") }
@@ -1686,14 +1729,14 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
                 }
             }
-            if (secMatch("hang gemini hang rendszerhang sebesség hangmagasság")) {
+            if (secMatch("hang gemini hang rendszerhang sebesség hangmagasság hangkarakter")) {
                 SectionHeader(
                     icon = "📡",
                     accent = Color(0xFF6FB7FF),
                     title = "Hang",
                     subtitle = "Hangbeállítások és hangerő",
                     summary = "hang: " + if (gTts) "Gemini" else "rendszer",
-                    open = secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság"),
+                    open = secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság hangkarakter"),
                     onToggle = { toggleSection(2) },
                 )
                 if (secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság")) {
@@ -1775,6 +1818,17 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 BasicText("+", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
                     modifier = Modifier.clickable { pitch = (pitch + 0.1f).coerceIn(0.5f, 2.0f); settings.ttsPitch = pitch; onPreview() })
             }
+            }
+            if (rowMatch("hangkarakter mód játékos bölcs vagány hangnem")) {
+            BasicText(
+                "Hangkarakterek (a társ hangja a módhoz igazodik: játékos, bölcs, vagány): " + if (voiceStyles) "BE" else "KI",
+                style = TextStyle(color = if (voiceStyles) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                modifier = Modifier.clickable {
+                    voiceStyles = !voiceStyles
+                    settings.voiceStyles = voiceStyles
+                    if (voiceStyles) onPreview()
+                }.padding(vertical = 6.dp),
+            )
             }
                 }
             }

@@ -10,6 +10,8 @@ data class Persona(
     val version: String = "2.0",
     val traits: List<String> = listOf("barátságos", "okos", "kíváncsi", "figyelmes", "humoros", "következetes"),
     val maxSentences: Int = 3,
+    // A három hangnem (jatekos / bolcs / vagany) rövid leírása; a promptba is bekerül.
+    val modok: Map<String, String> = emptyMap(),
     // A viselkedés-jelzők a későbbi döntési motornak szólnak; a promptot egyelőre nem változtatják.
     val proactive: Boolean = true,
     val respectSilence: Boolean = true,
@@ -48,11 +50,20 @@ object Personality {
         val traits = if (arr == null) d.traits else (0 until arr.length()).map { arr.getString(it).trim() }.filter { it.isNotBlank() }
         val style = o.optJSONObject("style")
         val beh = o.optJSONObject("behavior")
+        val modokObj = o.optJSONObject("modok")
+        val modok = LinkedHashMap<String, String>()
+        if (modokObj != null) {
+            for (key in listOf("jatekos", "bolcs", "vagany")) {
+                val v = modokObj.optString(key, "").trim()
+                if (v.isNotBlank()) modok[key] = v
+            }
+        }
         return Persona(
             identity = o.optString("identity", d.identity).trim(),
             version = o.optString("personality_version", d.version),
             traits = traits.ifEmpty { d.traits },
             maxSentences = (style?.optInt("max_sentences", d.maxSentences) ?: d.maxSentences).coerceIn(1, 8),
+            modok = modok,
             proactive = beh?.optBoolean("proactive", d.proactive) ?: d.proactive,
             respectSilence = beh?.optBoolean("respect_silence", d.respectSilence) ?: d.respectSilence,
             contextAware = beh?.optBoolean("context_aware", d.contextAware) ?: d.contextAware,
@@ -63,8 +74,15 @@ object Personality {
     fun prompt(): String {
         val p = current
         val traits = p.traits.joinToString(", ").replaceFirstChar { it.uppercase() }
+        val modeNames = mapOf("jatekos" to "játékos-kíváncsi", "bolcs" to "bölcs-nyugodt", "vagany" to "vagány-humoros")
+        val modesText = modeNames.entries.mapNotNull { (key, name) ->
+            val desc = p.modok[key] ?: return@mapNotNull null
+            "$name ($desc)"
+        }.joinToString(", ")
+        val modes = if (modesText.isEmpty()) "" else "Hangnemeid: $modesText. "
         return (if (p.identity.isNotBlank()) "A neved ${p.identity}. " else "") +
-            "$traits telefonos társ vagy. Magyarul beszélsz, röviden (1-${p.maxSentences} mondat), " +
+            "$traits telefonos társ vagy. $modes" +
+            "Magyarul beszélsz, röviden (1-${p.maxSentences} mondat), " +
             "természetesen, felolvasásra alkalmas módon (nincs felsorolás, nincs emoji, nincs formázás). " +
             TOOL_RULES
     }
