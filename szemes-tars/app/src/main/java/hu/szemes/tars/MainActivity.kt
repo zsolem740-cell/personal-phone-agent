@@ -48,18 +48,23 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -217,6 +222,7 @@ const val TOOL_RULES =
         "Értesítés-kérdéshez (ki írt, van-e új üzenetem, olvastad-e az értesítéseimet) a get_notifications eszközt használd; " +
         "ha üres a lista, ne találj ki értesítést. Az értesítés szövegét csak röviden, legfeljebb egy mondatban idézd. " +
         "Törléshez a clear_notifications eszközt használd. " +
+        "Ha a felhasználó azt kérdezi, mit tudsz vagy mire vagy képes, sorold fel röviden, csoportokba szedve a legfontosabbakat (időjárás és idő, időzítő és ébresztő, appok és hívás, naptár, feladatok, jegyzetek, értesítések, beszélgetés), mindegyikhez egy példamondattal, és ne sorold fel az összeset részletesen. " +
         "Ha a felhasználó feladatot mond (\"emlékeztess\", \"vedd fel\", \"ne felejtsem el\", \"el kell intéznem\"), az add_task eszközt használd; " +
         "a határidőt a mostani dátumból/időből számold ki, és ISO-formában (éééé-hh-nn óó:pp) add át. Ha nincs időpont, hagyd üresen. " +
         "Feladatlistát csak akkor sorolj fel, ha kéri (\"mik a feladataim\", \"mi van mára\") — a list_tasks eszközzel. " +
@@ -1368,6 +1374,63 @@ fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
 
 /* ===================== Beállítások ===================== */
 
+/** Ékezet-érzéketlen kisbetűsítés a beállítás-keresőhöz. */
+private fun String.norm(): String {
+    var s = lowercase()
+    for ((a, b) in listOf("á" to "a", "é" to "e", "í" to "i", "ó" to "o", "ö" to "o", "ő" to "o", "ú" to "u", "ü" to "u", "ű" to "u")) s = s.replace(a, b)
+    return s
+}
+
+/** Ikon körben, a szekció accent színének halvány hátterével (kártyás fejléc). */
+@Composable
+private fun IconCircle(icon: String, accent: Color) {
+    Box(
+        modifier = Modifier.width(48.dp).height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(accent.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(icon, style = TextStyle(fontSize = 24.sp))
+    }
+}
+
+/** Egy összecsukható beállítás-szekció fejléce kártya formában (ikon körben + cím + alcím + állapot + nyíl). */
+@Composable
+private fun SectionHeader(icon: String, accent: Color, title: String, subtitle: String, summary: String, open: Boolean, onToggle: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF101418))
+            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .clickable { onToggle() }
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconCircle(icon, accent)
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                BasicText(
+                    title,
+                    style = TextStyle(color = Color.White, fontSize = 18.sp),
+                )
+                BasicText(
+                    subtitle,
+                    style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+                )
+            }
+            if (summary.isNotBlank()) BasicText(
+                summary,
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 13.sp),
+            )
+            BasicText(
+                if (open) "▾" else "›",
+                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 18.sp),
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+    }
+}
+
+
 @Composable
 fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, localModelState: StateFlow<LocalModelStatus>, localDownloadedBytes: StateFlow<Long>, localBytesToDownload: StateFlow<Long>, onLocalDownload: () -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
@@ -1417,34 +1480,137 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var pitch by remember { mutableStateOf(settings.ttsPitch) }
     val fieldStyle = TextStyle(color = Color.White, fontSize = 16.sp)
     val label = TextStyle(color = Color.White, fontSize = 15.sp)
+    var query by remember { mutableStateOf("") }
+    var openSections by remember { mutableStateOf<Set<Int>>(if (settings.apiKey.isBlank()) setOf(3) else emptySet()) }
+    var keysDirty by remember { mutableStateOf(false) }
+    var showHelp by remember { mutableStateOf(false) }
+    val qNorm = query.norm().trim()
+    fun rowMatch(vararg keys: String): Boolean {
+        if (qNorm.isBlank()) return true
+        return keys.any { it.norm().contains(qNorm) }
+    }
+    fun secMatch(vararg keys: String): Boolean {
+        if (qNorm.isBlank()) return true
+        return keys.any { it.norm().contains(qNorm) }
+    }
+    fun secOpen(id: Int, vararg keys: String): Boolean {
+        if (qNorm.isNotBlank() && secMatch(*keys)) return true
+        return openSections.contains(id)
+    }
+    fun toggleSection(id: Int) {
+        openSections = if (openSections.contains(id)) openSections - id else openSections + id
+    }
     Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
+        if (showHelp) {
+            HelpScreen { showHelp = false }
+        } else {
         Column(
             Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (voiceNote.isNotBlank()) {
+            if (voiceNote.isNotBlank() && qNorm.isBlank()) {
                 BasicText(voiceNote, style = TextStyle(color = Color(0xFFFFD27C), fontSize = 14.sp))
             }
+            BasicText(
+                "Beállítások",
+                style = TextStyle(color = Color(0xFF7CE7F4), fontSize = 28.sp),
+            )
+            BasicText(
+                "Személyre szabás • Teljes kontroll",
+                style = TextStyle(color = Color(0xFF7CE7F4).copy(alpha = 0.7f), fontSize = 14.sp),
+            )
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF101418)).border(1.dp, Color(0xFF4DD0E1).copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(12.dp)) {
+                BasicTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (query.isEmpty()) BasicText(
+                    "🔍 Keresés a beállításokban…",
+                    style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp),
+                )
+            }
+            if (rowMatch("súgó segítség mit tud társ")) Box(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF101418))
+                    .border(1.dp, Color(0xFF4DD0E1).copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .clickable { showHelp = true }
+                    .padding(14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconCircle("❓", Color(0xFF4DD0E1))
+                    Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                        BasicText(
+                            "Súgó — mit tud a társ?",
+                            style = TextStyle(color = Color.White, fontSize = 18.sp),
+                        )
+                        BasicText(
+                            "Gyors válaszok, tippek",
+                            style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFF4DD0E1), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        BasicText(
+                            "Koppints",
+                            style = TextStyle(color = Color(0xFF7CE7F4), fontSize = 13.sp),
+                        )
+                    }
+                    BasicText(
+                        "›",
+                        style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 18.sp),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+            if (qNorm.isNotBlank() && !secMatch("társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás hang gemini hang rendszerhang sebesség hangmagasság agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek feladatok emlékeztetők feladatkövetés értesítések olvasása messenger whatsapp viber sms gmail telefon rendszer adatvédelem diagnosztikai napló")) BasicText(
+                "Nincs ilyen beállítás",
+                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp),
+            )
+            if (secMatch("társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás")) {
+                SectionHeader(
+                    icon = "⚡",
+                    accent = Color(0xFF7CFFB2),
+                    title = "Társ",
+                    subtitle = "A társad személyisége és viselkedése",
+                    summary = "beköszönés " + if (proactiveHello) "BE" else "KI",
+                    open = secOpen(1, "társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás"),
+                    onToggle = { toggleSection(1) },
+                )
+                if (secOpen(1, "társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás")) {
+            if (rowMatch("arc robotszem maci kinézet")) {
             BasicText(
                 "Arc: " + if (face == 1) "Maci (koppints a váltáshoz)" else "Robotszem (koppints a váltáshoz)",
                 style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
                 modifier = Modifier.clickable { face = 1 - face; settings.face = face }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("szöveg hibajelzés képernyő")) {
             BasicText(
                 "Szöveg és hibajelzés a képernyőn: " + if (showText) "BE" else "KI (csak beszél)",
                 style = TextStyle(color = if (showText) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { showText = !showText; settings.showText = showText }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("arckövetés kamera előlapi")) {
             BasicText(
                 "Arckövetés (előlapi kamera, a képek nem hagyják el a telefont): " + if (faceTrack) "BE" else "KI",
                 style = TextStyle(color = if (faceTrack) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { faceTrack = !faceTrack; settings.faceTrack = faceTrack }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("élő viselkedés körbenézés grimasz rázás")) {
             BasicText(
                 "Magától élő viselkedés (körbenézés, grimaszok, köszönés, rázásra reagál): " + if (alive) "BE" else "KI",
                 style = TextStyle(color = if (alive) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { alive = !alive; settings.alive = alive }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("beköszönés köszöntés arcos reggeli értesítés 07:30 feladatok említése csendes órák")) {
             BasicText(
                 "Magától beköszönés (főkapcsoló, arcos üdvözlés + reggeli értesítés): " + if (proactiveHello) "BE" else "KI",
                 style = TextStyle(color = if (proactiveHello) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
@@ -1455,6 +1621,8 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     initiativesToday = memory.initiativesToday()
                 }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("arcos üdvözlés reggeli értesítés 07:30 feladatok említése csendes órák köszöntés")) {
             if (proactiveHello) {
                 BasicText(
                     "Arcos üdvözlés (ránézéskor köszön hanggal): " + if (proactiveFace) "BE" else "KI",
@@ -1483,73 +1651,198 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 BasicText("Csendes órák: 23:00–05:00 (éjszaka nem szólal meg hanggal)", style = label)
                 BasicText("Ma ennyiszer köszönt hanggal: $initiativesToday/3", style = label)
             }
+            }
+            if (rowMatch("ébresztő szó hé szem figyel mikrofon")) {
             BasicText(
                 "Ébresztő szó („Hé, Szem”, amíg az app nyitva van figyel): " + if (wake) "BE" else "KI",
                 style = TextStyle(color = if (wake) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { wake = !wake; settings.wakeWord = wake }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("mikrofon figyel felismerés google szerver állj elég")) {
             if (wake) BasicText(
                 "A mikrofon végig figyel, a felismerést a telefon beszédszolgáltatása végzi (lehet, hogy a Google szervere); " +
                     "ha nyit-zár hangot hallasz, az ettől van. Beszéd közben az „állj” vagy az ébresztő szó megszakítja, " +
                     "az „elég” szó pedig leállítja a beszélgetést.",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
+            }
+            if (rowMatch("koppintás hosszú nyomás beszélgetés kilépés állj elég")) {
             BasicText(
                 "Koppintás a szemre = egy kérdés, hosszú nyomás = folyamatos beszélgetés. " +
                     "Kilépés a folyamatos beszélgetésből: hosszú nyomás újra, vagy „állj” / „elég” szó. " +
                     "A társ kérdése után magától figyel, nem kell megnyomni a szemet.",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
+            }
+            if (rowMatch("csipogás némítás figyelés hang")) {
             if (wake) BasicText(
                 "Nyitó-záró csipogás némítása figyelés közben: " + if (quietBeep) "BE" else "KI",
                 style = TextStyle(color = if (quietBeep) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { quietBeep = !quietBeep; settings.muteBeep = quietBeep }.padding(vertical = 6.dp),
             )
+            }
+                }
+            }
+            if (secMatch("hang gemini hang rendszerhang sebesség hangmagasság")) {
+                SectionHeader(
+                    icon = "📡",
+                    accent = Color(0xFF6FB7FF),
+                    title = "Hang",
+                    subtitle = "Hangbeállítások és hangerő",
+                    summary = "hang: " + if (gTts) "Gemini" else "rendszer",
+                    open = secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság"),
+                    onToggle = { toggleSection(2) },
+                )
+                if (secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság")) {
+            if (rowMatch("gemini hang természetes kvóta")) {
+            BasicText(
+                "Gemini hang (természetesebb, de a Gemini-kvótát használja): " + if (gTts) "BE" else "KI",
+                style = TextStyle(color = if (gTts) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                modifier = Modifier.clickable {
+                    gTts = !gTts
+                    settings.geminiTts = gTts
+                    if (gTts) onPreview()
+                }.padding(vertical = 6.dp),
+            )
+            }
+            if (rowMatch("gemini hang modell kiválasztás kore puck zephyr charon leda aoede fenrir orus")) {
+            if (gTts) {
+                BasicText("Gemini hang modellje", style = label)
+                BasicTextField(
+                    value = ttsModel, onValueChange = { ttsModel = it; settings.ttsModel = it }, singleLine = true,
+                    textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+                )
+                BasicText("Gemini hang kiválasztása (koppints a kipróbáláshoz)", style = label)
+                listOf("Kore", "Puck", "Zephyr", "Charon", "Leda", "Aoede", "Fenrir", "Orus").forEach { g ->
+                    BasicText(
+                        (if (g == gVoice) "✓ " else "   ") + g,
+                        style = TextStyle(color = if (g == gVoice) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                        modifier = Modifier.clickable {
+                            gVoice = g
+                            settings.geminiVoice = g
+                            onPreview()
+                        }.padding(vertical = 4.dp),
+                    )
+                }
+            }
+            }
+
+            if (rowMatch("rendszerhang tartalék hang")) {
+            BasicText("Rendszerhang (tartalék; koppints a kipróbáláshoz)", style = label)
+            }
+            if (rowMatch("rendszerhang magyar hang telepítés")) {
+            if (voices.isEmpty()) {
+                BasicText(
+                    "Nem található magyar hang. Telepíts egyet: Android beállítások > Általános > " +
+                        "Nyelv > Szövegfelolvasó.",
+                    style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+                )
+            }
+            }
+            if (rowMatch("rendszerhang hangok")) {
+            voices.forEach { v ->
+                val bare = v.substringBefore(" (")
+                val chosen = bare == voice || (voice.isBlank() && v == voices.first())
+                BasicText(
+                    (if (chosen) "✓ " else "   ") + v,
+                    style = TextStyle(color = if (chosen) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                    modifier = Modifier.clickable {
+                        voice = bare
+                        settings.ttsVoice = bare
+                        onPreview()
+                    }.padding(vertical = 4.dp),
+                )
+            }
+            }
+            if (rowMatch("sebesség tempó gyors lassú")) {
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                BasicText("Sebesség: %.1f".format(rate), style = label)
+                BasicText("−", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
+                    modifier = Modifier.clickable { rate = (rate - 0.1f).coerceIn(0.5f, 2.0f); settings.ttsRate = rate; onPreview() })
+                BasicText("+", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
+                    modifier = Modifier.clickable { rate = (rate + 0.1f).coerceIn(0.5f, 2.0f); settings.ttsRate = rate; onPreview() })
+            }
+            }
+            if (rowMatch("hangmagasság mély magas")) {
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                BasicText("Hangmagasság: %.1f".format(pitch), style = label)
+                BasicText("−", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
+                    modifier = Modifier.clickable { pitch = (pitch - 0.1f).coerceIn(0.5f, 2.0f); settings.ttsPitch = pitch; onPreview() })
+                BasicText("+", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
+                    modifier = Modifier.clickable { pitch = (pitch + 0.1f).coerceIn(0.5f, 2.0f); settings.ttsPitch = pitch; onPreview() })
+            }
+            }
+                }
+            }
+            if (secMatch("agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés")) {
+                SectionHeader(
+                    icon = "☁️",
+                    accent = Color(0xFFB388FF),
+                    title = "Agyak és API-kulcsok",
+                    subtitle = "Külső szolgáltatások és AI motorok",
+                    summary = if (keysDirty) "⚠ nincs mentve" else if (key.isBlank()) "Gemini-kulcs hiányzik" else "beállítva",
+                    open = secOpen(3, "agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés"),
+                    onToggle = { toggleSection(3) },
+                )
+                if (secOpen(3, "agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés")) {
+            if (rowMatch("gemini api kulcs google ai studio modell")) {
             BasicText("Gemini API-kulcs (Google AI Studio)", style = label)
             BasicTextField(
-                value = key, onValueChange = { key = it }, singleLine = true,
+                value = key, onValueChange = { key = it; keysDirty = true }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
+            }
             BasicText("Modell", style = label)
             BasicTextField(
-                value = model, onValueChange = { model = it }, singleLine = true,
+                value = model, onValueChange = { model = it; keysDirty = true }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
+            if (rowMatch("groq tartalék agy api kulcs console groq modell")) {
             BasicText("Tartalék agy: Groq API-kulcs (console.groq.com, ingyenes; üres = nincs tartalék)", style = label)
             BasicTextField(
-                value = gKey, onValueChange = { gKey = it }, singleLine = true,
+                value = gKey, onValueChange = { gKey = it; keysDirty = true }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
+            }
             BasicText("Tartalék modell", style = label)
             BasicTextField(
-                value = gModel, onValueChange = { gModel = it }, singleLine = true,
+                value = gModel, onValueChange = { gModel = it; keysDirty = true }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
+            if (rowMatch("openrouter nagy agy api kulcs modell free")) {
             BasicText("Nagy agy: OpenRouter API-kulcs (openrouter.ai, ingyenes modellel; üres = kikapcsolva)", style = label)
             BasicTextField(
-                value = bKey, onValueChange = { bKey = it }, singleLine = true,
+                value = bKey, onValueChange = { bKey = it; keysDirty = true }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
+            }
             BasicText("Nagy agy modellje (az ingyenes modellek neve :free végű)", style = label)
             BasicTextField(
-                value = bModel, onValueChange = { bModel = it }, singleLine = true,
+                value = bModel, onValueChange = { bModel = it; keysDirty = true }, singleLine = true,
                 textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
             )
+            if (rowMatch("csak openrouter teszt gemini groq átugrás")) {
             BasicText(
                 "Csak OpenRouter teszt (a Gemini és a Groq átugrása): " + if (forceOpenRouter) "BE" else "KI",
                 style = TextStyle(color = if (forceOpenRouter) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { forceOpenRouter = !forceOpenRouter; settings.forceOpenRouter = forceOpenRouter }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("teszt üzemmód openrouter eszközhívás")) {
             if (forceOpenRouter) BasicText(
                 "Teszt üzemmód: minden kérdés csak az OpenRouterre megy, eszközhívással. Ha az OpenRouter hibázik, a helyi modell válaszol. Kikapcsolás után visszaáll a normál sorrend (Gemini → Groq → OpenRouter).",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
+            }
+            if (rowMatch("helyi modell gemini nano internet nélkül letöltés wifi")) {
             BasicText(
                 "Helyi modell (Gemini Nano, internet nélkül): " + when (localState) {
                     LocalModelStatus.AVAILABLE -> "letöltve"
@@ -1565,21 +1858,114 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 style = TextStyle(color = if (localState == LocalModelStatus.AVAILABLE) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { onLocalDownload() }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("mentés kulcsok mentése")) {
+            BasicText(
+                "Mentés",
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 18.sp),
+                modifier = Modifier.clickable {
+                    settings.apiKey = key
+                    settings.model = model
+                    settings.bigKey = bKey
+                    settings.bigModel = bModel
+                    settings.groqKey = gKey
+                    settings.groqModel = gModel
+                    keysDirty = false
+                    onDone()
+                }.padding(vertical = 8.dp),
+            )
+            }
+                }
+            }
+            if (secMatch("beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek")) {
+                SectionHeader(
+                    icon = "🗄️",
+                    accent = Color(0xFF4DD0C4),
+                    title = "Beszélgetés és memória",
+                    subtitle = "Előzmények és emlékezet",
+                    summary = "${facts.size} jegyzet · ${episodes.size} beszélgetés",
+                    open = secOpen(4, "beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek"),
+                    onToggle = { toggleSection(4) },
+                )
+                if (secOpen(4, "beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek")) {
+            if (rowMatch("beszélgetések összegzése ülés nagy agy összefoglaló")) {
             BasicText(
                 "Beszélgetések összegzése (ülés végén, a nagy aggyal — az ülés szövege kimegy a nagy agyhoz; csak az elkészült összefoglaló tárolódik a telefonon): " + if (summarize) "BE" else "KI",
                 style = TextStyle(color = if (summarize) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { summarize = !summarize; settings.summarizeChats = summarize }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("ellentmondás ellenőrzés jegyzet régi új igaz")) {
             BasicText(
                 "Ellentmondás-ellenőrzés (ha egy új jegyzet ellentmond egy réginek, rákérdez, melyik az igaz): " + if (checkContra) "BE" else "KI",
                 style = TextStyle(color = if (checkContra) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { checkContra = !checkContra; settings.checkContradictions = checkContra }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("hangulat mostani")) {
+            if (userMood != null) BasicText(
+                "Mostani hangulatod: ${userMood!!.label} (" + java.text.SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(java.util.Date(userMood!!.ts)) + " óta, 24 óráig érvényes)",
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 15.sp),
+            )
+            }
+            if (rowMatch("korábbi beszélgetések epizód összefoglaló törlés")) {
+            BasicText("Korábbi beszélgetések (${episodes.size}) — koppints a törléséhez", style = label)
+            }
+            if (rowMatch("korábbi beszélgetések epizód összefoglaló törlés")) {
+            episodes.forEach { ep ->
+                BasicText(
+                    "• " + java.text.SimpleDateFormat("MM. dd.", Locale.forLanguageTag("hu-HU")).format(java.util.Date(ep.ts)) + ": ${ep.text}",
+                    style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
+                    modifier = Modifier.clickable { memory.removeEpisodeById(ep.id); episodes = memory.episodeList() }.padding(vertical = 3.dp),
+                )
+            }
+            }
+            if (rowMatch("függőben kérdés jegyzet elvetés régi")) {
+            if (pendingFact != null) {
+                BasicText(
+                    "Függőben lévő kérdés egy jegyzetről — koppints az elvetéséhez (a régi jegyzet marad)",
+                    style = TextStyle(color = Color(0xFFFFD27C), fontSize = 14.sp),
+                    modifier = Modifier.clickable { memory.clearPending(); pendingFact = memory.pendingFact() }.padding(vertical = 3.dp),
+                )
+            }
+            }
+            if (rowMatch("jegyzetek tudnivaló rólad törlés")) {
+            BasicText("Amit rólad tudok (${facts.size} jegyzet) — koppints a törléséhez", style = label)
+            }
+            if (rowMatch("jegyzetek tudnivaló rólad törlés")) {
+            facts.forEach { f ->
+                BasicText("• $f", style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
+                    modifier = Modifier.clickable { memory.remove(f); facts = memory.all() }.padding(vertical = 3.dp))
+            }
+            }
+            var evCount by remember { mutableStateOf(memory.eventCount()) }
+            if (rowMatch("feljegyzett műveletek események törlés")) {
+            if (evCount > 0) {
+                BasicText("Feljegyzett műveletek ($evCount) — koppints a törléséhez", style = label,
+                    modifier = Modifier.clickable { memory.clearEvents(); evCount = 0 }.padding(vertical = 3.dp))
+            }
+            }
+                }
+            }
+            if (secMatch("feladatok emlékeztetők feladatkövetés")) {
+                SectionHeader(
+                    icon = "🏷️",
+                    accent = Color(0xFFFFA726),
+                    title = "Feladatok és emlékeztetők",
+                    subtitle = "Teendők és időzítők",
+                    summary = if (remindTasks) "BE · " + tasks.count { !it.done } + " aktív" else "KI",
+                    open = secOpen(5, "feladatok emlékeztetők feladatkövetés"),
+                    onToggle = { toggleSection(5) },
+                )
+                if (secOpen(5, "feladatok emlékeztetők feladatkövetés")) {
+            if (rowMatch("feladatkövetés emlékeztetők feladatok")) {
             BasicText(
                 "Feladatkövetés és emlékeztetők: " + if (remindTasks) "BE" else "KI",
                 style = TextStyle(color = if (remindTasks) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { remindTasks = !remindTasks; settings.remindTasks = remindTasks }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("emlékeztess előtte perc csendes órák feladataim lista kész törlés")) {
             if (remindTasks) {
                 BasicText(
                     "Emlékeztess előtte: $remindBefore perc (koppints a váltáshoz: 0 / 10 / 30 perc)",
@@ -1609,11 +1995,28 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     modifier = Modifier.clickable { memory.clearDoneTasks(); tasks = memory.taskList() }.padding(vertical = 6.dp),
                 )
             }
+            }
+                }
+            }
+            if (secMatch("értesítések olvasása messenger whatsapp viber sms gmail telefon")) {
+                SectionHeader(
+                    icon = "📊",
+                    accent = Color(0xFFFFD54F),
+                    title = "Értesítések",
+                    subtitle = "Értesítések és figyelmeztetések",
+                    summary = if (readNotif) "BE · " + notifs.size + " értesítés" else "KI",
+                    open = secOpen(6, "értesítések olvasása messenger whatsapp viber sms gmail telefon"),
+                    onToggle = { toggleSection(6) },
+                )
+                if (secOpen(6, "értesítések olvasása messenger whatsapp viber sms gmail telefon")) {
+            if (rowMatch("értesítések olvasása messenger whatsapp viber sms gmail telefon")) {
             BasicText(
                 "Értesítések olvasása (Messenger, WhatsApp, Viber, SMS, Gmail, Telefon; csak kérésre válaszol): " + if (readNotif) "BE" else "KI",
                 style = TextStyle(color = if (readNotif) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { readNotif = !readNotif; settings.readNotifications = readNotif }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("rendszerengedély értesítés hozzáférés banki kód appok utolsó értesítések törlés csendes órák")) {
             if (readNotif) {
                 val notifGranted = NotificationService.isListenerEnabled(ctx)
                 BasicText(
@@ -1657,126 +2060,38 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     modifier = Modifier.clickable { memory.clearNotifications(); notifs = memory.notificationList() }.padding(vertical = 6.dp),
                 )
             }
-            if (userMood != null) BasicText(
-                "Mostani hangulatod: ${userMood!!.label} (" + java.text.SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(java.util.Date(userMood!!.ts)) + " óta, 24 óráig érvényes)",
-                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 15.sp),
-            )
-            BasicText("Korábbi beszélgetések (${episodes.size}) — koppints a törléséhez", style = label)
-            episodes.forEach { ep ->
-                BasicText(
-                    "• " + java.text.SimpleDateFormat("MM. dd.", Locale.forLanguageTag("hu-HU")).format(java.util.Date(ep.ts)) + ": ${ep.text}",
-                    style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
-                    modifier = Modifier.clickable { memory.removeEpisodeById(ep.id); episodes = memory.episodeList() }.padding(vertical = 3.dp),
-                )
             }
-            if (pendingFact != null) {
-                BasicText(
-                    "Függőben lévő kérdés egy jegyzetről — koppints az elvetéséhez (a régi jegyzet marad)",
-                    style = TextStyle(color = Color(0xFFFFD27C), fontSize = 14.sp),
-                    modifier = Modifier.clickable { memory.clearPending(); pendingFact = memory.pendingFact() }.padding(vertical = 3.dp),
-                )
-            }
-            BasicText("Amit rólad tudok (${facts.size} jegyzet) — koppints a törléséhez", style = label)
-            facts.forEach { f ->
-                BasicText("• $f", style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
-                    modifier = Modifier.clickable { memory.remove(f); facts = memory.all() }.padding(vertical = 3.dp))
-            }
-            var evCount by remember { mutableStateOf(memory.eventCount()) }
-            if (evCount > 0) {
-                BasicText("Feljegyzett műveletek ($evCount) — koppints a törléséhez", style = label,
-                    modifier = Modifier.clickable { memory.clearEvents(); evCount = 0 }.padding(vertical = 3.dp))
-            }
-
-            BasicText(
-                "Gemini hang (természetesebb, de a Gemini-kvótát használja): " + if (gTts) "BE" else "KI",
-                style = TextStyle(color = if (gTts) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
-                modifier = Modifier.clickable {
-                    gTts = !gTts
-                    settings.geminiTts = gTts
-                    if (gTts) onPreview()
-                }.padding(vertical = 6.dp),
-            )
-            if (gTts) {
-                BasicText("Gemini hang modellje", style = label)
-                BasicTextField(
-                    value = ttsModel, onValueChange = { ttsModel = it; settings.ttsModel = it }, singleLine = true,
-                    textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
-                )
-                BasicText("Gemini hang kiválasztása (koppints a kipróbáláshoz)", style = label)
-                listOf("Kore", "Puck", "Zephyr", "Charon", "Leda", "Aoede", "Fenrir", "Orus").forEach { g ->
-                    BasicText(
-                        (if (g == gVoice) "✓ " else "   ") + g,
-                        style = TextStyle(color = if (g == gVoice) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
-                        modifier = Modifier.clickable {
-                            gVoice = g
-                            settings.geminiVoice = g
-                            onPreview()
-                        }.padding(vertical = 4.dp),
-                    )
                 }
             }
-
-            BasicText("Rendszerhang (tartalék; koppints a kipróbáláshoz)", style = label)
-            if (voices.isEmpty()) {
-                BasicText(
-                    "Nem található magyar hang. Telepíts egyet: Android beállítások > Általános > " +
-                        "Nyelv > Szövegfelolvasó.",
-                    style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+            if (secMatch("rendszer adatvédelem diagnosztikai napló")) {
+                SectionHeader(
+                    icon = "🔄",
+                    accent = Color(0xFF90A4AE),
+                    title = "Rendszer",
+                    subtitle = "Alkalmazás és eszköz beállítások",
+                    summary = "",
+                    open = secOpen(7, "rendszer adatvédelem diagnosztikai napló"),
+                    onToggle = { toggleSection(7) },
                 )
-            }
-            voices.forEach { v ->
-                val bare = v.substringBefore(" (")
-                val chosen = bare == voice || (voice.isBlank() && v == voices.first())
-                BasicText(
-                    (if (chosen) "✓ " else "   ") + v,
-                    style = TextStyle(color = if (chosen) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
-                    modifier = Modifier.clickable {
-                        voice = bare
-                        settings.ttsVoice = bare
-                        onPreview()
-                    }.padding(vertical = 4.dp),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                BasicText("Sebesség: %.1f".format(rate), style = label)
-                BasicText("−", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
-                    modifier = Modifier.clickable { rate = (rate - 0.1f).coerceIn(0.5f, 2.0f); settings.ttsRate = rate; onPreview() })
-                BasicText("+", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
-                    modifier = Modifier.clickable { rate = (rate + 0.1f).coerceIn(0.5f, 2.0f); settings.ttsRate = rate; onPreview() })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                BasicText("Hangmagasság: %.1f".format(pitch), style = label)
-                BasicText("−", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
-                    modifier = Modifier.clickable { pitch = (pitch - 0.1f).coerceIn(0.5f, 2.0f); settings.ttsPitch = pitch; onPreview() })
-                BasicText("+", style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 22.sp),
-                    modifier = Modifier.clickable { pitch = (pitch + 0.1f).coerceIn(0.5f, 2.0f); settings.ttsPitch = pitch; onPreview() })
-            }
-
+                if (secOpen(7, "rendszer adatvédelem diagnosztikai napló")) {
+            if (rowMatch("adatvédelem google ingyenes kulcs titkosítva felhő")) {
             BasicText(
                 "Az ingyenes szinten a Google a tartalmat felhasználhatja a termékei fejlesztésére. " +
                     "A kulcs titkosítva, csak ezen a telefonon tárolódik. A beszélgetéseid tartalma a válaszokhoz a felhős agyakhoz is eljut.",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
+            }
             val diagCtx = LocalContext.current
+            if (rowMatch("diagnosztikai napló megosztás log")) {
             BasicText(
                 "Diagnosztikai napló megosztása",
                 style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
                 modifier = Modifier.clickable { DiagLog.share(diagCtx) }.padding(vertical = 8.dp),
             )
-            BasicText(
-                "Mentés",
-                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 18.sp),
-                modifier = Modifier.clickable {
-                    settings.apiKey = key
-                    settings.model = model
-                    settings.bigKey = bKey
-                    settings.bigModel = bModel
-                    settings.groqKey = gKey
-                    settings.groqModel = gModel
-                    onDone()
-                }.padding(vertical = 8.dp),
-            )
+            }
+                }
+            }
+        }
         }
     }
 }

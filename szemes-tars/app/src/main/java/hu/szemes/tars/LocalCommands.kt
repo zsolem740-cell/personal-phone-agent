@@ -25,6 +25,9 @@ class LocalCommands(private val tools: Tools) {
             t.contains("hány óra") || t.contains("mennyi az idő") || t.contains("mennyi idő van") -> time()
             t.contains("hányadika") || t.contains("milyen nap van") || t.contains("melyik nap van") ||
                 t.contains("mai dátum") -> date()
+            t.contains("mit tudsz") || t.contains("mire vagy képes") || t.contains("mire képes") ||
+                t.contains("mit tud a társ") || t.contains("segítség") || t.contains("súgó") ||
+                t.contains("sugo") -> HelpContent.spokenAnswer
             else -> openApp(t)
         }
     }
