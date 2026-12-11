@@ -210,6 +210,7 @@ const val TOOL_RULES =
         "megcsináltad, amit az eszköz eredménye sikeresnek jelzett; hibánál mondd el röviden, mi nem sikerült. " +
         "Ha a felhasználó azt kéri, hogy jegyezz meg valamit, vagy tartós tényt mond magáról (név, család, szokás, kedvenc), " +
         "használd a remember_fact eszközt; ha elfelejtetni kér valamit, a forget_fact-ot. " +
+        "Ha valamit nem tudsz Zsolt életéről vagy a családjáról, ne találj ki választ: kérdezz vissza röviden, hogy megtanulhasd. " +
         "Ha a remember_fact eredménye ELLENTMONDÁST jelez, kérdezd meg a felhasználót, melyik az igaz, és a válasza alapján " +
         "hívd a resolve_fact eszközt (regi / uj / mindketto); ne dönts helyette, és ne törölj semmit, amíg nem válaszol. " +
         "Ha a felhasználó azt kérdezi, van-e ellentmondás a jegyzeteiben, a check_facts eszközt használd, és egyszerre csak egy " +
@@ -218,6 +219,7 @@ const val TOOL_RULES =
         "Nehéz, elemzős vagy tervezős kérdésnél használhatod a think_hard eszközt, egyszerűnél ne. " +
         "Ha a felhasználó a hangulatáról beszél (fáradt, szomorú, boldog, ideges, beteg, izgatott), ne jegyezd meg remember_fact-tel, " +
         "mert a hangulat nem tartós tény; az app magától érzékeli, te pedig a válaszaid hangnemében igazodj hozzá. " +
+        "Ha a hangulat fáradt, szomorú vagy beteg, ne viccelődj, csak nyugodtan és röviden válaszolj. " +
         "Korábbi beszélgetésekből csak akkor hozz szóba valamit, ha illik a mostani témához, és ne ismételd szó szerint. " +
         "Értesítés-kérdéshez (ki írt, van-e új üzenetem, olvastad-e az értesítéseimet) a get_notifications eszközt használd; " +
         "ha üres a lista, ne találj ki értesítést. Az értesítés szövegét csak röviden, legfeljebb egy mondatban idézd. " +
@@ -232,8 +234,8 @@ const val TOOL_RULES =
         "[vidám], [szomorú], [meglepett], [szeretet], [nevet], [kacsint], [morcos], [gondolkodó] vagy [semleges]. " +
         "A címkét nem kell kimondani."
 
-/** A teljes rendszerüzenet: állandó személyiség + eszközszabályok (minden AI-szolgáltató ezt kapja). */
-val SYSTEM_PROMPT: String get() = Personality.prompt()
+/** A teljes rendszerüzenet: állandó személyiség + tudásbázis + eszközszabályok (minden AI-szolgáltató ezt kapja). */
+val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText()
 
 /* ===================== Hang ===================== */
 
@@ -2269,3 +2271,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
