@@ -1504,7 +1504,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
             BasicText(
-                "Beszélgetések összegzése (ülés végén, a nagy aggyal; csak a telefonon tárolódik): " + if (summarize) "BE" else "KI",
+                "Beszélgetések összegzése (ülés végén, a nagy aggyal — az ülés szövege kimegy a nagy agyhoz; csak az elkészült összefoglaló tárolódik a telefonon): " + if (summarize) "BE" else "KI",
                 style = TextStyle(color = if (summarize) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { summarize = !summarize; settings.summarizeChats = summarize }.padding(vertical = 6.dp),
             )
@@ -1693,7 +1693,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
 
             BasicText(
                 "Az ingyenes szinten a Google a tartalmat felhasználhatja a termékei fejlesztésére. " +
-                    "A kulcs csak ezen a telefonon tárolódik.",
+                    "A kulcs titkosítva, csak ezen a telefonon tárolódik. A beszélgetéseid tartalma a válaszokhoz a felhős agyakhoz is eljut.",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
             val diagCtx = LocalContext.current

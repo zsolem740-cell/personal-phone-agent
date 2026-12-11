@@ -1,14 +1,84 @@
 package hu.szemes.tars
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 
-/** Egyszerű beállítások (az API-kulcs csak a telefonon, az app saját tárhelyén van). */
+/** Egyszerű beállítások (az API-kulcs titkosítva, csak a telefonon, az app saját tárhelyén van). */
 class Settings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("szemes_tars", Context.MODE_PRIVATE)
 
+    /** Titkosított kulcstároló (szemes_tars_keys). Ha nem elérhető, null, és a kulcsok simán tárolódnak. */
+    private val securePrefs: SharedPreferences? = createSecurePrefs(context.applicationContext)
+
+    init {
+        migrateKeysToSecureStorage()
+    }
+
+    /** Titkosított tároló létrehozása; hiba esetén null (sima tárolásra esünk vissza). */
+    private fun createSecurePrefs(context: Context): SharedPreferences? {
+        return try {
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context,
+                "szemes_tars_keys",
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (e: Exception) {
+            DiagLog.add("titkosított tároló nem elérhető, sima tárolás: " + (e.message ?: e.javaClass.simpleName).replace('\n', ' ').take(80))
+            null
+        }
+    }
+
+    /** Első induláskor a sima fájlban lévő kulcsok átmásolása a titkosítottba. */
+    private fun migrateKeysToSecureStorage() {
+        val secure = securePrefs ?: return
+        for (name in arrayOf("api_key", "big_key", "groq_key")) {
+            if (!prefs.contains(name)) continue
+            val oldValue = prefs.getString(name, "").orEmpty()
+            if (oldValue.isBlank()) {
+                prefs.edit().remove(name).apply()
+                continue
+            }
+            secure.edit().putString(name, oldValue).apply()
+            val check = secure.getString(name, null)
+            if (check == oldValue) {
+                prefs.edit().remove(name).apply()
+            } else {
+                DiagLog.add("kulcs-migráció sikertelen: $name")
+            }
+        }
+    }
+
+    /** Kulcs olvasása: először a titkosítottból, ha ott nincs, a sima fájlból (migráció előtti állapot). */
+    private fun readKey(name: String): String {
+        val secure = securePrefs
+        if (secure != null) {
+            val fromSecure = secure.getString(name, null)
+            if (fromSecure != null) return fromSecure
+        }
+        return prefs.getString(name, "").orEmpty()
+    }
+
+    /** Kulcs írása: a titkosítottba, ha elérhető; a sima fájlban nem marad másolat. */
+    private fun writeKey(name: String, value: String) {
+        val secure = securePrefs
+        if (secure != null) {
+            secure.edit().putString(name, value).apply()
+            if (prefs.contains(name)) prefs.edit().remove(name).apply()
+        } else {
+            prefs.edit().putString(name, value).apply()
+        }
+    }
+
     var apiKey: String
-        get() = prefs.getString("api_key", "").orEmpty()
-        set(v) = prefs.edit().putString("api_key", v.trim()).apply()
+        get() = readKey("api_key")
+        set(v) = writeKey("api_key", v.trim())
 
     var model: String
         get() = prefs.getString("model", DEFAULT_MODEL).orEmpty().ifBlank { DEFAULT_MODEL }
@@ -69,16 +139,16 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putBoolean("mute_beep", v).apply()
 
     var bigKey: String
-        get() = prefs.getString("big_key", "").orEmpty()
-        set(v) = prefs.edit().putString("big_key", v.trim()).apply()
+        get() = readKey("big_key")
+        set(v) = writeKey("big_key", v.trim())
 
     var bigModel: String
         get() = prefs.getString("big_model", DEFAULT_BIG).orEmpty().ifBlank { DEFAULT_BIG }
         set(v) = prefs.edit().putString("big_model", v.trim()).apply()
 
     var groqKey: String
-        get() = prefs.getString("groq_key", "").orEmpty()
-        set(v) = prefs.edit().putString("groq_key", v.trim()).apply()
+        get() = readKey("groq_key")
+        set(v) = writeKey("groq_key", v.trim())
 
     var groqModel: String
         get() = prefs.getString("groq_model", DEFAULT_GROQ).orEmpty().ifBlank { DEFAULT_GROQ }
@@ -89,7 +159,7 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("force_openrouter", false)
         set(v) = prefs.edit().putBoolean("force_openrouter", v).apply()
 
-    /** Beszélgetések összegzése ülés végén (a nagy aggyal); csak a telefonon tárolódik. Alapból be. */
+    /** Beszélgetések összegzése ülés végén (a nagy aggyal); az ülés szövege kimegy a nagy agyhoz; csak az összefoglaló tárolódik a telefonon. Alapból be. */
     var summarizeChats: Boolean
         get() = prefs.getBoolean("summarize_chats", true)
         set(v) = prefs.edit().putBoolean("summarize_chats", v).apply()
@@ -99,7 +169,7 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("check_contradictions", true)
         set(v) = prefs.edit().putBoolean("check_contradictions", v).apply()
 
-    /** Értesítések olvasása (NotificationListenerService); az értesítés-szöveg csak a telefonon marad. Alapból ki. */
+    /** Értesítések olvasása (NotificationListenerService); az értesítés-szöveg csak a telefonon marad, kivéve ha rákérdezel — akkor a felhős agyhoz kerül. Alapból ki. */
     var readNotifications: Boolean
         get() = prefs.getBoolean("read_notifications", false)
         set(v) = prefs.edit().putBoolean("read_notifications", v).apply()
