@@ -1445,7 +1445,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     val fieldStyle = TextStyle(color = Color.White, fontSize = 16.sp)
     val label = TextStyle(color = Color.White, fontSize = 15.sp)
     var query by remember { mutableStateOf("") }
-    var openSections by remember { mutableStateOf(if (settings.apiKey.isBlank()) setOf(3) else emptySet()) }
+    var openSections by remember { mutableStateOf<Set<Int>>(if (settings.apiKey.isBlank()) setOf(3) else emptySet()) }
     var keysDirty by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
     val qNorm = query.norm().trim()
