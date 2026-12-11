@@ -157,6 +157,21 @@ private val WAKE_REGEX = Regex(
 )
 private val STOP_REGEX = Regex("(?<![\\p{L}])(állj|stop|elég|hallgass|csend|várj)(?![\\p{L}])", RegexOption.IGNORE_CASE)
 
+/** Kilépő szavak a folyamatos beszélgetésből („várj” csak a felolvasást szakítja meg, nem lép ki). */
+private val STOP_EXIT_REGEX = Regex("(?<![\\p{L}])(állj|stop|elég|hallgass|csend)(?![\\p{L}])", RegexOption.IGNORE_CASE)
+
+/** Beszélgetés-mód: egyszeri (koppintás), folyamatos (hosszú nyomás), ébresztő szó. */
+enum class TalkMode { IDLE, ONCE, CONTINUOUS, WAKE }
+
+/** Folytatási ablak ébresztő szó módban egy válasz után (30 mp). */
+private const val AWAKE_WINDOW_MS = 30_000L
+/** Figyelmeztetés ennyi csend után folyamatos módban. */
+private const val IDLE_WARN_MS = 120_000L
+/** Leállás ennyi csend után folyamatos módban (a figyelmeztetés után). */
+private const val IDLE_STOP_MS = 150_000L
+/** Ennyi egymás utáni valódi felismerési hiba után áll le a ciklus. */
+private const val MAX_CONSECUTIVE_ERRORS = 3
+
 /** Az ébresztő szó utáni szöveg; null, ha nem hangzott el ébresztő szó. */
 fun stripWake(text: String): String? {
     val m = WAKE_REGEX.find(text) ?: return null
@@ -222,7 +237,16 @@ class SpeechInput(private val context: Context) {
     var lastError: String = ""
         private set
 
-    fun clearError() { lastError = "" }
+    /** A legutóbbi felismerési hiba kódja (-1, ha nem volt hiba). */
+    @Volatile
+    var lastErrorCode: Int = -1
+        private set
+
+    fun clearError() { lastError = ""; lastErrorCode = -1 }
+
+    /** Az utolsó hiba csend volt-e (nem értette / nem hallott beszédet), nem valódi hiba. */
+    fun lastWasSilence(): Boolean =
+        lastErrorCode == SpeechRecognizer.ERROR_NO_MATCH || lastErrorCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
 
     private fun describe(code: Int): String = when (code) {
         SpeechRecognizer.ERROR_NO_MATCH -> "nem értettem, mit mondtál"
@@ -285,6 +309,7 @@ class SpeechInput(private val context: Context) {
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onError(error: Int) {
+                    lastErrorCode = error
                     lastError = describe(error)
                     finish(null)
                 }
@@ -298,6 +323,9 @@ class SpeechInput(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hu-HU")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                // Lassú, szünetekkel tagolt mondatokat ne vágjon ketté a felismerő.
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000)
             }
             rec.startListening(intent)
             cont.invokeOnCancellation {
@@ -429,6 +457,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private var continuous = false
 
+    /** Beszélgetés-mód (egyszeri / folyamatos / ébresztő szó). */
+    private var talkMode = TalkMode.IDLE
+    /** A mikrofon-engedély legutóbbi ismert állapota (a kérdés utáni hallgatásnyitáshoz). */
+    private var lastMicGranted = false
+
     /** Ülés-számlálók a beszélgetés-összefoglalóhoz: hány felhasználói kör volt az utolsó összegzés óta. */
     private var sessionUserTurns = 0
     @Volatile private var sessionSummarized = false
@@ -455,9 +488,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ébresztő szó mód elindítása/leállítása a beállítás szerint (az app előterében). */
     fun applyWake(hasMic: Boolean) {
+        lastMicGranted = hasMic
         if (settings.wakeWord) {
             if (hasMic && !continuous && job?.isActive != true) {
                 continuous = true
+                talkMode = TalkMode.WAKE
                 wakeStarted = true
                 start(hasMic)
             }
@@ -468,11 +503,81 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onBackground() {
         maybeSummarizeSession()
-        if (wakeStarted) {
+        if (wakeStarted || talkMode == TalkMode.CONTINUOUS || talkMode == TalkMode.WAKE) {
             wakeStarted = false
             continuous = false
+            talkMode = TalkMode.IDLE
             job?.cancel()
             _state.value = UiState(online = brain.lastUsedOnline)
+        }
+    }
+
+    /** Éjszaka van-e (23:00–05:00, csendes órák)? Ilyenkor a társ nem szólal meg hanggal. */
+    private fun isNight(): Boolean {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return hour >= 23 || hour < 5
+    }
+
+    /**
+     * Beszélgetés-mód leállítása hallható + látható jelzéssel és naplóbejegyzéssel.
+     * Éjszaka a megerősítés néma. Ciklusból hívva a hívó azonnal térjen vissza utána.
+     */
+    private fun stopTalk(message: String) {
+        continuous = false
+        talkMode = TalkMode.IDLE
+        job?.cancel()
+        DiagLog.add("beszélgetés leállt: $message")
+        _state.value = UiState(online = brain.lastUsedOnline)
+        if (!isNight()) {
+            viewModelScope.launch { say(message, Mood.NEUTRAL) }
+        }
+    }
+
+    /**
+     * A társ kérdése után hallgatás nyitása: ha nem fut beszélgetés, folyamatos mód indul
+     * (tétlenségi figyelmeztetéssel és kilépéssel). Ébresztő szó módban a futó ciklus
+     * miatt csak a folytatási ablak nyílik meg.
+     */
+    private fun openListeningAfterQuestion() {
+        awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
+        if (job?.isActive == true) return
+        if (!lastMicGranted) return
+        talkMode = TalkMode.CONTINUOUS
+        continuous = true
+        DiagLog.add("kérdés után hallgatás nyitva")
+        start(lastMicGranted)
+    }
+
+    /** Rövid kilépő mondat-e („állj”, „elég” …)? A „várj” nem kilépő, csak szünetet kér. */
+    private fun isStopExit(text: String): Boolean {
+        val words = text.trim().split(Regex("\\s+"))
+        return words.size <= 3 && STOP_EXIT_REGEX.containsMatchIn(text)
+    }
+
+    /** Hallgatás egy körben; foglalt felismerő esetén 500 ms múlva egyszer újrapróbálja. */
+    private suspend fun listenWithRetry(quiet: Boolean, muteMedia: Boolean): String? {
+        val first = input.listenOnce(quiet = quiet, muteMedia = muteMedia)
+        if (first != null) return first
+        if (input.lastErrorCode == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+            delay(500)
+            return input.listenOnce(quiet = quiet, muteMedia = muteMedia)
+        }
+        return null
+    }
+
+    /**
+     * Válasz kimondása; éjszaka (23:00–05:00) hang nélkül, csak szöveggel jelenik meg.
+     * A felolvasás alatti „állj” / ébresztő szó megszakítást a speakInterruptible végzi.
+     */
+    private suspend fun speakReply(text: String, emotion: Mood = Mood.NEUTRAL) {
+        if (isNight()) {
+            _state.value = UiState(Mood.NEUTRAL, text, brain.lastUsedOnline, continuous)
+            delay(4000)
+            _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
+        } else {
+            _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
+            speakInterruptible(text)
+            _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         }
     }
 
@@ -535,7 +640,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 while (isActive && speaker.isActive) {
                     val h = input.listenOnce(quiet = settings.muteBeep)
                     if (h != null && h.trim().split(Regex("\\s+")).size <= 4 && (stripWake(h) != null || STOP_REGEX.containsMatchIn(h))) {
-                        awakeUntil = System.currentTimeMillis() + 8000
+                        awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
                         speaker.cancel()
                         break
                     }
@@ -550,8 +655,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private var reactJob: Job? = null
     private var lastReact = 0L
 
-    /** Magától kezdeményezett rövid reakció (köszönés, rázás). Nem szól bele a beszélgetésbe. */
-    fun react(text: String, emotion: Mood, minGapMs: Long = 4000) {
+    /**
+     * Magától kezdeményezett rövid reakció (köszönés, rázás). Nem szól bele a beszélgetésbe.
+     * openListening: a felolvasás után nyisson hallgatást, hogy a kérdésre válaszolni lehessen.
+     */
+    fun react(text: String, emotion: Mood, minGapMs: Long = 4000, openListening: Boolean = false) {
         val now = System.currentTimeMillis()
         if (job?.isActive == true || reactJob?.isActive == true || now - lastReact < minGapMs) return
         lastReact = now
@@ -559,6 +667,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
             output.speak(text)
             _state.value = UiState(online = brain.lastUsedOnline, continuous = continuous)
+            if (openListening) openListeningAfterQuestion()
         }
     }
 
@@ -598,7 +707,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             is DecisionEngine.Decision.Say -> {
                 DiagLog.add("döntés: " + e.javaClass.simpleName + " → megszólal (" + d.mood + ")")
                 val text = buildProactiveText(e, s, d.text)
-                react(text, d.mood, d.minGapMs)
+                react(text, d.mood, d.minGapMs, openListening = e is DecisionEngine.Event.FaceAppeared)
                 // A kvóta csak a hangos arcos üdvözléskor fogy; a rázás-válasz nem kezdeményezés.
                 if (e is DecisionEngine.Event.FaceAppeared) tools.markInitiative(text)
             }
@@ -670,7 +779,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         tools.markMorningGreeted()
         tools.markInitiative(text)
         DiagLog.add("reggeli beköszönés kimondva")
-        viewModelScope.launch { say(text, Mood.HAPPY) }
+        viewModelScope.launch {
+            say(text, Mood.HAPPY)
+            openListeningAfterQuestion()
+        }
     }
 
     private var previewJob: Job? = null
@@ -682,49 +794,91 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         previewJob = viewModelScope.launch { output.speak("Szia! Így hangzom ezzel a hanggal.") }
     }
 
-    /** Koppintás: beszélgetés indítása, vagy megszakítása. */
+    /** Koppintás: egyszeri beszélgetés indítása; futó beszélgetés közben nem állít le, csak „felébreszt”. */
     fun onTap(hasMicPermission: Boolean) {
-        if (settings.wakeWord && continuous && job?.isActive == true) {
-            awakeUntil = System.currentTimeMillis() + 8000
-            _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous)
-            return
-        }
+        lastMicGranted = hasMicPermission
         if (job?.isActive == true) {
-            continuous = false
-            job?.cancel()
-            _state.value = UiState(online = brain.lastUsedOnline)
+            // Egyszeri módban a koppintás megszakítja a kört; folyamatos/ébresztő módban csak
+            // a folytatási ablakot tolja ki, a mód megmarad.
+            if (talkMode == TalkMode.ONCE) {
+                continuous = false
+                talkMode = TalkMode.IDLE
+                job?.cancel()
+                _state.value = UiState(online = brain.lastUsedOnline)
+            } else {
+                awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
+                _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous)
+            }
             return
         }
+        talkMode = TalkMode.ONCE
+        continuous = false
         start(hasMicPermission)
     }
 
-    /** Hosszú nyomás: folyamatos beszélgetés be/ki. */
+    /** Hosszú nyomás: folyamatos beszélgetés be/ki (második hosszú nyomás leállítja). */
     fun onLongPress(hasMicPermission: Boolean) {
-        if (continuous) {
-            continuous = false
-            job?.cancel()
-            _state.value = UiState(online = brain.lastUsedOnline)
-        } else {
-            continuous = true
-            if (job?.isActive != true) start(hasMicPermission)
+        lastMicGranted = hasMicPermission
+        if (job?.isActive == true) {
+            stopTalk("A folyamatos beszélgetést leállítottam.")
+            return
         }
+        talkMode = TalkMode.CONTINUOUS
+        continuous = true
+        start(hasMicPermission)
     }
 
     private fun start(hasMicPermission: Boolean) {
+        lastMicGranted = hasMicPermission
         job = viewModelScope.launch {
             try {
                 if (!hasMicPermission) { say("Engedélyezd a mikrofont a beállításokban.", Mood.SAD); return@launch }
                 if (!input.isAvailable()) { say("Ezen a készüléken nincs beszédfelismerés.", Mood.SAD); return@launch }
-                var empty = 0
+                var silentSince = 0L
+                var warned = false
+                var consecutiveErrors = 0
                 do {
-                    val wakeMode = settings.wakeWord && continuous
-                    val ok = turn()
-                    if (ok) empty = 0
-                    else if (wakeMode) delay(400)
-                    else if (++empty >= 3) continuous = false
-                    if (continuous) delay(300)
-                } while (continuous && isActive)
+                    when (val result = turn()) {
+                        TurnResult.HEARD -> {
+                            silentSince = 0L
+                            warned = false
+                            consecutiveErrors = 0
+                        }
+                        TurnResult.SILENCE -> {
+                            consecutiveErrors = 0
+                            // A csend önmagában nem hiba: folyamatos módban csak hosszú
+                            // tétlenség után, figyelmeztetéssel állunk le. Ébresztő szó
+                            // módban a csend a normális várakozás, ott nem állunk le.
+                            if (talkMode == TalkMode.CONTINUOUS) {
+                                if (silentSince == 0L) silentSince = System.currentTimeMillis()
+                                val idleMs = System.currentTimeMillis() - silentSince
+                                if (!warned && idleMs >= IDLE_WARN_MS) {
+                                    warned = true
+                                    if (!isNight()) say("Ha nem szólsz, abbahagyom a hallgatást.", Mood.NEUTRAL)
+                                } else if (warned && idleMs >= IDLE_STOP_MS) {
+                                    stopTalk("Hosszú csend után abbahagytam a hallgatást.")
+                                    break
+                                }
+                            }
+                        }
+                        TurnResult.ERROR -> {
+                            consecutiveErrors++
+                            if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                                stopTalk("A felismerés többször hibázott, abbahagytam a hallgatást.")
+                                break
+                            }
+                            delay(500)
+                        }
+                    }
+                    if (talkMode == TalkMode.ONCE) break
+                    if (!continuous) break
+                    delay(300)
+                } while (isActive)
+                talkMode = TalkMode.IDLE
+                continuous = false
             } catch (e: CancellationException) {
+                talkMode = TalkMode.IDLE
+                continuous = false
                 throw e
             } catch (e: Exception) {
                 say("Hopp, valami elromlott. Próbáld újra!", Mood.SAD)
@@ -732,27 +886,42 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun turn(): Boolean {
+    /** Egy hallgatási kör eredménye: hallott mondat, csend, vagy valódi felismerési hiba. */
+    private enum class TurnResult { HEARD, SILENCE, ERROR }
+
+    private suspend fun turn(): TurnResult {
         input.clearError()
-        val wakeMode = settings.wakeWord && continuous
+        val wakeMode = settings.wakeWord && talkMode == TalkMode.WAKE
         _state.value = UiState(
             if (wakeMode && System.currentTimeMillis() >= awakeUntil) Mood.NEUTRAL else Mood.LISTENING,
             "", brain.lastUsedOnline, continuous,
         )
-        var heard = input.listenOnce(quiet = wakeMode && settings.muteBeep, muteMedia = true) ?: run {
+        var heard = listenWithRetry(quiet = wakeMode && settings.muteBeep, muteMedia = true) ?: run {
             _state.value = UiState(Mood.NEUTRAL, if (wakeMode) "" else "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
-            return false
+            return if (input.lastWasSilence()) TurnResult.SILENCE else TurnResult.ERROR
         }
         if (wakeMode && System.currentTimeMillis() >= awakeUntil) {
-            val rest = stripWake(heard) ?: return true // nem hangzott el ébresztő szó: figyelmen kívül hagyjuk
+            // Kilépő szó ébresztő szó nélkül is érvényes.
+            if (isStopExit(heard)) {
+                stopTalk("Rendben, abbahagyom.")
+                return TurnResult.HEARD
+            }
+            val rest = stripWake(heard) ?: return TurnResult.HEARD // nem hangzott el ébresztő szó: figyelmen kívül hagyjuk
             if (rest.isBlank()) {
-                awakeUntil = System.currentTimeMillis() + 8000
-                _state.value = UiState(Mood.SPEAKING, "Igen?", brain.lastUsedOnline, continuous, Mood.HAPPY)
-                output.speak("Igen?")
+                awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
+                if (!isNight()) {
+                    _state.value = UiState(Mood.SPEAKING, "Igen?", brain.lastUsedOnline, continuous, Mood.HAPPY)
+                    output.speak("Igen?")
+                }
                 _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous)
-                return true
+                return TurnResult.HEARD
             }
             heard = rest
+        }
+        // Kilépő szó („állj” / „elég”): a beszélgetés-mód leáll, nem kérdésként kezeljük.
+        if (isStopExit(heard)) {
+            stopTalk("Rendben, abbahagyom.")
+            return TurnResult.HEARD
         }
         // A felhasználó hangulatának érzékelése magyar kulcsszavakból (offline, sosem omolhat össze).
         try {
@@ -772,11 +941,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             history += Message(false, reply)
             while (history.size > 40) history.removeAt(0)
             if (history.size >= 20) maybeSummarizeSession()
-            _state.value = UiState(Mood.SPEAKING, reply, brain.lastUsedOnline, continuous)
-            speakInterruptible(reply)
-            awakeUntil = System.currentTimeMillis() + 8000
-            _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
-            return true
+            speakReply(reply)
+            awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
+            return TurnResult.HEARD
         }
         _state.value = UiState(Mood.THINKING, heard, brain.lastUsedOnline, continuous)
         val tBrain = System.currentTimeMillis()
@@ -789,11 +956,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         while (history.size > 40) history.removeAt(0)
         if (history.size >= 20) maybeSummarizeSession()
 
-        _state.value = UiState(Mood.SPEAKING, answer, brain.lastUsedOnline, continuous, emotion)
-        speakInterruptible(answer)
-        awakeUntil = System.currentTimeMillis() + 8000
-        _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
-        return true
+        speakReply(answer, emotion)
+        awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
+        return TurnResult.HEARD
     }
 
     private suspend fun say(text: String, mood: Mood) {
@@ -1273,7 +1438,14 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             )
             if (wake) BasicText(
                 "A mikrofon végig figyel, a felismerést a telefon beszédszolgáltatása végzi (lehet, hogy a Google szervere); " +
-                    "ha nyit-zár hangot hallasz, az ettől van. Beszéd közben az „állj”, „elég” vagy az ébresztő szó megszakítja.",
+                    "ha nyit-zár hangot hallasz, az ettől van. Beszéd közben az „állj” vagy az ébresztő szó megszakítja, " +
+                    "az „elég” szó pedig leállítja a beszélgetést.",
+                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+            )
+            BasicText(
+                "Koppintás a szemre = egy kérdés, hosszú nyomás = folyamatos beszélgetés. " +
+                    "Kilépés a folyamatos beszélgetésből: hosszú nyomás újra, vagy „állj” / „elég” szó. " +
+                    "A társ kérdése után magától figyel, nem kell megnyomni a szemet.",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
             if (wake) BasicText(
@@ -1680,6 +1852,13 @@ class MainActivity : ComponentActivity() {
                         style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
                         modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(20.dp)
                             .clickable { showSettings = true },
+                    )
+                    // Mindig látható állapotjelzés: a szem hallgatáskor kéken is jelez,
+                    // de ez a sor akkor is látszik, ha a szöveges diagnosztika KI van.
+                    if (ui.continuous || ui.mood == Mood.LISTENING) BasicText(
+                        text = if (ui.mood == Mood.LISTENING) "● hallgatlak…" else "folyamatos beszélgetés · kilépés: hosszú nyomás vagy „elég”",
+                        style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp),
+                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 20.dp),
                     )
                     if (settings.showText) BasicText(
                         text = (if (ui.online) "online" else "offline") +
