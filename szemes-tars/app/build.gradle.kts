@@ -14,8 +14,8 @@ android {
         applicationId = "hu.szemes.tars"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     if (keystorePath != null) {
@@ -29,6 +29,15 @@ android {
         }
         buildTypes {
             getByName("debug") { signingConfig = signingConfigs.getByName("stable") }
+            getByName("release") {
+                isMinifyEnabled = true
+                isShrinkResources = true
+                proguardFiles(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    "proguard-rules.pro"
+                )
+                signingConfig = signingConfigs.getByName("stable")
+            }
         }
     }
 
@@ -54,6 +63,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // API-kulcsok titkosított tárolása (EncryptedSharedPreferences)
+    implementation("androidx.security:security-crypto:1.1.0")
 
     // Gemini Nano (helyi tartalék agy)
     implementation("com.google.mlkit:genai-prompt:1.0.0")
