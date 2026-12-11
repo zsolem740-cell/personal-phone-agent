@@ -70,6 +70,24 @@ class Tools(private val ctx: Context) {
     fun tasksGreetedToday(): Boolean = memory.tasksGreetedToday()
     fun markTasksGreeted() = memory.markTasksGreeted()
 
+    /* ---------- magától kezdeményezés ---------- */
+
+    /** Ma hány hangos kezdeményezés volt már (arcos üdvözlés + reggeli beköszönés együtt). */
+    fun initiativesToday(): Int = memory.initiativesToday()
+
+    /** Hány perce volt az utolsó hangos kezdeményezés; Int.MAX_VALUE, ha ma még nem volt. */
+    fun minutesSinceLastInitiative(): Int = memory.minutesSinceLastInitiative()
+
+    /** Hangos kezdeményezés rögzítése (számláló + időpont + szöveg). */
+    fun markInitiative(text: String) = memory.markInitiative(text)
+
+    /** Az utoljára kimondott beköszönés szövege (aznapi ismétlés-szűréshez). */
+    fun lastGreetingText(): String = memory.lastGreetingText()
+
+    /** Ma már kimondta-e a társ a reggeli beköszönést az app megnyitásakor. */
+    fun morningGreetedToday(): Boolean = memory.morningGreetedToday()
+    fun markMorningGreeted() = memory.markMorningGreeted()
+
     /** ISO-időpont ("2026-12-12 08:00" vagy "2026-12-12T08:00") -> epoch ms; null, ha üres vagy értelmezhetetlen. */
     private fun parseDue(s: String): Long? {
         val t = s.trim()

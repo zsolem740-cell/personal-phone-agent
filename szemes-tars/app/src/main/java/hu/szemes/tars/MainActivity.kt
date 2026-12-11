@@ -585,6 +585,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             proactive = p.proactive,
             respectSilence = p.respectSilence,
             userMood = tools.currentMoodLabel(),
+            proactiveEnabled = settings.proactiveHello && settings.proactiveFaceGreeting,
+            initiativesToday = try { tools.initiativesToday() } catch (_: Exception) { 0 },
+            minutesSinceLastInitiative = try { tools.minutesSinceLastInitiative() } catch (_: Exception) { Int.MAX_VALUE },
         )
         when (val d = engine.decide(e, s)) {
             DecisionEngine.Decision.Silent -> {}
@@ -594,48 +597,43 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             }
             is DecisionEngine.Decision.Say -> {
                 DiagLog.add("döntés: " + e.javaClass.simpleName + " → megszólal (" + d.mood + ")")
-                react(maybeAddTaskCallback(e, s, maybeAddEpisodeCallback(e, s, d.text)), d.mood, d.minGapMs)
+                val text = buildProactiveText(e, s, d.text)
+                react(text, d.mood, d.minGapMs)
+                // A kvóta csak a hangos arcos üdvözléskor fogy; a rázás-válasz nem kezdeményezés.
+                if (e is DecisionEngine.Event.FaceAppeared) tools.markInitiative(text)
             }
         }
     }
 
     /**
+     * A beköszönés szövegének összeállítása: epizód-visszautalás + feladat-említés
+     * hozzáfűzése az alapköszönéshez. Ha a teljes szöveg megegyezik az utoljára
+     * kimondottal, csak az alapköszönés hangzik el (napi ismétlés-szűrés).
+     */
+    private fun buildProactiveText(e: DecisionEngine.Event, s: DecisionEngine.Situation, base: String): String {
+        val full = maybeAddTaskCallback(e, s, maybeAddEpisodeCallback(e, s, base))
+        if (full == base) return base
+        return if (full == tools.lastGreetingText()) base else full
+    }
+
+    /**
      * Reggeli visszautalás (csak arc-megjelenéskor, 5-9 óra között, naponta max egyszer):
      * ha az elmúlt 24 órában készült beszélgetés-emlék, a köszönéshez hozzáfűzi.
+     * A logika a közös ProactiveText-ben van (a reggeli értesítés is azt használja).
      */
     private fun maybeAddEpisodeCallback(e: DecisionEngine.Event, s: DecisionEngine.Situation, text: String): String {
-        if (e !is DecisionEngine.Event.FaceAppeared || s.hour !in 5..9) return text
-        val ep = try { tools.latestEpisodeWithin(24) } catch (_: Exception) { null } ?: return text
-        if (tools.episodeGreetedToday()) return text
-        tools.markEpisodeGreeted()
-        val todayStart = java.util.Calendar.getInstance().apply {
-            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val whenWord = if (ep.ts < todayStart) "Tegnap azt mondtad" else "Ma már mondtad"
-        return "$text $whenWord: „${ep.text}”"
+        if (e !is DecisionEngine.Event.FaceAppeared) return text
+        return ProactiveText.addEpisode(tools, s.hour, text)
     }
 
     /**
      * Reggeli feladat-említés (csak arc-megjelenéskor, 5-9 óra között, naponta max egyszer):
      * a köszönéshez hozzáfűzi a mai és a lejárt feladatokat. Fáradt/szomorú hangulatnál rövidebben.
+     * A logika a közös ProactiveText-ben van (a reggeli értesítés is azt használja).
      */
     private fun maybeAddTaskCallback(e: DecisionEngine.Event, s: DecisionEngine.Situation, text: String): String {
-        if (e !is DecisionEngine.Event.FaceAppeared || s.hour !in 5..9) return text
-        if (!settings.remindTasks) return text
-        if (tools.tasksGreetedToday()) return text
-        val today = try { tools.todayTasks() } catch (_: Exception) { return text }
-        val overdue = try { tools.overdueTasks() } catch (_: Exception) { emptyList() }
-        if (today.isEmpty() && overdue.isEmpty()) return text
-        tools.markTasksGreeted()
-        val tired = tools.currentMoodLabel() in listOf("fáradt", "szomorú")
-        return if (tired) {
-            "$text Ma ${today.size} feladatod van" + if (overdue.isNotEmpty()) ", ebből ${overdue.size} lejárt." else "."
-        } else {
-            val names = (today - overdue.toSet()).take(3).joinToString(", ") { it.title }
-            "$text Ma ${today.size} feladatod van: $names." +
-                if (overdue.isNotEmpty()) " Tegnapról maradt: " + overdue.take(2).joinToString(", ") { it.title } + "." else ""
-        }
+        if (e !is DecisionEngine.Event.FaceAppeared) return text
+        return ProactiveText.addTasks(tools, settings, s.hour, text)
     }
 
     /** App-nyitáskor a már megjelent, de hanggal még ki nem mondott emlékeztetők kimondása. */
@@ -652,6 +650,27 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 say("Emlékeztető: ${t.title}.", Mood.NEUTRAL)
             }
         }
+    }
+
+    /**
+     * Reggeli beköszönés kimondása app-megnyitáskor (a reggeli értesítés szövege):
+     * csak ha a főkapcsoló és a reggeli értesítés BE, `alive` BE, 5-9 óra van,
+     * aznap még nem köszönt reggel, és a napi kvóta (max 3) engedi. A kvóta
+     * ilyenkor fogy; az értesítés lesöprésekor nem történik semmi.
+     */
+    fun speakMorningGreeting(text: String) {
+        if (text.isBlank()) return
+        if (!settings.proactiveHello || !settings.proactiveMorning) return
+        if (!settings.alive) return
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        if (hour !in 5..9) return
+        if (job?.isActive == true || reactJob?.isActive == true) return
+        if (tools.morningGreetedToday()) return
+        if (tools.initiativesToday() >= DecisionEngine.MAX_INITIATIVES_PER_DAY) return
+        tools.markMorningGreeted()
+        tools.markInitiative(text)
+        DiagLog.add("reggeli beköszönés kimondva")
+        viewModelScope.launch { say(text, Mood.HAPPY) }
     }
 
     private var previewJob: Job? = null
@@ -1166,6 +1185,11 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var showText by remember { mutableStateOf(settings.showText) }
     var faceTrack by remember { mutableStateOf(settings.faceTrack) }
     var alive by remember { mutableStateOf(settings.alive) }
+    var proactiveHello by remember { mutableStateOf(settings.proactiveHello) }
+    var proactiveFace by remember { mutableStateOf(settings.proactiveFaceGreeting) }
+    var proactiveMorning by remember { mutableStateOf(settings.proactiveMorning) }
+    var proactiveTaskMention by remember { mutableStateOf(settings.proactiveTaskMention) }
+    var initiativesToday by remember { mutableStateOf(memory.initiativesToday()) }
     var wake by remember { mutableStateOf(settings.wakeWord) }
     var quietBeep by remember { mutableStateOf(settings.muteBeep) }
     var voice by remember { mutableStateOf(settings.ttsVoice) }
@@ -1204,6 +1228,44 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 style = TextStyle(color = if (alive) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { alive = !alive; settings.alive = alive }.padding(vertical = 6.dp),
             )
+            BasicText(
+                "Magától beköszönés (főkapcsoló, arcos üdvözlés + reggeli értesítés): " + if (proactiveHello) "BE" else "KI",
+                style = TextStyle(color = if (proactiveHello) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable {
+                    proactiveHello = !proactiveHello
+                    settings.proactiveHello = proactiveHello
+                    if (proactiveHello) GreetingScheduler.scheduleIfEnabled(ctx) else GreetingScheduler.cancel(ctx)
+                    initiativesToday = memory.initiativesToday()
+                }.padding(vertical = 6.dp),
+            )
+            if (proactiveHello) {
+                BasicText(
+                    "Arcos üdvözlés (ránézéskor köszön hanggal): " + if (proactiveFace) "BE" else "KI",
+                    style = TextStyle(color = if (proactiveFace) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                    modifier = Modifier.clickable { proactiveFace = !proactiveFace; settings.proactiveFaceGreeting = proactiveFace }.padding(vertical = 6.dp),
+                )
+                BasicText(
+                    "Reggeli értesítés (07:30, naponta egyszer): " + if (proactiveMorning) "BE" else "KI",
+                    style = TextStyle(color = if (proactiveMorning) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                    modifier = Modifier.clickable {
+                        proactiveMorning = !proactiveMorning
+                        settings.proactiveMorning = proactiveMorning
+                        if (proactiveMorning) GreetingScheduler.scheduleIfEnabled(ctx) else GreetingScheduler.cancel(ctx)
+                    }.padding(vertical = 6.dp),
+                )
+                if (proactiveMorning && !ReminderScheduler.canScheduleExactAlarms(ctx)) BasicText(
+                    "Figyelem: a pontos jelzés engedélye nincs megadva, ezért a reggeli értesítés késhet. " +
+                        "Engedélyezd a rendszerbeállításokban (Jelzések és emlékeztetők).",
+                    style = TextStyle(color = Color(0xFFFFD27C), fontSize = 13.sp),
+                )
+                BasicText(
+                    "Feladatok említése a köszönésben: " + if (proactiveTaskMention) "BE" else "KI",
+                    style = TextStyle(color = if (proactiveTaskMention) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                    modifier = Modifier.clickable { proactiveTaskMention = !proactiveTaskMention; settings.proactiveTaskMention = proactiveTaskMention }.padding(vertical = 6.dp),
+                )
+                BasicText("Csendes órák: 23:00–05:00 (éjszaka nem szólal meg hanggal)", style = label)
+                BasicText("Ma ennyiszer köszönt hanggal: $initiativesToday/3", style = label)
+            }
             BasicText(
                 "Ébresztő szó („Hé, Szem”, amíg az app nyitva van figyel): " + if (wake) "BE" else "KI",
                 style = TextStyle(color = if (wake) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
@@ -1497,10 +1559,23 @@ class MainActivity : ComponentActivity() {
         startTracking()
         vm.applyWake(micGranted)
         vm.speakDueReminders()
+        // Reggeli értesítésről megnyitva: a beköszönés szövegét kimondja (egyszer, naponta max egyszer).
+        val morningText = intent?.getStringExtra(GreetingScheduler.EXTRA_MORNING_TEXT).orEmpty()
+        if (morningText.isNotBlank()) {
+            intent?.removeExtra(GreetingScheduler.EXTRA_MORNING_TEXT)
+            vm.speakMorningGreeting(morningText)
+        }
+        // Idempotens biztonsági háló: az ébresztő app-frissítés után is be legyen állítva.
+        GreetingScheduler.scheduleIfEnabled(this)
         val sm = getSystemService(android.hardware.SensorManager::class.java)
         sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let {
             sm.registerListener(shakeListener, it, android.hardware.SensorManager.SENSOR_DELAY_UI)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
     }
 
     override fun onPause() {

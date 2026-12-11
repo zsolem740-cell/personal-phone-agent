@@ -425,6 +425,47 @@ class Memory(context: Context) {
         prefs.edit().putString("tasks_greet_day", todayString()).apply()
     }
 
+    /* ---------- magától kezdeményezés (csak SharedPreferences-állapot, séma változatlan) ---------- */
+
+    /** Ma hány hangos kezdeményezés volt már (arcos üdvözlés + reggeli beköszönés együtt). */
+    fun initiativesToday(): Int = synchronized(lock) {
+        if (prefs.getString("initiatives_day", "") != todayString()) 0
+        else prefs.getInt("initiatives_count", 0)
+    }
+
+    /** Hány perce volt az utolsó hangos kezdeményezés; Int.MAX_VALUE, ha ma még nem volt. */
+    fun minutesSinceLastInitiative(): Int = synchronized(lock) {
+        val ts = prefs.getLong("last_initiative_ts", 0L)
+        if (ts <= 0L) Int.MAX_VALUE
+        else ((System.currentTimeMillis() - ts) / 60_000L).coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    /** Hangos kezdeményezés rögzítése (napi számláló + időpont + szöveg). */
+    fun markInitiative(text: String) = synchronized(lock) {
+        val today = todayString()
+        val count = if (prefs.getString("initiatives_day", "") == today) prefs.getInt("initiatives_count", 0) else 0
+        prefs.edit()
+            .putString("initiatives_day", today)
+            .putInt("initiatives_count", count + 1)
+            .putLong("last_initiative_ts", System.currentTimeMillis())
+            .putString("last_greeting_text", text.take(200))
+            .apply()
+    }
+
+    /** Az utoljára kimondott beköszönés szövege (aznapi ismétlés-szűréshez). */
+    fun lastGreetingText(): String = synchronized(lock) {
+        prefs.getString("last_greeting_text", "").orEmpty()
+    }
+
+    /** Ma már kimondta-e a társ a reggeli beköszönést az app megnyitásakor. */
+    fun morningGreetedToday(): Boolean = synchronized(lock) {
+        prefs.getString("morning_greet_day", "") == todayString()
+    }
+
+    fun markMorningGreeted() = synchronized(lock) {
+        prefs.edit().putString("morning_greet_day", todayString()).apply()
+    }
+
     /** A promptba kerülő rövid, szűrt feladatlista (mai + lejárt, max 5). */
     fun tasksPromptText(): String = synchronized(lock) {
         val list = todayTasks()
