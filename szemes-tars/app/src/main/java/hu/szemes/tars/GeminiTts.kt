@@ -23,11 +23,18 @@ class GeminiTts(private val settings: Settings) {
 
     class Audio(val pcm: ByteArray, val rate: Int)
 
-    suspend fun synth(text: String): Audio = withContext(Dispatchers.IO) {
+    /**
+     * Beszédszintézis. A style egy magyar stílusutasítás (pl. VoiceStyle.stylePrompt);
+     * ha meg van adva, a kérés szövege elé kerül kettősponttal ("Beszélj ... hangon: <szöveg>"),
+     * amit a Gemini TTS stílusutasításként értelmez, és nem mond ki. Üres stílusnál
+     * a hívás pontosan úgy működik, mint eddig.
+     */
+    suspend fun synth(text: String, style: String? = null): Audio = withContext(Dispatchers.IO) {
         val key = settings.apiKey
         require(key.isNotBlank()) { "Nincs API-kulcs" }
+        val requestText = if (style.isNullOrBlank()) text else style.trim() + " " + text
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", requestText)))))
             .put(
                 "generationConfig",
                 JSONObject()

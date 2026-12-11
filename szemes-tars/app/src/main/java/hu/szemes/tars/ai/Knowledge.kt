@@ -3,6 +3,7 @@ package hu.szemes.tars
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 
 /**
  * A társ beprogramozott tudásbázisa Zsolt életéről (emlékek, képek, baráti kör, szokások,
@@ -71,6 +72,23 @@ object Knowledge {
     /** A nem üres bejegyzések száma (naplózáshoz, személyes adat nélkül). */
     fun entryCount(): Int {
         return current.values.sumOf { it.size }
+    }
+
+    /**
+     * Ha a válasz egy saját történetet mesél el, a történet "mod" mezője.
+     * A történet címének előfordulását keressük a szövegben (a címek egyediek);
+     * ha a modell a címet nem írja ki szó szerint, null-t adunk, és a hangkarakter
+     * a válasz hangulatából dől el.
+     */
+    fun storyModFor(text: String): String? {
+        val stories = current[STORY_KEY] ?: return null
+        val lower = text.lowercase(Locale.forLanguageTag("hu-HU"))
+        for (entry in stories) {
+            val title = entry["cim"].orEmpty()
+            if (title.length < 4) continue
+            if (lower.contains(title.lowercase(Locale.forLanguageTag("hu-HU")))) return entry["mod"]
+        }
+        return null
     }
 
     private fun parse(text: String): Map<String, List<Map<String, String>>> {

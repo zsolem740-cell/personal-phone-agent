@@ -96,6 +96,11 @@ class Settings(context: Context) {
         get() = prefs.getFloat("tts_pitch", 1.0f)
         set(v) = prefs.edit().putFloat("tts_pitch", v).apply()
 
+    /** Hangkarakterek: a társ hangja a módhoz igazodik (játékos / bölcs / vagány). Alapból be. */
+    var voiceStyles: Boolean
+        get() = prefs.getBoolean("voice_styles", true)
+        set(v) = prefs.edit().putBoolean("voice_styles", v).apply()
+
     var geminiTts: Boolean
         get() = prefs.getBoolean("gemini_tts", false)
         set(v) = prefs.edit().putBoolean("gemini_tts", v).apply()
