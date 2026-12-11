@@ -25,6 +25,7 @@ class HybridBrain(
     init {
         DiagLog.init(context)
         Personality.init(context)
+        Knowledge.init(context)
     }
 
     @Volatile
@@ -117,3 +118,4 @@ class HybridBrain(
         }
     }
 }
+

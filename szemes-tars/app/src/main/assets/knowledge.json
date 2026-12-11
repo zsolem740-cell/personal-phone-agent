@@ -1,0 +1,63 @@
+{
+  "knowledge_version": "1.0",
+  "_megjegyzes": "Sablon - töltsd ki Zsolt adataival. Az '…' értékű mezőket a társ figyelmen kívül hagyja, tényként nem hivatkozik rájuk. Egy bejegyzés legfeljebb 200 karakter legyen. Pontos cím, jelszó, banki adat nem kerülhet bele.",
+  "emlekek": [
+    {
+      "cim": "…",
+      "tortenet": "…",
+      "datum": "…",
+      "kik": "…"
+    }
+  ],
+  "kepek": [
+    {
+      "leiras": "…",
+      "kik": "…",
+      "mikor": "…",
+      "hol": "…"
+    }
+  ],
+  "barati_kor": [
+    {
+      "nev": "…",
+      "kapcsolat": "…",
+      "mota": "…",
+      "kozos": "…"
+    }
+  ],
+  "szokasok": [
+    {
+      "szokas": "…",
+      "mikor": "…",
+      "megjegyzes": "…"
+    }
+  ],
+  "hobbi": [
+    {
+      "hobbi": "…",
+      "miota": "…",
+      "gyakorisag": "…"
+    }
+  ],
+  "munkahely": [
+    {
+      "munkahely": "…",
+      "munkarend": "…",
+      "megjegyzes": "…"
+    }
+  ],
+  "tervek": [
+    {
+      "terv": "…",
+      "hatarido": "…",
+      "lepesek": "…"
+    }
+  ],
+  "celok": [
+    {
+      "cel": "…",
+      "hatarido": "…",
+      "miert_fontos": "…"
+    }
+  ]
+}
