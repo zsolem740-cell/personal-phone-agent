@@ -417,12 +417,13 @@ class SpeechOutput(context: Context, private val settings: Settings) {
     suspend fun speak(text: String, mode: VoiceMode = VoiceMode.JATEKOS) = speakLock.withLock { speakInner(text, mode) }
 
     /** Gemini hanggal próbálkozik; true, ha sikerült a felolvasás. Hiba esetén false,
-     *  és a hívó a rendszerhangra esik vissza. A style csak stílusutasítás (lásd GeminiTts). */
-    private suspend fun tryGemini(text: String, style: String?): Boolean {
+     *  és a hívó a rendszerhangra esik vissza. A Gemini-hívásba csak a felolvasandó
+     *  szöveg kerül, stílusutasítás nélkül (a modell az utasítást is kimondaná). */
+    private suspend fun tryGemini(text: String): Boolean {
         if (!settings.geminiTts || settings.apiKey.isBlank()) return false
         return try {
             _note.value = "Gemini hang kéri: ${settings.geminiVoice}…"
-            val audio = withTimeout(20_000) { gemini.synth(text, style) }
+            val audio = withTimeout(20_000) { gemini.synth(text) }
             _note.value = "Gemini hang szól: ${settings.geminiVoice}"
             gemini.play(audio)
             true
@@ -439,14 +440,15 @@ class SpeechOutput(context: Context, private val settings: Settings) {
 
     private suspend fun speakInner(text: String, mode: VoiceMode) {
         if (settings.voiceStyles) {
-            // Rövid válasz: Gemini-hang stílusutasítással (a szűk keret miatt csak 200 karakterig).
-            // Hosszú válasz: a Gemini-hangot ki sem hívjuk, a rendszerhang szól a mód paramétereivel.
-            if (text.length <= VoiceStyle.GEMINI_MAX_CHARS && tryGemini(text, VoiceStyle.stylePrompt(mode))) return
+            // Rövid válasz: Gemini-hang, stílusutasítás NÉLKÜL (az utasítást a modell
+            // kimondaná a szöveg előtt). Hosszú válasz: a Gemini-hangot ki sem hívjuk,
+            // a rendszerhang szól a mód paramétereivel (a szűk keret védelmében).
+            if (text.length <= VoiceStyle.GEMINI_MAX_CHARS && tryGemini(text)) return
             speakSystem(text, mode)
             return
         }
-        // Hangkarakterek ki: a régi viselkedés, változatlanul (Gemini-hang stílus nélkül, majd rendszerhang).
-        if (tryGemini(text, null)) return
+        // Hangkarakterek ki: a régi viselkedés, változatlanul (Gemini-hang, majd rendszerhang).
+        if (tryGemini(text)) return
         speakSystem(text, mode)
     }
 

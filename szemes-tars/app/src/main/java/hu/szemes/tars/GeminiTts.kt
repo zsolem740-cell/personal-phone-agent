@@ -24,17 +24,17 @@ class GeminiTts(private val settings: Settings) {
     class Audio(val pcm: ByteArray, val rate: Int)
 
     /**
-     * Beszédszintézis. A style egy magyar stílusutasítás (pl. VoiceStyle.stylePrompt);
-     * ha meg van adva, a kérés szövege elé kerül kettősponttal ("Beszélj ... hangon: <szöveg>"),
-     * amit a Gemini TTS stílusutasításként értelmez, és nem mond ki. Üres stílusnál
-     * a hívás pontosan úgy működik, mint eddig.
+     * Beszédszintézis. A kérésbe pontosan a felolvasandó szöveg kerül, semmi más:
+     * a Gemini TTS-modell mindent kimond, amit a kérés szövegeként kap, ezért
+     * stílusutasítást SOHA nem szabad a szöveg elé fűzni (a 2026-12-11-i hiba:
+     * a "Beszélj ... hangon:" előtagot a modell felolvasta a történet előtt).
+     * A módok közti különbséget a rendszerhang tempó/hangmagasság szorzói adják.
      */
-    suspend fun synth(text: String, style: String? = null): Audio = withContext(Dispatchers.IO) {
+    suspend fun synth(text: String): Audio = withContext(Dispatchers.IO) {
         val key = settings.apiKey
         require(key.isNotBlank()) { "Nincs API-kulcs" }
-        val requestText = if (style.isNullOrBlank()) text else style.trim() + " " + text
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", requestText)))))
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
             .put(
                 "generationConfig",
                 JSONObject()

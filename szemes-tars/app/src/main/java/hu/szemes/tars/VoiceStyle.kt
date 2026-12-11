@@ -1,15 +1,21 @@
 package hu.szemes.tars
 
 /**
- * A társ három hangkaraktere (módja): ugyanaz a fő hang szólal meg, csak a tempó,
- * a hangmagasság (rendszerhang) és a stílusutasítás (Gemini-hang) tér el módonként.
- * A módot a társ választja a helyzetből; a hangkarakter sosem önálló személyiség.
+ * A társ három hangkaraktere (módja): ugyanaz a fő hang szólal meg, csak a tempó
+ * és a hangmagasság (rendszerhang) tér el módonként. A módot a társ választja
+ * a helyzetből; a hangkarakter sosem önálló személyiség.
+ *
+ * A Gemini-hanghoz NEM tartozik stílusutasítás: a 2026-12-11-i telefonos teszt
+ * megmutatta, hogy a Gemini TTS-modell a szöveg elé fűzött "Beszélj ... hangon:"
+ * utasítást is kimondja a válasz előtt. Ezért a Gemini-hívásba csak a
+ * felolvasandó szöveg kerül; a módok közti különbséget a rendszerhang
+ * tempó/hangmagasság szorzói adják.
  */
 enum class VoiceMode { JATEKOS, BOLCS, VAGANY }
 
 object VoiceStyle {
 
-    /** Gemini-hang csak ilyen hosszú (vagy rövidebb) válasznál kap stílusutasítást,
+    /** Gemini-hang csak ilyen hosszú (vagy rövidebb) válasznál szólal meg,
      *  hogy a szűk Gemini TTS-keret ne fogyjon el egy beszélgetés alatt. */
     const val GEMINI_MAX_CHARS = 200
 
@@ -32,24 +38,6 @@ object VoiceStyle {
 
     /** A módhoz igazított rendszerhang-hangmagasság (0,5–2,0 közé szorítva). */
     fun pitchFor(base: Float, mode: VoiceMode): Float = (base * pitchMult(mode)).coerceIn(0.5f, 2.0f)
-
-    /**
-     * Magyar stílusutasítás a Gemini TTS-nek. A kettőspont után jön a felolvasandó szöveg;
-     * a Gemini TTS a kettőspont előtti részt stílusutasításként értelmezi, nem mondja ki.
-     * (Telefonon ellenőrizendő: az utasítás szövege nem hallatszódhat a felolvasásban.)
-     */
-    fun stylePrompt(mode: VoiceMode): String = when (mode) {
-        VoiceMode.JATEKOS ->
-            "Beszélj kíváncsi, barátságos és természetes magyar hangon, mintha egy érdekes dologra " +
-                "csodálkoznál rá. Legyen élénk a hanglejtésed, de ne kapkodj, és maradj közvetlen, könnyed stílusban:"
-        VoiceMode.BOLCS ->
-            "Beszélj lassabb, higgadt, nyugodt és figyelmes magyar hangon. Tarts rövid, természetes " +
-                "szüneteket, a mondatok végén finoman ejtsd le a hangsúlyt, és ne használj túlzott " +
-                "lelkesedést vagy gépies felolvasást:"
-        VoiceMode.VAGANY ->
-            "Beszélj laza, baráti és játékos magyar hangon, mint egy jófej haver a beszélgetésben. " +
-                "Legyen mozgékony a tónusod, de mondd ki tisztán és érthetően a szavakat, kapkodás és gúny nélkül:"
-    }
 
     /** A történet "mod" mezőjének értéke -> hangkarakter; érvénytelen értékre null. */
     fun fromStoryMod(mod: String?): VoiceMode? = when (mod) {
