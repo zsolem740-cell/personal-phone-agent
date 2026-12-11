@@ -48,18 +48,23 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -1376,21 +1381,52 @@ private fun String.norm(): String {
     return s
 }
 
-/** Egy összecsukható beállítás-szekció fejléce (cím + rövid állapot + nyitásjel). */
+/** Ikon körben, a szekció accent színének halvány hátterével (kártyás fejléc). */
 @Composable
-private fun SectionHeader(title: String, summary: String, open: Boolean, onToggle: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable { onToggle() }.padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+private fun IconCircle(icon: String, accent: Color) {
+    Box(
+        modifier = Modifier.width(48.dp).height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(accent.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center,
     ) {
-        BasicText(
-            (if (open) "▾ " else "▸ ") + title,
-            style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 17.sp),
-        )
-        if (summary.isNotBlank()) BasicText(
-            summary,
-            style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
-        )
+        BasicText(icon, style = TextStyle(fontSize = 24.sp))
+    }
+}
+
+/** Egy összecsukható beállítás-szekció fejléce kártya formában (ikon körben + cím + alcím + állapot + nyíl). */
+@Composable
+private fun SectionHeader(icon: String, accent: Color, title: String, subtitle: String, summary: String, open: Boolean, onToggle: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF101418))
+            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .clickable { onToggle() }
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconCircle(icon, accent)
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                BasicText(
+                    title,
+                    style = TextStyle(color = Color.White, fontSize = 18.sp),
+                )
+                BasicText(
+                    subtitle,
+                    style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+                )
+            }
+            if (summary.isNotBlank()) BasicText(
+                summary,
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 13.sp),
+            )
+            BasicText(
+                if (open) "▾" else "›",
+                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 18.sp),
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
     }
 }
 
@@ -1475,29 +1511,72 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             if (voiceNote.isNotBlank() && qNorm.isBlank()) {
                 BasicText(voiceNote, style = TextStyle(color = Color(0xFFFFD27C), fontSize = 14.sp))
             }
-            Box(Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp)) {
+            BasicText(
+                "Beállítások",
+                style = TextStyle(color = Color(0xFF7CE7F4), fontSize = 28.sp),
+            )
+            BasicText(
+                "Személyre szabás • Teljes kontroll",
+                style = TextStyle(color = Color(0xFF7CE7F4).copy(alpha = 0.7f), fontSize = 14.sp),
+            )
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF101418)).border(1.dp, Color(0xFF4DD0E1).copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(12.dp)) {
                 BasicTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (query.isEmpty()) BasicText(
-                    "Keresés a beállításokban…",
+                    "🔍 Keresés a beállításokban…",
                     style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp),
                 )
             }
-            if (rowMatch("súgó segítség mit tud társ")) BasicText(
-                "Súgó — mit tud a társ? (koppints)",
-                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
-                modifier = Modifier.clickable { showHelp = true }.padding(vertical = 6.dp),
-            )
+            if (rowMatch("súgó segítség mit tud társ")) Box(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF101418))
+                    .border(1.dp, Color(0xFF4DD0E1).copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .clickable { showHelp = true }
+                    .padding(14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconCircle("❓", Color(0xFF4DD0E1))
+                    Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                        BasicText(
+                            "Súgó — mit tud a társ?",
+                            style = TextStyle(color = Color.White, fontSize = 18.sp),
+                        )
+                        BasicText(
+                            "Gyors válaszok, tippek",
+                            style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFF4DD0E1), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        BasicText(
+                            "Koppints",
+                            style = TextStyle(color = Color(0xFF7CE7F4), fontSize = 13.sp),
+                        )
+                    }
+                    BasicText(
+                        "›",
+                        style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 18.sp),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
             if (qNorm.isNotBlank() && !secMatch("társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás hang gemini hang rendszerhang sebesség hangmagasság agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek feladatok emlékeztetők feladatkövetés értesítések olvasása messenger whatsapp viber sms gmail telefon rendszer adatvédelem diagnosztikai napló")) BasicText(
                 "Nincs ilyen beállítás",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp),
             )
             if (secMatch("társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás")) {
                 SectionHeader(
+                    icon = "⚡",
+                    accent = Color(0xFF7CFFB2),
                     title = "Társ",
+                    subtitle = "A társad személyisége és viselkedése",
                     summary = "beköszönés " + if (proactiveHello) "BE" else "KI",
                     open = secOpen(1, "társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás"),
                     onToggle = { toggleSection(1) },
@@ -1607,7 +1686,10 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
             if (secMatch("hang gemini hang rendszerhang sebesség hangmagasság")) {
                 SectionHeader(
+                    icon = "📡",
+                    accent = Color(0xFF6FB7FF),
                     title = "Hang",
+                    subtitle = "Hangbeállítások és hangerő",
                     summary = "hang: " + if (gTts) "Gemini" else "rendszer",
                     open = secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság"),
                     onToggle = { toggleSection(2) },
@@ -1696,7 +1778,10 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
             if (secMatch("agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés")) {
                 SectionHeader(
+                    icon = "☁️",
+                    accent = Color(0xFFB388FF),
                     title = "Agyak és API-kulcsok",
+                    subtitle = "Külső szolgáltatások és AI motorok",
                     summary = if (keysDirty) "⚠ nincs mentve" else if (key.isBlank()) "Gemini-kulcs hiányzik" else "beállítva",
                     open = secOpen(3, "agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés"),
                     onToggle = { toggleSection(3) },
@@ -1794,7 +1879,10 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
             if (secMatch("beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek")) {
                 SectionHeader(
+                    icon = "🗄️",
+                    accent = Color(0xFF4DD0C4),
                     title = "Beszélgetés és memória",
+                    subtitle = "Előzmények és emlékezet",
                     summary = "${facts.size} jegyzet · ${episodes.size} beszélgetés",
                     open = secOpen(4, "beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek"),
                     onToggle = { toggleSection(4) },
@@ -1861,7 +1949,10 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
             if (secMatch("feladatok emlékeztetők feladatkövetés")) {
                 SectionHeader(
+                    icon = "🏷️",
+                    accent = Color(0xFFFFA726),
                     title = "Feladatok és emlékeztetők",
+                    subtitle = "Teendők és időzítők",
                     summary = if (remindTasks) "BE · " + tasks.count { !it.done } + " aktív" else "KI",
                     open = secOpen(5, "feladatok emlékeztetők feladatkövetés"),
                     onToggle = { toggleSection(5) },
@@ -1909,7 +2000,10 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
             if (secMatch("értesítések olvasása messenger whatsapp viber sms gmail telefon")) {
                 SectionHeader(
+                    icon = "📊",
+                    accent = Color(0xFFFFD54F),
                     title = "Értesítések",
+                    subtitle = "Értesítések és figyelmeztetések",
                     summary = if (readNotif) "BE · " + notifs.size + " értesítés" else "KI",
                     open = secOpen(6, "értesítések olvasása messenger whatsapp viber sms gmail telefon"),
                     onToggle = { toggleSection(6) },
@@ -1971,7 +2065,10 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
             if (secMatch("rendszer adatvédelem diagnosztikai napló")) {
                 SectionHeader(
+                    icon = "🔄",
+                    accent = Color(0xFF90A4AE),
                     title = "Rendszer",
+                    subtitle = "Alkalmazás és eszköz beállítások",
                     summary = "",
                     open = secOpen(7, "rendszer adatvédelem diagnosztikai napló"),
                     onToggle = { toggleSection(7) },
