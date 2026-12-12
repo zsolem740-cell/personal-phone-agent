@@ -1,0 +1,62 @@
+name: Szemes tars checks
+
+on:
+  pull_request:
+    paths:
+      - "szemes-tars/**"
+      - "CLAUDE.md"
+      - ".claude/**"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: szemes-tars-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: szemes-tars
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Run unit tests
+        run: gradle testReleaseUnitTest --no-daemon
+
+      - name: Run policy guard
+        working-directory: .
+        env:
+          APPROVAL_TEXT: >-
+            ${{ github.event.pull_request.title }}
+            ${{ github.event.pull_request.body }}
+        run: |
+          git diff --name-only "origin/${{ github.base_ref }}...HEAD" > /tmp/changed.txt
+          cat /tmp/changed.txt
+          python3 szemes-tars/tools/policy_guard.py \
+            --changed-files /tmp/changed.txt \
+            --approval-text "$APPROVAL_TEXT"
+
+      - name: Run policy guard negative tests
+        run: python3 tools/test_policy_guard_negative.py
+
+      - name: Run Android lint
+        run: gradle lintRelease --no-daemon
