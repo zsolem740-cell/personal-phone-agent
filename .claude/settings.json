@@ -1,0 +1,39 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/szemes-tars/tools/hook_guard.py",
+              "pre-tool-use"
+            ],
+            "command": "python3",
+            "onFailure": "block",
+            "statusMessage": "Védett fájlok ellenőrzése",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "Write|Edit|NotebookEdit|Bash"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/szemes-tars/tools/hook_guard.py",
+              "stop"
+            ],
+            "command": "python3",
+            "onFailure": "block",
+            "statusMessage": "Lezárás előtti ellenőrzés",
+            "timeout": 60,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}

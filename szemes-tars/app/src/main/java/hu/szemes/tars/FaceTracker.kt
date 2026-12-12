@@ -1,7 +1,9 @@
 package hu.szemes.tars
 
+import android.annotation.SuppressLint
 import androidx.activity.ComponentActivity
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.ui.geometry.Offset
@@ -38,6 +40,8 @@ class FaceTracker(private val activity: ComponentActivity) {
     private var lastRun = 0L
     private var lastSeen = 0L
 
+    @SuppressLint("UnsafeOptInUsageError")
+    @OptIn(ExperimentalGetImage::class)
     fun start() {
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({

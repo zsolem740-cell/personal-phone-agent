@@ -53,28 +53,28 @@ object FactRules {
 
     /** A két jegyzet ugyanarról a tárgyról szól-e (azonos ismert név vagy legalább 2 közös tartalmi szó). */
     fun sameSubject(a: String, b: String): Boolean {
-    val na = norm(a)
-    val nb = norm(b)
+        val na = norm(a)
+        val nb = norm(b)
         if (KNOWN_NAMES.any { na.contains(it) && nb.contains(it) }) return true
-    val common = contentWords(a).intersect(contentWords(b))
+        val common = contentWords(a).intersect(contentWords(b))
         return common.size >= 2
     }
 
     /** Szám + utána álló szó párok egy jegyzetből (pl. "77 éves" -> (77, "éves")). */
     fun numberPairs(text: String): List<Pair<Int, String>> {
-    val out = ArrayList<Pair<Int, String>>()
-    val re = Regex("(\\d+)\\s+([a-záéíóöőúüű]+)")
+        val out = ArrayList<Pair<Int, String>>()
+        val re = Regex("(\\d+)\\s+([a-záéíóöőúüű]+)")
         for (m in re.findAll(norm(text))) {
-        val n = m.groupValues[1].toIntOrNull() ?: continue
-        out += n to m.groupValues[2]
+            val n = m.groupValues[1].toIntOrNull() ?: continue
+            out += n to m.groupValues[2]
         }
         return out
     }
 
     /** Életkor-ellentmondás? Ha az új életkor kisebb a réginél: igen. Ha nagyobb: nem (az idő telt el). */
     fun ageConflict(oldText: String, newText: String): Boolean? {
-    val oldAge = numberPairs(oldText).firstOrNull { it.second == "éves" }?.first
-    val newAge = numberPairs(newText).firstOrNull { it.second == "éves" }?.first
+        val oldAge = numberPairs(oldText).firstOrNull { it.second == "éves" }?.first
+        val newAge = numberPairs(newText).firstOrNull { it.second == "éves" }?.first
         if (oldAge == null || newAge == null || oldAge == newAge) return null
         return newAge < oldAge
     }
@@ -82,48 +82,48 @@ object FactRules {
     /** Két jegyzet ellentmond-e egymásnak (csak egyértelmű, szabályalapú esetekben jelez). */
     fun conflictsWith(oldText: String, newText: String): Boolean {
         if (!sameSubject(oldText, newText)) return false
-    val oldN = norm(oldText)
-    val newN = norm(newText)
+        val oldN = norm(oldText)
+        val newN = norm(newText)
         // A dedup-szabályok alá eső esetek nem ellentmondások.
         if (oldN == newN || (newN.length >= 8 && oldN.contains(newN)) || (oldN.length >= 8 && newN.contains(oldN))) return false
         // Életkor: külön szabály (kisebb = ellentmondás, nagyobb = csendes frissítés).
         ageConflict(oldText, newText)?.let { return it }
         // Szám-ellentmondás ugyanannál a szónál (pl. "2 kutyája" vs "1 kutyája").
-    val oldNums = numberPairs(oldText)
-    val newNums = numberPairs(newText)
+        val oldNums = numberPairs(oldText)
+        val newNums = numberPairs(newText)
         for ((n1, w1) in oldNums) {
-        for ((n2, w2) in newNums) {
-            if (w1 == w2 && n1 != n2) return true
-        }
+            for ((n2, w2) in newNums) {
+                if (w1 == w2 && n1 != n2) return true
+            }
         }
         // Tagadás: ugyanaz az ige egyszer állítva, egyszer tagadva.
         for (stem in VERB_STEMS) {
-        val oldNeg = oldN.contains("nem $stem") || oldN.contains("soha $stem") || oldN.contains("nincs $stem")
-        val newNeg = newN.contains("nem $stem") || newN.contains("soha $stem") || newN.contains("nincs $stem")
-        val oldPos = Regex("(^|[^a-záéíóöőúüű])$stem([^a-záéíóöőúüű]|$)").containsMatchIn(oldN) && !oldNeg
-        val newPos = Regex("(^|[^a-záéíóöőúüű])$stem([^a-záéíóöőúüű]|$)").containsMatchIn(newN) && !newNeg
-        if ((oldNeg && newPos) || (oldPos && newNeg)) return true
+            val oldNeg = oldN.contains("nem $stem") || oldN.contains("soha $stem") || oldN.contains("nincs $stem")
+            val newNeg = newN.contains("nem $stem") || newN.contains("soha $stem") || newN.contains("nincs $stem")
+            val oldPos = Regex("(^|[^a-záéíóöőúüű])$stem([^a-záéíóöőúüű]|$)").containsMatchIn(oldN) && !oldNeg
+            val newPos = Regex("(^|[^a-záéíóöőúüű])$stem([^a-záéíóöőúüű]|$)").containsMatchIn(newN) && !newNeg
+            if ((oldNeg && newPos) || (oldPos && newNeg)) return true
         }
         if ((oldN.contains("nincs") && newN.contains(" van ")) || (newN.contains("nincs") && oldN.contains(" van "))) {
-        if (contentWords(oldText).intersect(contentWords(newText)).size >= 2) return true
+            if (contentWords(oldText).intersect(contentWords(newText)).size >= 2) return true
         }
         // Antonima-párok (csak egyértelműek).
-    val oldWords = contentWords(oldText)
-    val newWords = contentWords(newText)
+        val oldWords = contentWords(oldText)
+        val newWords = contentWords(newText)
         for ((w1, w2) in ANTONYMS) {
-        if ((w1 in oldWords && w2 in newWords) || (w2 in oldWords && w1 in newWords)) return true
+            if ((w1 in oldWords && w2 in newWords) || (w2 in oldWords && w1 in newWords)) return true
         }
         // Állatfajta: ugyanaz az állat, két különböző fajta.
-    val oldBreed = BREEDS.intersect(oldWords)
-    val newBreed = BREEDS.intersect(newWords)
+        val oldBreed = BREEDS.intersect(oldWords)
+        val newBreed = BREEDS.intersect(newWords)
         if (oldBreed.isNotEmpty() && newBreed.isNotEmpty() && oldBreed != newBreed) return true
         return false
     }
 
     /** Egy feloldott (mindkettő igaz) pár kulcsa: a két normalizált szöveg rendezve. */
     fun pairKey(a: String, b: String): String {
-    val x = norm(a)
-    val y = norm(b)
+        val x = norm(a)
+        val y = norm(b)
         return if (x <= y) "$x|$y" else "$y|$x"
     }
 
@@ -140,5 +140,5 @@ object FactRules {
         if (e == n || (n.length >= 8 && e.contains(n))) return DedupDecision.KNOWN
         if (e.length >= 8 && n.contains(e)) return DedupDecision.MERGE
         return DedupDecision.NEW
-        }
+    }
 }
