@@ -190,7 +190,7 @@ class LocalCommandsTest {
         assertEquals(1, fake.calls.size)
         assertEquals("add_task", fake.calls[0].first)
         val title = fake.calls[0].second.optString("title")
-        assertTrue(title.contains("hívjam fel andit"))
+        assertTrue(title.contains("hívjam fel annát"))
         val dueText = fake.calls[0].second.optString("due")
         assertTrue(dueText.isNotBlank())
         val due = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.forLanguageTag("hu-HU")).parse(dueText)

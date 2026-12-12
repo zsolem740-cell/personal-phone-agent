@@ -11,58 +11,63 @@ import org.junit.Test
  */
 class FactRulesTest {
 
+    /** Kitalált ismert nevek, ahogy a privát beszélőlista adná őket. */
+    private val knownNames = listOf("Péter", "János", "Buksi")
+
+    private fun conflicts(a: String, b: String) = FactRules.conflictsWith(a, b, knownNames)
+
     // ---------- ellentmondás-felismerés ----------
 
     @Test
     fun antonimaRendOrKatona() {
-        assertTrue(FactRules.conflictsWith("Péter rendőr.", "Péter katona."))
+        assertTrue(conflicts("Péter rendőr.", "Péter katona."))
     }
 
     @Test
     fun antonimaForditva() {
-        assertTrue(FactRules.conflictsWith("Péter katona.", "Péter rendőr."))
+        assertTrue(conflicts("Péter katona.", "Péter rendőr."))
     }
 
     @Test
     fun eletkorKisebbEllentmondas() {
-        assertTrue(FactRules.conflictsWith("Péter 77 éves.", "Péter 76 éves."))
+        assertTrue(conflicts("Péter 77 éves.", "Péter 76 éves."))
     }
 
     @Test
     fun eletkorNagyobbNemEllentmondas() {
         // Eltelt az idő: csendes frissítés, nem ellentmondás.
-        assertFalse(FactRules.conflictsWith("Péter 77 éves.", "Péter 78 éves."))
+        assertFalse(conflicts("Péter 77 éves.", "Péter 78 éves."))
     }
 
     @Test
     fun eletkorAzonosNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Péter 77 éves.", "Péter 77 éves."))
+        assertFalse(conflicts("Péter 77 éves.", "Péter 77 éves."))
     }
 
     @Test
     fun szamEllentmondas() {
-        assertTrue(FactRules.conflictsWith("a gazdának 2 kutyája van.", "a gazdának 1 kutyája van."))
+        assertTrue(conflicts("a gazdának 2 kutyája van.", "a gazdának 1 kutyája van."))
     }
 
     @Test
     fun tagadasEllentmondas() {
-        assertTrue(FactRules.conflictsWith("Péter szereti a dödölét.", "Péter nem szereti a dödölét."))
+        assertTrue(conflicts("Péter szereti a dödölét.", "Péter nem szereti a dödölét."))
     }
 
     @Test
     fun allatfajtaEllentmondas() {
-        assertTrue(FactRules.conflictsWith("Buksi maltipoo.", "Buksi baltico."))
+        assertTrue(conflicts("Buksi maltipoo.", "Buksi baltico."))
     }
 
     @Test
     fun szinonimaNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Péter rendőrként dolgozik.", "Péter járőrként dolgozik."))
+        assertFalse(conflicts("Péter rendőrként dolgozik.", "Péter járőrként dolgozik."))
     }
 
     @Test
     fun bovitesNemEllentmondas() {
         assertFalse(
-            FactRules.conflictsWith(
+            conflicts(
                 "Péter kedvenc étele a dödöle.",
                 "Péter kedvenc étele a dödöle, főleg tejföllel."
             )
@@ -72,7 +77,7 @@ class FactRulesTest {
     @Test
     fun reszszovegNemEllentmondas() {
         assertFalse(
-            FactRules.conflictsWith(
+            conflicts(
                 "Péter kedvenc étele a dödöle, főleg tejföllel.",
                 "Péter kedvenc étele a dödöle."
             )
@@ -81,17 +86,17 @@ class FactRulesTest {
 
     @Test
     fun kulonbozoTargyNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Péter rendőr.", "János katona."))
+        assertFalse(conflicts("Péter rendőr.", "János katona."))
     }
 
     @Test
     fun fuggetlenTenylekUgyanArrolNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Péter rendőr.", "Péter Xboxon játszik."))
+        assertFalse(conflicts("Péter rendőr.", "Péter Xboxon játszik."))
     }
 
     @Test
     fun pontosEgyezesNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Péter rendőr.", "Péter rendőr."))
+        assertFalse(conflicts("Péter rendőr.", "Péter rendőr."))
     }
 
     // ---------- dedup-döntés ----------
@@ -137,7 +142,7 @@ class FactRulesTest {
         )
         assertEquals(
             FactRules.DedupDecision.NEW,
-            FactRules.dedupDecision("Buksi jó.", "Buksi jó kutya.")
+            FactRules.dedupDecision("Pici jó.", "Pici jó kutya.")
         )
     }
 }

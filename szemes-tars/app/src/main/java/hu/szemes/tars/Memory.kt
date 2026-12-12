@@ -151,7 +151,7 @@ class Memory(context: Context) {
         var bestScore = -1
         for (r in rows) {
             if (FactRules.pairKey(r.text, newFact) in resolvedPairs()) continue
-            if (!FactRules.conflictsWith(r.text, newFact)) continue
+            if (!FactRules.conflictsWith(r.text, newFact, knownNames())) continue
             val score = FactRules.contentWords(r.text).intersect(FactRules.contentWords(newFact)).size
             if (score >= bestScore) {
                 bestScore = score
@@ -170,7 +170,7 @@ class Memory(context: Context) {
                 val b = rows[j]
                 if (FactRules.pairKey(a.text, b.text) in resolvedPairs()) continue
                 // A később frissített jegyzet az "új" (az életkor-szabály így működik).
-                if (FactRules.conflictsWith(a.text, b.text)) return@synchronized Conflict(a.id, a.text, b.text)
+                if (FactRules.conflictsWith(a.text, b.text, knownNames())) return@synchronized Conflict(a.id, a.text, b.text)
             }
         }
         null
@@ -189,8 +189,7 @@ class Memory(context: Context) {
             return@synchronized AddResult.Saved()
         }
         holdPending(c, f)
-        val subject = FactRules.KNOWN_NAMES.firstOrNull { FactRules.norm(c.oldText).contains(it) || FactRules.norm(f).contains(it) }.orEmpty()
-        DiagLog.add(if (subject.isNotBlank()) "ellentmondás találva: $subject" else "ellentmondás találva")
+        DiagLog.add("ellentmondás találva")
         AddResult.ConflictHeld(c.oldText, f)
     }
 
