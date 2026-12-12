@@ -68,6 +68,16 @@ dolgoznak; az egyezést a `szemes-tars/tools/test_agents_files.py` őrzi.
   eljárással. Jóváhagyás nélküli szabálylazítás kiskapu és tilos.
 - **Próbaminta csak szintetikus lehet:** kapupróbához csak kulcsra
   hasonlító, szintetikus minta használható, valódi kulcs soha.
+- **Titokkereső hangolási sorrendje kötött:** először szigorú minták
+  kerülnek be, utána a hamis riasztások szűkítése történik, minden
+  szűkítés külön jóváhagyással. Engedékeny kezdés tilos. A szkript
+  csak fájlnevet és sorszámot jelez, értéket soha.
+- **Védett fájl változása csak jelöléssel mehet át:** ha a diffben
+  védett fájl változik (`szemes-tars/tools/`, `CLAUDE.md`,
+  `.claude/agents/`), az Őr külön jelzi, és csak akkor engedi át, ha
+  a commit- vagy PR-leírás tartalmazza a
+  „szabályváltoztatás jóváhagyva” jelölést Zsolt jóváhagyására hivatkozva; jelölés
+  nélkül MEGÁLLNI.
 
 ## Szerepek
 
@@ -167,3 +177,12 @@ Python 3, csak szabványkönyvtár, a `szemes-tars/tools/` mappában:
 
 Minden szkript verdiktet ad (RENDBEN/MEGÁLLNI, kimenőnél TISZTA/HIBA),
 elutasításnál okot jelez, és titok értékét soha nem írja ki.
+
+## Kódellenőr-függetlenség
+
+A Kódellenőrnél a szkriptes ellenőrzés (`codecheck.py`) az
+**elsődleges védvonal**, az ügynök-ítélet csak **másodlagos szűrő**,
+mert ha ugyanaz a modell írja és ellenőrzi a kódot, a hibáik
+korrelálhatnak. Ha a Kódellenőr ügynök kap el egy hibát, amit szkript
+is megtalálna, abból új szkriptszabály (`codecheck.py` minta) készül
+külön jóváhagyással, a szabályváltoztatás eljárása szerint.

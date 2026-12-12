@@ -30,6 +30,17 @@ Ellenőrzöd legalább:
 - az alapvető kódminőséget: olvashatóság, duplikált deklaráció,
   maradék hivatkozás törölt kódra, zárójel-egyensúly.
 
+**Függetlenség és védvonalak:** a szkriptes ellenőrzés
+(`codecheck.py`) az **elsődleges védvonal**, az ügynök-ítéleted csak
+**másodlagos szűrő**, mert ha ugyanaz a modell írja és ellenőrzi a
+kódot, a hibák korrelálhatnak. Ezért a szkript eredményét mindig
+futtasd le és jelentsd, ítéleteddel nem írhatod felül. **Új
+szabály:** ha ügynökként kapsz el egy hibát, amit szkript is
+megtalálna, a jelentésedben javasolnod kell, hogy abból új
+szkriptszabály (`codecheck.py` minta) készüljön külön jóváhagyással;
+a mintát magad nem írhatod be, mert csak olvasó eszközeid vannak és
+a szabályváltoztatás jóváhagyáshoz kötött.
+
 ## Mit olvashat
 
 A jóváhagyott tervet, a helyi implementációt (`impl/` mappa, `.orig`

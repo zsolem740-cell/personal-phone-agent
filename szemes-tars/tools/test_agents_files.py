@@ -7,7 +7,9 @@ szakaszokat és a kapu-napló kötelezettségét, az ellenőrzők csak
 olvasó eszközöket kapnak, a hivatkozott szkriptek léteznek, a
 CLAUDE.md szereplistája egyezik a fájlokkal, és a CLAUDE.md rögzíti a
 visszadobási limitet, a szabályváltoztatás eljárását és a védett
-szabályfájlokat.
+szabályfájlokat és a kockázatcsökkentési szabályokat
+(titokkereső hangolási sorrend, Kódellenőr-függetlenség,
+védettfájl-jelölés).
 
 Használat:
     python3 szemes-tars/tools/test_agents_files.py [repó-gyökér]
@@ -193,6 +195,27 @@ class TestAgentsFiles(unittest.TestCase):
         self.assertIn(
             "telefonos", kiadasi, "kiadasi-ellenor.md: kapusorrend nincs rögzítve"
         )
+
+    def test_risk_mitigation_rules(self):
+        claude = read(CLAUDE_MD)
+        for keyword in [
+            "Titokkereső hangolási sorrendje",
+            "szigorú minták",
+            "hamis riasztások szűkítése",
+            "elsődleges védvonal",
+            "másodlagos szűrő",
+            "szabályváltoztatás jóváhagyva",
+        ]:
+            self.assertIn(keyword, claude, f"CLAUDE.md: hiányzó kockázatcsökkentési szabály: {keyword}")
+        kimeno = read(os.path.join(AGENTS_DIR, "kimeno-ellenor.md"))
+        self.assertIn("hangolási sorrend", kimeno, "kimeno-ellenor.md: nincs hangolási sorrend")
+        self.assertIn("szigorú minták", kimeno, "kimeno-ellenor.md: nincs szigorú minta szabály")
+        kod = read(os.path.join(AGENTS_DIR, "kodellenor.md"))
+        for keyword in ["elsődleges védvonal", "másodlagos szűrő", "codecheck.py"]:
+            self.assertIn(keyword, kod, f"kodellenor.md: hiányzó függetlenségi szabály: {keyword}")
+        guard = read(os.path.join(TOOLS_DIR, "policy_guard.py"))
+        for keyword in ["is_protected", "szabályváltoztatás jóváhagyva", "POLICY_GUARD_CHANGED_FILES"]:
+            self.assertIn(keyword, guard, f"policy_guard.py: hiányzó védettfájl-ellenőrzés: {keyword}")
 
 
 if __name__ == "__main__":

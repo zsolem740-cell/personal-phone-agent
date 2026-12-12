@@ -7,9 +7,22 @@ A szkript a forrás: determinisztikusan dönt, verdiktet ad
 
 Használat:
     python3 szemes-tars/tools/policy_guard.py [útvonal ...]
+    python3 szemes-tars/tools/policy_guard.py \
+        --changed-files <fájl> --approval-text <szöveg> [útvonal ...]
 
 Útvonal nélkül a repó gyökerét ellenőrzi (a szkript helyéből
 számolva). Kilépési kód: 0 = RENDBEN, 1 = MEGÁLLNI.
+
+Védettfájl-ellenőrzés: ha a változott fájlok listája meg van adva
+(--changed-files paraméterrel vagy a POLICY_GUARD_CHANGED_FILES
+környezeti változóval, soronként egy repó-relatív útvonallal), az Őr
+külön jelzi a védett fájlok (szemes-tars/tools/, CLAUDE.md,
+.claude/agents/) változását. Ilyen változás csak akkor mehet át, ha
+a jóváhagyási szöveg (--approval-text paraméter vagy
+POLICY_GUARD_APPROVAL_TEXT környezeti változó, CI-ban a commit- vagy
+PR-leírás) tartalmazza a „szabályváltoztatás jóváhagyva” jelölést;
+jelölés nélkül a verdikt MEGÁLLNI. Lista nélkül ez az ellenőrzés nem
+fut, a többi tiltás ellenőrzése változatlan.
 """
 
 import os
@@ -48,6 +61,14 @@ SILENCE_EXTRAS = [
 MODE_NAMES = ["játékos" + "-kíváncsi", "bölcs" + "-nyugodt", "vagány" + "-humoros"]
 
 SKIP_DIRS = {".git", "build", ".gradle", "__pycache__", "node_modules"}
+
+# Védett szabályfájlok: csak jóváhagyott szabályváltoztatásnál
+# változhatnak, „szabályváltoztatás jóváhagyva” jelöléssel.
+PROTECTED_PREFIXES = ("szemes-tars/tools/", ".claude/agents/")
+APPROVAL_MARKERS = (
+    "szabályváltoztatás jóváhagyva",
+    "szabalyvaltoztatas jovahagyva",
+)
 TEXT_EXTENSIONS = {
     ".kt", ".kts", ".java", ".py", ".md", ".json", ".xml", ".yml", ".yaml",
     ".txt", ".properties", ".toml", ".gradle", ".sh",
@@ -102,14 +123,72 @@ def check_file(path, findings):
                 )
 
 
+def is_protected(path):
+    normalized = path.replace(os.sep, "/").strip()
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    if normalized == "CLAUDE.md" or normalized.endswith("/CLAUDE.md"):
+        return True
+    if normalized.startswith(PROTECTED_PREFIXES):
+        return True
+    return "/szemes-tars/tools/" in normalized or "/.claude/agents/" in normalized
+
+
+def check_changed_files(changed_list_path, approval_text, findings):
+    """Védett fájl változása csak jóváhagyási jelöléssel mehet át."""
+    try:
+        with open(changed_list_path, "r", encoding="utf-8") as handle:
+            changed = [line.strip() for line in handle if line.strip()]
+    except OSError:
+        findings.append(
+            (changed_list_path, 0, "a változott fájlok listája nem olvasható")
+        )
+        return
+    protected = [path for path in changed if is_protected(path)]
+    if not protected:
+        return
+    approval = (approval_text or "").lower()
+    if any(marker in approval for marker in APPROVAL_MARKERS):
+        return
+    for path in protected:
+        findings.append(
+            (
+                path,
+                0,
+                "védett szabályfájl változott „szabályváltoztatás "
+                "jóváhagyva” jelölés nélkül",
+            )
+        )
+
+
+def parse_args(argv):
+    paths = []
+    changed_list = os.environ.get("POLICY_GUARD_CHANGED_FILES") or None
+    approval_text = os.environ.get("POLICY_GUARD_APPROVAL_TEXT") or ""
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--changed-files" and index + 1 < len(argv):
+            changed_list = argv[index + 1]
+            index += 2
+        elif arg == "--approval-text" and index + 1 < len(argv):
+            approval_text = argv[index + 1]
+            index += 2
+        else:
+            paths.append(arg)
+            index += 1
+    return paths, changed_list, approval_text
+
+
 def main(argv):
-    if argv:
-        paths = argv
-    else:
+    paths, changed_list, approval_text = parse_args(argv)
+    if not paths:
         script_dir = os.path.dirname(os.path.abspath(__file__))
         repo_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
         paths = [repo_root]
     findings = []
+    if changed_list:
+        check_changed_files(changed_list, approval_text, findings)
     checked = 0
     for path in iter_files(paths):
         checked += 1
@@ -120,6 +199,7 @@ def main(argv):
             place = f"{path}:{lineno}" if lineno else path
             print(f"  - {place} – {reason} (érték nem kerül kiírásra)")
         print("Visszadobás javításra: a tiltott tartalmat el kell távolítani,")
+        print("védett fájlnál a jóváhagyási jelölést kell pótolni,")
         print("utána újra Őr-ellenőrzés. Kiskapu tilos.")
         return 1
     print(f"RENDBEN – Őr-ellenőrzés tiszta ({checked} fájl átnézve).")

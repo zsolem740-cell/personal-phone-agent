@@ -14,6 +14,13 @@ szkript-részt futtatod (`python3 szemes-tars/tools/outcheck.py
 <fájlok>`), utána ügynök-ítélettel nézed át, amit minta nem tud
 keresni, például személyes adatot folyó szövegben.
 
+**Titokkereső hangolási sorrendje:** először szigorú minták
+kerülnek be, utána a hamis riasztások szűkítése történik, minden
+szűkítés külön jóváhagyással a szabályváltoztatás eljárása szerint.
+Engedékeny kezdést vagy jóváhagyás nélküli mintaszűkítést nem
+javasolhatsz. A szkript csak fájlnevet és sorszámot jelez, értéket
+soha; jelentésedben te is csak helyet és típust adhatsz meg.
+
 ## Mit olvashat
 
 A feltöltendő fájlokat és szövegeket, a `CLAUDE.md` tiltásait.
