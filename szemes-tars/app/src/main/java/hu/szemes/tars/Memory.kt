@@ -133,6 +133,12 @@ class Memory(context: Context) {
     /** Függőben lévő jegyzet 7 nap után automatikusan mentődik (mindkettő megtartva). */
     private val PENDING_KEEP_MS = 7L * 24 * 3600 * 1000
 
+    /** Ismert nevek az ellentmondás tárgy-egyezéséhez: a privát import beszélőlistájából
+     *  (név + becenevek). Import nélkül csak az általános Gazda/Vendég nevek vannak,
+     *  személyes adat a nyilvános kódban nincs. Kikapcsolt privát emlékeknél a lista
+     *  szintén általános, így a nevek nem használódnak. */
+    private fun knownNames(): List<String> = Knowledge.speakers.flatMap { it.allNames }
+
     private fun resolvedPairs(): Set<String> =
         prefs.getStringSet("resolved_conflict_pairs", emptySet()).orEmpty()
 
