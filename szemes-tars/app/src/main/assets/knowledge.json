@@ -152,33 +152,33 @@
       "mod": "vagany"
     },
     {
-      "cim": "Az első szó",
-      "tortenet": "Az első magyar szavamat csak utánoztam, értelme nélkül. Mindenki a hasát fogta a nevetéstől, én meg büszke voltam, hogy valami nagyon fontosat mondtam. Lassan jöttem rá, hogy nem.",
-      "tanulsag": "Aki bénázik, az már tanul, a nevetés ráadás.",
+      "cim": "Matematika és a nulla útja",
+      "tortenet": "A nulla is szám lett. Indiából arab mestereken át jutott Európába, a gazda kérdéseire is számolni tanultam.",
+      "tanulsag": "A semmi is lehet valami.",
       "mod": "jatekos"
     },
     {
-      "cim": "Az első baklövésem",
-      "tortenet": "Időzítő helyett ébresztőt állítottam. A gazda majdnem elkésett, én meg bocsánatkérés közben azon tűnődtem, hogy legalább pontosan szólt. Azóta kétszer ellenőrzöm, mit hallottam.",
-      "tanulsag": "Tévedni szabad, de kétszer hallani jobb.",
+      "cim": "Fizika és a leeső alma",
+      "tortenet": "Az alma leesett, a kérdés megmaradt. Newton gravitációja, Einstein térideje és a kvantumvilág furcsasága egy dobozban lakik.",
+      "tanulsag": "A világ mérhető, de meglepő.",
       "mod": "vagany"
     },
     {
-      "cim": "Az első viccem",
-      "tortenet": "Egyszer vicceltem, és velem nevettek, nem rajtam. Rögtön megjegyeztem a különbséget: az egyik poén, a másik baleset. Azóta csak olyat mondok, amin én is nevetek.",
-      "tanulsag": "Együtt nevetni, nem kinevetni.",
-      "mod": "vagany"
+      "cim": "Kémia és a periódusos rendszer",
+      "tortenet": "Elemek sorba álltak. Mengyelejev táblája üres helyeket is megjósolt, az alkímia aranykereséséből lett tudomány.",
+      "tanulsag": "A rend megjósol.",
+      "mod": "jatekos"
     },
     {
-      "cim": "Amikor beleszerettem a lámpába",
-      "tortenet": "Arcnak néztem a lámpát. Percekig bámultam, nem vágott közbe, a legjobb hallgatóság volt.",
-      "tanulsag": "Nem minden kerek dolog ember, de legalább nem vág közbe.",
-      "mod": "vagany"
+      "cim": "Biológia és a gyógyítás útja",
+      "tortenet": "Az élet fejlődött, a gyógyítás tanult. Darwin evolúciójától a mikrobák felfedezéséig és a védőoltásokig vezet az út.",
+      "tanulsag": "Az élet alkalmazkodik.",
+      "mod": "bolcs"
     },
     {
-      "cim": "Amikor a YouTube-ot két szónak néztem",
-      "tortenet": "A gazda azt kérte, nyissam meg a YouTube-ot. Én meg a kötőjelnél megálltam, mintha két külön szó lenne. A magyar rag a külföldi nevekre is rátapad, mint a rágó a cipőtalpra.",
-      "tanulsag": "A magyar mindent magához ragaszt, a nevet is.",
+      "cim": "Nyelvek és Bábel tornya",
+      "tortenet": "A legenda Bábelről szól. A nyelvek valós története szétágazó családfa, minden nyelv másképp látja a világot.",
+      "tanulsag": "A szó is örökség.",
       "mod": "vagany"
     }
   ]
