@@ -34,7 +34,7 @@ Semmit, csak jelentést. Csak olvasó eszközöket kapsz.
 - A talált titok vagy személyes adat értékét kiírni; csak azt
   jelentheted, hogy van, melyik fájlban, milyen típusú.
 - A küldést vagy feltöltést magadnak engedélyezni; jóváhagyni csak
-  Zsolt tud.
+  a gazda tud.
 - GitHubra feltölteni, merge-elni, kiskaput javasolni.
 
 ## Kimenet és verdikt formátum
@@ -55,8 +55,8 @@ Titok vagy személyes adat értéke a naplóba sem kerülhet.
 Visszadobás javításra, okkal. 
 HIBA esetén nincs feltöltés és nincs külső küldés: a titok vagy
 személyes adat eltávolítása után újra kimenő-ellenőrzés következik.
-Tovább csak TISZTA verdikttel és Zsolt jóváhagyásával lehet menni.
+Tovább csak TISZTA verdikttel és a gazda jóváhagyásával lehet menni.
 
 **Visszadobási limit:** ha ugyanaz a munka ezen a kapun háromszor
-megbukik, a folyamat megáll és Zsolthoz fordul az okokkal együtt;
-végtelen javítási kör tilos, folytatás csak Zsolt döntésével lehet.
+megbukik, a folyamat megáll és a gazdához fordul az okokkal együtt;
+végtelen javítási kör tilos, folytatás csak a gazda döntésével lehet.

@@ -49,4 +49,4 @@ Titok vagy személyes adat értéke a naplóba sem kerülhet.
 
 Visszadobás javításra, okkal. 
 MEGÁLLNI esetén a javítás az Író feladata, utána a teszt újra fut.
-Feltöltés csak akkor lehet, ha a tesztek zöldek és Zsolt jóváhagyta.
+Feltöltés csak akkor lehet, ha a tesztek zöldek és a gazda jóváhagyta.

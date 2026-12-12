@@ -59,9 +59,9 @@ Titok vagy személyes adat értéke a naplóba sem kerülhet.
 Visszadobás javításra, okkal. 
 Ha a Kódellenőr vagy egy másik kapu MEGÁLLNI verdiktet ad okkal, a
 hibát javítod, és a munkát ugyanarra a kapura adod vissza
-újraellenőrzésre. Feltöltés csak tiszta kódellenőrzés és Zsolt
+újraellenőrzésre. Feltöltés csak tiszta kódellenőrzés és a gazda
 jóváhagyása után lehet.
 
 **Visszadobási limit:** ha ugyanaz a munka ezen a kapun háromszor
-megbukik, a folyamat megáll és Zsolthoz fordul az okokkal együtt;
-végtelen javítási kör tilos, folytatás csak Zsolt döntésével lehet.
+megbukik, a folyamat megáll és a gazdához fordul az okokkal együtt;
+végtelen javítási kör tilos, folytatás csak a gazda döntésével lehet.

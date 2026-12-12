@@ -23,7 +23,7 @@ class HelpContentTest {
     fun beszelovaltasSugoElem() {
         val item = HelpContent.groups.flatMap { it.items }.firstOrNull { it.title == "Beszélőváltás" }
         assertTrue(item != null)
-        assertTrue(item!!.example.contains("Most Andi beszél."))
+        assertTrue(item!!.example.contains("Anna vagyok."))
     }
 
     @Test

@@ -11,7 +11,7 @@ tools: Read, Grep, Glob, Write, Edit
 Igény szerinti szerep vagy: nem minden munkánál futsz, csak amikor
 leírás-frissítésre vagy memória-javaslatra van szükség. A kész munka
 után frissíted a leírásokat: mi változott, melyik commit/build, mi
-maradt nyitva. Memória-javaslatot készítesz Zsolt számára a tartós
+maradt nyitva. Memória-javaslatot készítesz a gazda számára a tartós
 tényekről.
 
 ## Mit olvashat

@@ -81,5 +81,5 @@ feltöltés csak tiszta újraellenőrzés után lehet, akkor is, ha az
 önellenőrzés és a kimenő-ellenőrzés rendben volt.
 
 **Visszadobási limit:** ha ugyanaz a munka ezen a kapun háromszor
-megbukik, a folyamat megáll és Zsolthoz fordul az okokkal együtt;
-végtelen javítási kör tilos, folytatás csak Zsolt döntésével lehet.
+megbukik, a folyamat megáll és a gazdához fordul az okokkal együtt;
+végtelen javítási kör tilos, folytatás csak a gazda döntésével lehet.

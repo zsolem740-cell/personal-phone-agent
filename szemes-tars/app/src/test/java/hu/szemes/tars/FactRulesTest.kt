@@ -7,64 +7,69 @@ import org.junit.Test
 
 /**
  * Ellentmondás-felismerés és dedup-döntés (FactRules).
- * A példamondatok kitaláltak; a „Balázs rendőr / katona” pár a már ismert tesztpélda.
+ * A példamondatok kitaláltak; a „Péter rendőr / katona” pár a már ismert tesztpélda.
  */
 class FactRulesTest {
+
+    /** Kitalált ismert nevek, ahogy a privát beszélőlista adná őket. */
+    private val knownNames = listOf("Péter", "János", "Buksi")
+
+    private fun conflicts(a: String, b: String) = FactRules.conflictsWith(a, b, knownNames)
 
     // ---------- ellentmondás-felismerés ----------
 
     @Test
     fun antonimaRendOrKatona() {
-        assertTrue(FactRules.conflictsWith("Balázs rendőr.", "Balázs katona."))
+        assertTrue(conflicts("Péter rendőr.", "Péter katona."))
     }
 
     @Test
     fun antonimaForditva() {
-        assertTrue(FactRules.conflictsWith("Balázs katona.", "Balázs rendőr."))
+        assertTrue(conflicts("Péter katona.", "Péter rendőr."))
     }
 
     @Test
     fun eletkorKisebbEllentmondas() {
-        assertTrue(FactRules.conflictsWith("Mari 77 éves.", "Mari 76 éves."))
+        assertTrue(conflicts("Péter 77 éves.", "Péter 76 éves."))
     }
 
     @Test
     fun eletkorNagyobbNemEllentmondas() {
         // Eltelt az idő: csendes frissítés, nem ellentmondás.
-        assertFalse(FactRules.conflictsWith("Mari 77 éves.", "Mari 78 éves."))
+        assertFalse(conflicts("Péter 77 éves.", "Péter 78 éves."))
     }
 
     @Test
     fun eletkorAzonosNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Mari 77 éves.", "Mari 77 éves."))
+        assertFalse(conflicts("Péter 77 éves.", "Péter 77 éves."))
     }
 
     @Test
     fun szamEllentmondas() {
-        assertTrue(FactRules.conflictsWith("Zsoltnak 2 kutyája van.", "Zsoltnak 1 kutyája van."))
+        assertTrue(conflicts("a gazdának 2 kutyája van.", "a gazdának 1 kutyája van."))
     }
 
     @Test
     fun tagadasEllentmondas() {
-        assertTrue(FactRules.conflictsWith("Andi szereti a dödölét.", "Andi nem szereti a dödölét."))
+        assertTrue(conflicts("Péter szereti a dödölét.", "Péter nem szereti a dödölét."))
     }
 
     @Test
     fun allatfajtaEllentmondas() {
-        assertTrue(FactRules.conflictsWith("Cuki maltipoo.", "Cuki baltico."))
+        assertTrue(conflicts("Buksi maltipoo.", "Buksi baltico."))
     }
 
     @Test
     fun szinonimaNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Balázs rendőrként dolgozik.", "Balázs járőrként dolgozik."))
+        assertFalse(conflicts("Péter rendőrként dolgozik.", "Péter járőrként dolgozik."))
     }
 
     @Test
     fun bovitesNemEllentmondas() {
         assertFalse(
-            FactRules.conflictsWith(
-                "Andi kedvenc étele a dödöle.",
-                "Andi kedvenc étele a dödöle, főleg tejföllel."
+            conflicts(
+                "Péter kedvenc étele a dödöle.",
+                "Péter kedvenc étele a dödöle, főleg tejföllel."
             )
         )
     }
@@ -72,26 +77,26 @@ class FactRulesTest {
     @Test
     fun reszszovegNemEllentmondas() {
         assertFalse(
-            FactRules.conflictsWith(
-                "Andi kedvenc étele a dödöle, főleg tejföllel.",
-                "Andi kedvenc étele a dödöle."
+            conflicts(
+                "Péter kedvenc étele a dödöle, főleg tejföllel.",
+                "Péter kedvenc étele a dödöle."
             )
         )
     }
 
     @Test
     fun kulonbozoTargyNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Balázs rendőr.", "Kitti katona."))
+        assertFalse(conflicts("Péter rendőr.", "János katona."))
     }
 
     @Test
     fun fuggetlenTenylekUgyanArrolNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Balázs rendőr.", "Balázs Xboxon játszik."))
+        assertFalse(conflicts("Péter rendőr.", "Péter Xboxon játszik."))
     }
 
     @Test
     fun pontosEgyezesNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Balázs rendőr.", "Balázs rendőr."))
+        assertFalse(conflicts("Péter rendőr.", "Péter rendőr."))
     }
 
     // ---------- dedup-döntés ----------
@@ -100,7 +105,7 @@ class FactRulesTest {
     fun dedupPontosEgyezesMarTudjuk() {
         assertEquals(
             FactRules.DedupDecision.KNOWN,
-            FactRules.dedupDecision("Andi kedvenc étele a dödöle.", "Andi kedvenc étele a dödöle.")
+            FactRules.dedupDecision("Péter kedvenc étele a dödöle.", "Péter kedvenc étele a dödöle.")
         )
     }
 
@@ -108,7 +113,7 @@ class FactRulesTest {
     fun dedupUjARegiReszszovegeMarTudjuk() {
         assertEquals(
             FactRules.DedupDecision.KNOWN,
-            FactRules.dedupDecision("Andi kedvenc étele a dödöle, főleg tejföllel.", "Andi kedvenc étele a dödöle.")
+            FactRules.dedupDecision("Péter kedvenc étele a dödöle, főleg tejföllel.", "Péter kedvenc étele a dödöle.")
         )
     }
 
@@ -116,7 +121,7 @@ class FactRulesTest {
     fun dedupBovitesOsszevonas() {
         assertEquals(
             FactRules.DedupDecision.MERGE,
-            FactRules.dedupDecision("Andi kedvenc étele a dödöle.", "Andi kedvenc étele a dödöle, főleg tejföllel.")
+            FactRules.dedupDecision("Péter kedvenc étele a dödöle.", "Péter kedvenc étele a dödöle, főleg tejföllel.")
         )
     }
 
@@ -124,7 +129,7 @@ class FactRulesTest {
     fun dedupFuggetlenUjJegyzet() {
         assertEquals(
             FactRules.DedupDecision.NEW,
-            FactRules.dedupDecision("Balázs rendőr.", "Kitti pszichológiát tanul.")
+            FactRules.dedupDecision("Péter rendőr.", "Péter pszichológiát tanul.")
         )
     }
 
@@ -133,11 +138,11 @@ class FactRulesTest {
         // 8 karakternél rövidebb részszöveg nem von össze tévesen.
         assertEquals(
             FactRules.DedupDecision.NEW,
-            FactRules.dedupDecision("Andi kedvenc étele a dödöle.", "dödöle")
+            FactRules.dedupDecision("Péter kedvenc étele a dödöle.", "dödöle")
         )
         assertEquals(
             FactRules.DedupDecision.NEW,
-            FactRules.dedupDecision("Cuki jó.", "Cuki jó kutya.")
+            FactRules.dedupDecision("Pici jó.", "Pici jó kutya.")
         )
     }
 }

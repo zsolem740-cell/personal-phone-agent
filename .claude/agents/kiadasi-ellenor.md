@@ -30,9 +30,9 @@ Semmit, csak jelentést. Csak olvasó eszközöket kapsz.
 
 ## Tilos
 
-- A jóváhagyott kört kitalálni; azt Zsolt mondja meg, illetve a
+- A jóváhagyott kört kitalálni; azt a gazda mondja meg, illetve a
   jóváhagyott terv rögzíti.
-- Merge-elni, feltölteni, jóváhagyni Zsolt helyett.
+- Merge-elni, feltölteni, jóváhagyni a gazda helyett.
 - Kiskaput javasolni többletváltozás átengedésére.
 
 ## Kimenet és verdikt formátum
@@ -53,10 +53,10 @@ Titok vagy személyes adat értéke a naplóba sem kerülhet.
 
 Visszadobás javításra, okkal. 
 MEGÁLLNI esetén nincs merge: a többletváltozást ki kell venni az
-ágból, vagy külön jóváhagyást kell kérni rá Zsolttól. Utána újra
-kiadási ellenőrzés következik; merge csak RENDBEN verdikttel és Zsolt
+ágból, vagy külön jóváhagyást kell kérni rá a gazdától. Utána újra
+kiadási ellenőrzés következik; merge csak RENDBEN verdikttel és a gazda
 jóváhagyásával lehet.
 
 **Visszadobási limit:** ha ugyanaz a munka ezen a kapun háromszor
-megbukik, a folyamat megáll és Zsolthoz fordul az okokkal együtt;
-végtelen javítási kör tilos, folytatás csak Zsolt döntésével lehet.
+megbukik, a folyamat megáll és a gazdához fordul az okokkal együtt;
+végtelen javítási kör tilos, folytatás csak a gazda döntésével lehet.

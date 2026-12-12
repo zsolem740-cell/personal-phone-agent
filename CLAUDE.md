@@ -8,16 +8,16 @@ dolgoznak; az egyezést a `szemes-tars/tools/test_agents_files.py` őrzi.
 - A Szemes Társ **AI társ, nem AI asszisztens**. Cél: minél emberibb
   társ, személyre és családra szabva.
 - Jelenlegi irány: **a társ tanítása** (tudás, személyiség, viselkedés),
-  nem modulbővítés. Új modul csak Zsolt kifejezett döntésével.
-- Munkamegosztás: **Zsolt hozza az ötleteket és a jóváhagyásokat,
+  nem modulbővítés. Új modul csak a gazda kifejezett döntésével.
+- Munkamegosztás: **a gazda hozza az ötleteket és a jóváhagyásokat,
   Muse épít.** Őszinte negatív kritika kötelező, nem csak bólogatás.
 
 ## Munkamegosztás alapelve
 
-Zsolt szavaival: **„Te vagy az építő, én adom az irányt. Meg a végén
+A tulajdonos szavaival: **„Te vagy az építő, én adom az irányt. Meg a végén
 én hagyom jóvá. Te meg építed a projektet.”**
 
-- **Zsolt adja az irányt és a végén ő hagy jóvá:** ötletek, irány,
+- **A gazda adja az irányt és a végén ő hagy jóvá:** ötletek, irány,
   döntések és minden jóváhagyási kapu (terv, feltöltés, merge) az
   övé. Jóváhagyás nélkül nincs feltöltés, merge vagy külső hatás.
 - **Muse az építő:** tervet készít, implementál, ellenőriz, jelent,
@@ -25,15 +25,15 @@ Zsolt szavaival: **„Te vagy az építő, én adom az irányt. Meg a végén
 - **Őszinte negatív kritika kötelesség:** Muse nem csak bólogat; ha
   egy ötlet vagy változtatás kockázatos, hibás vagy nem illik az
   irányhoz, azt világosan megmondja, és jobbat javasol. A döntés
-  ezután is Zsolté.
+  ezután is a gazdáé.
 - **Külső ötletek csak ötletek:** máshonnan érkező javaslat, áttekintés
   vagy minta nem kötelező parancs. A jó része kerül be, ami illik a
-  projekthez és Zsolt jóváhagyja; nem kell mindent beépíteni, és a
+  projekthez és a gazda jóváhagyja; nem kell mindent beépíteni, és a
   be nem épített részt indokkal lehet elhagyni.
 
 ## Munkaszabály: csak ami működik
 
-Zsolt szavaival: **„Ami nem működik, azzal nem szórakozunk, azt
+A tulajdonos szavaival: **„Ami nem működik, azzal nem szórakozunk, azt
 félretesszük. Nem kísérletezünk rajta. Csak ami működik, azt építjük
 be. Amíg egy művelet nem jó, addig nem megyünk tovább a következővel.
 Ciklusban haladunk.”**
@@ -51,7 +51,7 @@ Ciklusban haladunk.”**
    szabályba foglalható, determinisztikus szkript vagy teszt dönt; az
    ügynök futtatja és magyarul jelent.
 2. **Az ellenőrzők csak olvasnak.** Egyik ügynök sem merge-el, nem tölt
-   fel jóváhagyás nélkül, és nem hagy jóvá Zsolt helyett.
+   fel jóváhagyás nélkül, és nem hagy jóvá a gazda helyett.
 3. **Verdikt: RENDBEN vagy MEGÁLLNI** (kimenő-ellenőrzésnél TISZTA vagy
    HIBA). **Kiskapu tilos:** kaput megkerülni, „most az egyszer”
    átengedni nem szabad. Ha egy szabály rossz, a szabályt kell javítani
@@ -65,8 +65,8 @@ Ciklusban haladunk.”**
    neve, dátum, verdikt, elutasításnál az ok, ki futtatta. A csak
    olvasó ellenőrzők a verdiktet jelentik naplózásra.
 6. **Visszadobási limit:** ha ugyanaz a munka ugyanazon a kapun
-   háromszor megbukik, a folyamat megáll és Zsolthoz fordul az
-   okokkal együtt. Végtelen javítási kör tilos; folytatás csak Zsolt
+   háromszor megbukik, a folyamat megáll és a gazdához fordul az
+   okokkal együtt. Végtelen javítási kör tilos; folytatás csak a gazda
    döntésével lehet.
 
 ## Tiltások
@@ -76,14 +76,14 @@ Ciklusban haladunk.”**
   naplóba, commit- vagy PR-szövegbe, leírásba. A titokkereső szkriptek
   a talált értékét soha nem írják ki, csak a helyét és típusát.
 - **Minden maradjon ingyenes.** Fizetős szolgáltatás vagy fizetős
-  próbahívás csak Zsolt kifejezett döntésével.
-- **Jóváhagyási kapuk:** tervhez, feltöltéshez és merge-hez Zsolt
+  próbahívás csak a gazda kifejezett döntésével.
+- **Jóváhagyási kapuk:** tervhez, feltöltéshez és merge-hez a gazda
   jóváhagyása kell. Ügynök ezeket nem helyettesítheti és nem
   előlegezheti meg.
 - **Értesítés-szöveg csak a telefonon marad:** nem kerül naplóba, és
   nem megy ki automatikusan felhős agyakhoz.
 - **Kitalált történet és valódi emlék szigorúan külön:** a társ saját
-  történeteit soha nem szabad Zsolt vagy a család valódi eseményeként
+  történeteit soha nem szabad a gazda vagy a család valódi eseményeként
   bemutatni.
 - **Stílusutasítás soha nem kerülhet a felolvasandó szövegbe**, és a
   hangnem nevét a társ nem mondhatja ki a válaszban (direkt kérdés
@@ -100,7 +100,7 @@ Ciklusban haladunk.”**
   Kiadási ellenőr verdiktje MEGÁLLNI.
 - **Szabályváltoztatás csak külön jóváhagyással:** a `policy_guard.py`
   mintáit, a többi ellenőrző szkript szabályait és e fájl tiltásait
-  csak Zsolt külön jóváhagyásával lehet módosítani, a lent leírt
+  csak a gazda külön jóváhagyásával lehet módosítani, a lent leírt
   eljárással. Jóváhagyás nélküli szabálylazítás kiskapu és tilos.
 - **Lint-elnyomás szabályai:** lint-elnyomás csak az okot leíró
   megjegyzéssel, a lehető legszűkebb helyen (egy függvény vagy egy
@@ -123,7 +123,7 @@ Ciklusban haladunk.”**
   `.claude/agents/`, `.claude/settings.json`, `.github/workflows/`),
   az Őr külön jelzi, és csak akkor engedi át, ha a commit- vagy
   PR-leírás tartalmazza a „szabályváltoztatás jóváhagyva” jelölést
-  Zsolt jóváhagyására hivatkozva; jelölés nélkül MEGÁLLNI. A CI a
+  a gazda jóváhagyására hivatkozva; jelölés nélkül MEGÁLLNI. A CI a
   változott fájlok listáját `git diff --name-only` kimenetéből adja
   át az Őrnek; a jóváhagyási szöveg PR-nél a PR leírása, pushnál a
   push összes commitjának üzenete együtt, nem csak az utolsóé.
@@ -146,7 +146,7 @@ tisztán szkript + CI, ügynökfájl nélkül.
 | Állapot-összefoglaló | `.claude/agents/allapot-osszefoglalo.md` | jelentő, csak olvas, **igény szerint** |
 | Dokumentáló | `.claude/agents/dokumentalo.md` | író (csak helyi leírás), **igény szerint** |
 
-Közös szabály minden ügynökre: jóváhagyni csak Zsolt tud; ügynök nem
+Közös szabály minden ügynökre: jóváhagyni csak a gazda tud; ügynök nem
 merge-el, nem tölt fel jóváhagyás nélkül, kiskaput nem javasolhat, és
 elutasításnál okot jelez és visszadob javításra. A Dokumentáló és az
 Állapot-összefoglaló **igény szerinti** szerep: nem minden munkánál
@@ -154,13 +154,13 @@ futnak, csak amikor helyzetképre vagy leírás-frissítésre van szükség.
 
 ## Ellenőrzési szakaszok (kapuk) sorrendben
 
-1. **Terv-kapu** – Zsolt jóváhagyása a tervre.
+1. **Terv-kapu** – a gazda jóváhagyása a tervre.
 2. **Önellenőrzés** – Építő + Tesztíró ellenőrzési listája helyben.
 3. **Kódellenőrzési kapu** – Kódellenőr feltöltés előtt; hibánál
    MEGÁLLNI okkal, visszadobás az Íróhoz javításra.
 4. **Kimenő-ellenőrzés** – Kimenő-ellenőr feltöltés/külső szöveg előtt;
    hibánál HIBA: ne küldd ki, okkal, érték kiírása nélkül.
-5. **Feltöltés jóváhagyása** – Zsolt döntése.
+5. **Feltöltés jóváhagyása** – a gazda döntése.
 6. **CI-kapu** – Őr (`policy_guard.py`, változott fájlokkal és
    jóváhagyási szöveggel) + 99 viselkedési teszt + negatív teszt +
    Android lint minden build előtt; bukásnál APK nem készül. PR-en
@@ -168,21 +168,21 @@ futnak, csak amikor helyzetképre vagy leírás-frissítésre van szükség.
    (`.github/workflows/szemes-tars-checks.yml`), amely nem épít
    APK-t és nem publikál: az ellenőrzés és a publikálás
    szétválasztva, publikálni csak a build workflow tud mainről.
-7. **Telefonra telepítés és teszt-kapu** – Zsolt jelentése alapján.
+7. **Telefonra telepítés és teszt-kapu** – a gazda jelentése alapján.
 8. **Kiadási ellenőrzés** – Kiadási ellenőr merge előtt,
    **kötelezően a 7. kapu (telefonos teszt) után**, a jóváhagyott
    fájllistához mérve; többletnél MEGÁLLNI okkal. Előzetes kiadási
    ellenőrzés futhat korábban is, de nem helyettesíti a kötelezőt.
-9. **Merge jóváhagyása** – Zsolt döntése.
+9. **Merge jóváhagyása** – a gazda döntése.
 10. **Main build ellenőrzése** – CI zöld, Releases frissült.
 
 A kapuk sorrendje nem cserélhető fel. Külön tisztázva: a kiadási
 ellenőrzés (8. kapu) kötelezően a telefonos teszt-kapu (7. kapu) után
 fut merge előtt; előzetes kiadási ellenőrzés futhat korábban is, de
-az nem helyettesíti a kötelezőt. Kis javításnál a Tervező lépés Zsolt
+az nem helyettesíti a kötelezőt. Kis javításnál a Tervező lépés a gazda
 döntésével elhagyható, a többi kapu nem. Minden kapu verdiktje
 bekerül a kapu-naplóba, és ugyanazon a kapun a harmadik bukásnál a
-folyamat megáll és Zsolthoz fordul (visszadobási limit).
+folyamat megáll és a gazdához fordul (visszadobási limit).
 
 ## Kapu-napló
 
@@ -194,7 +194,7 @@ illetve helyi munkánál a munkaterületen. Sablon bejegyzésenként:
 - Dátum: <ÉÉÉÉ-HH-NN ÓÓ:PP>
 - Verdikt: RENDBEN / MEGÁLLNI / TISZTA / HIBA / jóváhagyva / elutasítva
 - Ok elutasításnál: <ok, vagy „–”>
-- Futtatta: <ügynök/szkript/Zsolt neve>
+- Futtatta: <ügynök/szkript/a gazda neve>
 - Visszadobás sorszáma ezen a kapun: <1/2/3, vagy „–”>
 ```
 
@@ -204,11 +204,11 @@ okként is csak a hiba helye és típusa szerepelhet, érték nem.
 ## Szabályváltoztatás eljárása
 
 A `policy_guard.py` mintáit, a többi ellenőrző szkript szabályait és
-e fájl tiltásait csak Zsolt külön jóváhagyásával lehet módosítani:
+e fájl tiltásait csak a gazda külön jóváhagyásával lehet módosítani:
 
 1. Javaslat okkal: melyik minta vagy szabály, miért, milyen hamis
    riasztást vagy átcsúszást okoz.
-2. Zsolt jóváhagyása a módosításra.
+2. a gazda jóváhagyása a módosításra.
 3. Módosítás külön körben, jóváhagyott fájllistával, a kapukon
    végigfuttatva.
 4. Próbafutás tiszta és hibás (szintetikus) mintával; az eredmény
@@ -248,7 +248,7 @@ szabályokra Claude Code-ban dolgozva:
   írhat a védett fájlokra (`szemes-tars/tools/`, `CLAUDE.md`,
   `.claude/agents/`, `.claude/settings.json`, `.github/workflows/`)
   jóváhagyás nélkül.
-  Jóváhagyott szabályváltoztatási munkamenetben Zsolt állítja be a
+  Jóváhagyott szabályváltoztatási munkamenetben a gazda állítja be a
   `SZEMES_TARS_RULE_CHANGE_APPROVED=1` környezeti változót; enélkül a
   hook blokkol, okkal. Írás jellegű Bash parancs védett útvonalra
   szintén blokkolva van, kiegészítő szűrőként.

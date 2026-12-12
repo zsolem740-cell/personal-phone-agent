@@ -226,4 +226,12 @@ class KnowledgeTest {
             }
         }
     }
+
+    @Test
+    fun tortenetbankAnonimizalt() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val text = entries["sajat_tortenetek"].orEmpty()
+            .joinToString(" ") { it.values.joinToString(" ") }
+        assertTrue(text.contains("a gazda"))
+    }
 }

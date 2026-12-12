@@ -16,8 +16,8 @@ object FactRules {
     fun norm(s: String) =
         s.lowercase(Locale.forLanguageTag("hu-HU")).replace(Regex("\\s+"), " ").trim().trimEnd('.', '!', ' ')
 
-    /** Ismert nevek a tárgy-egyezéshez (kisbetűsítve, normálva). */
-    val KNOWN_NAMES = listOf("andi", "balázs", "kitti", "mari", "timi", "cuki", "zsolt", "zsolti")
+    // Az ismert nevek a privát import beszélőlistájából jönnek paraméterként;
+    // a nyilvános kódban nincs személyes név.
 
     /** Tartalmi szavak szűréséhez: ezek nem számítanak közös szónak. */
     private val STOPWORDS = setOf(
@@ -52,10 +52,10 @@ object FactRules {
         norm(text).split(Regex("[^a-záéíóöőúüű]+")).filter { it.length >= 3 && it !in STOPWORDS }.toSet()
 
     /** A két jegyzet ugyanarról a tárgyról szól-e (azonos ismert név vagy legalább 2 közös tartalmi szó). */
-    fun sameSubject(a: String, b: String): Boolean {
+    fun sameSubject(a: String, b: String, knownNames: List<String> = emptyList()): Boolean {
         val na = norm(a)
         val nb = norm(b)
-        if (KNOWN_NAMES.any { na.contains(it) && nb.contains(it) }) return true
+        if (knownNames.any { val n = norm(it); n.isNotBlank() && na.contains(n) && nb.contains(n) }) return true
         val common = contentWords(a).intersect(contentWords(b))
         return common.size >= 2
     }
@@ -80,8 +80,8 @@ object FactRules {
     }
 
     /** Két jegyzet ellentmond-e egymásnak (csak egyértelmű, szabályalapú esetekben jelez). */
-    fun conflictsWith(oldText: String, newText: String): Boolean {
-        if (!sameSubject(oldText, newText)) return false
+    fun conflictsWith(oldText: String, newText: String, knownNames: List<String> = emptyList()): Boolean {
+        if (!sameSubject(oldText, newText, knownNames)) return false
         val oldN = norm(oldText)
         val newN = norm(newText)
         // A dedup-szabályok alá eső esetek nem ellentmondások.
