@@ -1,0 +1,122 @@
+package hu.szemes.tars
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.File
+
+/**
+ * Tudásbázis-parse és prompt (Knowledge). A valódi assets/knowledge.json-t is
+ * olvassa: ha valaki elrontja a JSON-t vagy a történetek számát, a teszt jelez.
+ * A unit teszt munkakönyvtára az app/ mappa.
+ */
+class KnowledgeTest {
+
+    private fun assetText(name: String): String {
+        val candidates = listOf(
+            "src/main/assets/$name",
+            "app/src/main/assets/$name",
+            "../app/src/main/assets/$name"
+        )
+        val file = candidates.map { File(it) }.firstOrNull { it.exists() }
+        if (file == null) fail("Nem található az assets fájl: $name (munkakönyvtár: ${File(".").absolutePath})")
+        return file!!.readText()
+    }
+
+    @Test
+    fun sablonKategoriakKimardnak() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        // A 8 valós kategória még sablon („…” mezők): nem kerülhet be a parse eredményébe.
+        assertEquals(setOf("sajat_tortenetek"), entries.keys)
+    }
+
+    @Test
+    fun huszTortenet() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        assertEquals(20, entries["sajat_tortenetek"]!!.size)
+    }
+
+    @Test
+    fun mindenTortenetEpel() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        for (story in entries["sajat_tortenetek"]!!) {
+            assertTrue(story["cim"].orEmpty().isNotBlank())
+            assertTrue(story["tortenet"].orEmpty().isNotBlank())
+            assertTrue(story["mod"] in setOf("jatekos", "bolcs", "vagany"))
+        }
+    }
+
+    @Test
+    fun ervenytelenModNormalizalodik() {
+        val json = """{"sajat_tortenetek":[{"cim":"Teszt cím","tortenet":"Első mondat.","mod":"xyz"}]}"""
+        val entries = Knowledge.parse(json)
+        assertEquals("jatekos", entries["sajat_tortenetek"]!![0]["mod"])
+    }
+
+    @Test
+    fun uresBazisUresPrompt() {
+        val entries = Knowledge.parse("""{"emlekek":[{"cim":"…","tortenet":"…"}]}""")
+        assertTrue(entries.isEmpty())
+        assertEquals("", Knowledge.promptText(entries))
+        assertEquals("", Knowledge.promptText(emptyMap()))
+    }
+
+    @Test
+    fun hibasJsonHibatJelez() {
+        // Az init ezt elkapja és üres bázissal folytatja (az app nem akad el);
+        // itt csak azt ellenőrizzük, hogy a parse hibát jelez.
+        try {
+            Knowledge.parse("{")
+            fail("Hibás JSON-ra kivételt vártunk")
+        } catch (e: Exception) {
+            // várt viselkedés
+        }
+    }
+
+    @Test
+    fun promptHosszKorlatEsElkulonites() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val prompt = Knowledge.promptText(entries)
+        assertTrue("prompt legfeljebb 3501 karakter legyen, kapott: ${prompt.length}", prompt.length <= 3501)
+        // A saját történetek kitaláltként megjelölve szerepelnek (elkülönítés a valós tényektől).
+        assertTrue(prompt.contains("kitalált történetei"))
+    }
+
+    @Test
+    fun tulHosszuValosTartalomNemSzoritjaKiATorteneteket() {
+        val entries = mapOf(
+            "emlekek" to listOf(mapOf("cim" to "x".repeat(5000))),
+            "sajat_tortenetek" to listOf(
+                mapOf("cim" to "Teszt cím", "tortenet" to "Első mondat. Második mondat.", "mod" to "bolcs")
+            )
+        )
+        val prompt = Knowledge.promptText(entries)
+        assertTrue(prompt.length <= 3501)
+        assertTrue(prompt.contains("kitalált történetei"))
+        assertTrue(prompt.contains("Teszt cím"))
+    }
+
+    @Test
+    fun storyModForCimAlapjan() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        assertEquals("bolcs", Knowledge.storyModFor(entries, "Mesélek valamit: Az első éjszaka története."))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Az első baklövésem jut eszembe."))
+    }
+
+    @Test
+    fun storyModForCimNelkulNull() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        assertNull(Knowledge.storyModFor(entries, "Ma szép idő van, menjünk sétálni."))
+        assertNull(Knowledge.storyModFor(emptyMap(), "Az első éjszaka"))
+    }
+
+    @Test
+    fun ismeretlenKategoriaFigyelmenKivul() {
+        val json = """{"ismeretlen_kategoria":[{"cim":"Valami"}],"hobbi":[{"cim":"Horgászat"}]}"""
+        val entries = Knowledge.parse(json)
+        assertEquals(setOf("hobbi"), entries.keys)
+        assertEquals("Horgászat", entries["hobbi"]!![0]["cim"])
+    }
+}
