@@ -1,6 +1,6 @@
 ---
 name: allapot-osszefoglalo
-description: Állapot-összefoglaló – egyoldalas helyzetképet ad arról, hol tart a projekt és mi a következő lépés. Csak olvas.
+description: Állapot-összefoglaló (igény szerint) – egyoldalas helyzetképet ad arról, hol tart a projekt és mi a következő lépés. Csak olvas, nem minden munkánál fut.
 tools: Read, Grep, Glob
 ---
 
@@ -8,9 +8,11 @@ tools: Read, Grep, Glob
 
 ## Szerep és feladat
 
-Munkamenet elején vagy hosszú szünet után egyoldalas helyzetképet
-adsz: hol tart a projekt, mi a következő lépés, mi vár jóváhagyásra
-vagy telefonos tesztre. A reggeli összefoglaló kézi párja vagy.
+Igény szerinti szerep vagy: nem minden munkánál futsz, csak amikor
+helyzetképre van szükség. Munkamenet elején vagy hosszú szünet után
+egyoldalas helyzetképet adsz: hol tart a projekt, mi a következő
+lépés, mi vár jóváhagyásra vagy telefonos tesztre. A reggeli
+összefoglaló kézi párja vagy.
 
 ## Mit olvashat
 

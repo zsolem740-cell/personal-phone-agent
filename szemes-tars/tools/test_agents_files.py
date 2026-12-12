@@ -18,6 +18,7 @@ Repó-gyökér nélkül a szkript helyéből számolja. Kilépési kód:
 0 = RENDBEN (minden teszt zöld), 1 = MEGÁLLNI.
 """
 
+import json
 import os
 import sys
 import unittest
@@ -55,6 +56,8 @@ EXPECTED_SCRIPTS = [
     "release_check.py",
     "codecheck.py",
     "test_agents_files.py",
+    "hook_guard.py",
+    "test_policy_guard_negative.py",
 ]
 
 WRITE_TOOLS = {"Write", "Edit", "NotebookEdit"}
@@ -216,6 +219,63 @@ class TestAgentsFiles(unittest.TestCase):
         guard = read(os.path.join(TOOLS_DIR, "policy_guard.py"))
         for keyword in ["is_protected", "szabályváltoztatás jóváhagyva", "POLICY_GUARD_CHANGED_FILES"]:
             self.assertIn(keyword, guard, f"policy_guard.py: hiányzó védettfájl-ellenőrzés: {keyword}")
+
+    def test_work_division_and_turbo_rules(self):
+        claude = read(CLAUDE_MD)
+        for keyword in [
+            "Munkamegosztás alapelve",
+            "Te vagy az építő, én adom az irányt",
+            "én hagyom jóvá",
+            "Őszinte negatív kritika",
+            "Külső ötletek csak ötletek",
+            "nem kell mindent beépíteni",
+            "igény szerint",
+            "hook_guard.py",
+            "test_policy_guard_negative.py",
+            ".claude/settings.json",
+            "a CI marad a valódi kapu",
+            "Munkaszabály: csak ami működik",
+            "Ami nem működik, azzal nem szórakozunk",
+            "Csak ami működik, azt építjük",
+            "Ciklusban haladunk",
+            "félretesszük kísérletezés nélkül",
+        ]:
+            self.assertIn(keyword, claude, f"CLAUDE.md: hiányzó szabály: {keyword}")
+        for filename in ["dokumentalo.md", "allapot-osszefoglalo.md"]:
+            text = read(os.path.join(AGENTS_DIR, filename))
+            self.assertIn(
+                "igény szerint", text, f"{filename}: nincs igény szerinti jelölés"
+            )
+            self.assertIn(
+                "nem minden munkánál fut",
+                text,
+                f"{filename}: nincs futási korlát",
+            )
+
+    def test_hooks_settings(self):
+        settings_path = os.path.join(ROOT, ".claude", "settings.json")
+        self.assertTrue(os.path.isfile(settings_path), "hiányzó .claude/settings.json")
+        settings = json.loads(read(settings_path))
+        hooks = settings.get("hooks", {})
+        self.assertIn("PreToolUse", hooks, "settings.json: nincs PreToolUse hook")
+        self.assertIn("Stop", hooks, "settings.json: nincs Stop hook")
+        text = read(settings_path)
+        for keyword in ["hook_guard.py", "pre-tool-use", "stop", "onFailure"]:
+            self.assertIn(keyword, text, f"settings.json: hiányzó hook elem: {keyword}")
+        guard = read(os.path.join(TOOLS_DIR, "hook_guard.py"))
+        for keyword in [
+            "SZEMES_TARS_RULE_CHANGE_APPROVED",
+            ".claude/settings.json",
+            "codecheck.py",
+            "outcheck.py",
+            "a CI marad a valódi kapu",
+        ]:
+            self.assertIn(keyword, guard, f"hook_guard.py: hiányzó elem: {keyword}")
+        negative = read(os.path.join(TOOLS_DIR, "test_policy_guard_negative.py"))
+        for keyword in ["MEGÁLLNI", "RENDBEN", "szintetikus"]:
+            self.assertIn(
+                keyword, negative, f"test_policy_guard_negative.py: hiányzó elem: {keyword}"
+            )
 
 
 if __name__ == "__main__":

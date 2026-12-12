@@ -4,7 +4,8 @@
 Merge előtt fut, kötelezően a telefonos teszt-kapu után: az ág
 diffjének fájllistáját a jóváhagyott körhöz méri. Többlet, hiány vagy
 nem jóváhagyott törlés esetén MEGÁLLNI. Védett szabályfájl
-(szemes-tars/tools/, CLAUDE.md, .claude/agents/) jóváhagyott lista
+(szemes-tars/tools/, CLAUDE.md, .claude/agents/, .claude/settings.json)
+jóváhagyott lista
 nélküli változása külön okkal is MEGÁLLNI verdiktet ad.
 
 Használat:
@@ -23,7 +24,7 @@ import sys
 
 # Védett szabályfájlok: jóváhagyott lista nélkül nem változhatnak.
 PROTECTED_PREFIXES = ("szemes-tars/tools/", ".claude/agents/")
-PROTECTED_FILES = {"CLAUDE.md"}
+PROTECTED_FILES = {"CLAUDE.md", ".claude/settings.json"}
 
 
 def is_protected(path):

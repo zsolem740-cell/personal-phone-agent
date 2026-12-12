@@ -12,6 +12,39 @@ dolgoznak; az egyezést a `szemes-tars/tools/test_agents_files.py` őrzi.
 - Munkamegosztás: **Zsolt hozza az ötleteket és a jóváhagyásokat,
   Muse épít.** Őszinte negatív kritika kötelező, nem csak bólogatás.
 
+## Munkamegosztás alapelve
+
+Zsolt szavaival: **„Te vagy az építő, én adom az irányt. Meg a végén
+én hagyom jóvá. Te meg építed a projektet.”**
+
+- **Zsolt adja az irányt és a végén ő hagy jóvá:** ötletek, irány,
+  döntések és minden jóváhagyási kapu (terv, feltöltés, merge) az
+  övé. Jóváhagyás nélkül nincs feltöltés, merge vagy külső hatás.
+- **Muse az építő:** tervet készít, implementál, ellenőriz, jelent,
+  és a projektet építi a jóváhagyott irány mentén.
+- **Őszinte negatív kritika kötelesség:** Muse nem csak bólogat; ha
+  egy ötlet vagy változtatás kockázatos, hibás vagy nem illik az
+  irányhoz, azt világosan megmondja, és jobbat javasol. A döntés
+  ezután is Zsolté.
+- **Külső ötletek csak ötletek:** máshonnan érkező javaslat, áttekintés
+  vagy minta nem kötelező parancs. A jó része kerül be, ami illik a
+  projekthez és Zsolt jóváhagyja; nem kell mindent beépíteni, és a
+  be nem épített részt indokkal lehet elhagyni.
+
+## Munkaszabály: csak ami működik
+
+Zsolt szavaival: **„Ami nem működik, azzal nem szórakozunk, azt
+félretesszük. Nem kísérletezünk rajta. Csak ami működik, azt építjük
+be. Amíg egy művelet nem jó, addig nem megyünk tovább a következővel.
+Ciklusban haladunk.”**
+
+- Csak ellenőrzötten működő dolog kerülhet be a projektbe.
+- Ami nem működik, azt félretesszük kísérletezés nélkül; nem
+  próbálgatjuk tovább a fő folyamatban.
+- Egy lépésnek késznek és jónak kell lennie, mielőtt a következő
+  indul. Kapu elutasításánál javítás és újraellenőrzés történik
+  ugyanazon a kapun; tovább csak tiszta verdikttel lehet menni.
+
 ## Alapszabályok (változatlanok, csak extrák rakhatók rájuk)
 
 1. **A szkript a forrás, az ügynök csak a keret.** Ahol az ellenőrzés
@@ -59,9 +92,10 @@ dolgoznak; az egyezést a `szemes-tars/tools/test_agents_files.py` őrzi.
 - A régi appot telepítéskor **nem szabad törölni**, csak rátelepíteni,
   különben jegyzetek, memóriák és kulcsok veszhetnek el.
 - **Védett szabályfájlok:** az Építő/Író jóváhagyás nélkül nem
-  módosíthatja a `szemes-tars/tools/` mappát, ezt a `CLAUDE.md`-t és
-  a `.claude/agents/` fájlokat. Ha ilyen fájl változik jóváhagyott
-  lista nélkül, a Kiadási ellenőr verdiktje MEGÁLLNI.
+  módosíthatja a `szemes-tars/tools/` mappát, ezt a `CLAUDE.md`-t, a
+  `.claude/agents/` fájlokat és a `.claude/settings.json` hook-
+  beállítást. Ha ilyen fájl változik jóváhagyott lista nélkül, a
+  Kiadási ellenőr verdiktje MEGÁLLNI.
 - **Szabályváltoztatás csak külön jóváhagyással:** a `policy_guard.py`
   mintáit, a többi ellenőrző szkript szabályait és e fájl tiltásait
   csak Zsolt külön jóváhagyásával lehet módosítani, a lent leírt
@@ -74,7 +108,8 @@ dolgoznak; az egyezést a `szemes-tars/tools/test_agents_files.py` őrzi.
   csak fájlnevet és sorszámot jelez, értéket soha.
 - **Védett fájl változása csak jelöléssel mehet át:** ha a diffben
   védett fájl változik (`szemes-tars/tools/`, `CLAUDE.md`,
-  `.claude/agents/`), az Őr külön jelzi, és csak akkor engedi át, ha
+  `.claude/agents/`, `.claude/settings.json`), az Őr külön jelzi, és
+  csak akkor engedi át, ha
   a commit- vagy PR-leírás tartalmazza a
   „szabályváltoztatás jóváhagyva” jelölést Zsolt jóváhagyására hivatkozva; jelölés
   nélkül MEGÁLLNI.
@@ -94,12 +129,14 @@ tisztán szkript + CI, ügynökfájl nélkül.
 | Őr | nincs ügynökfájl, `szemes-tars/tools/policy_guard.py` + CI | gépi kapu |
 | Kimenő-ellenőr | `.claude/agents/kimeno-ellenor.md` | ellenőrző, csak olvas |
 | Kiadási ellenőr | `.claude/agents/kiadasi-ellenor.md` | ellenőrző, csak olvas |
-| Állapot-összefoglaló | `.claude/agents/allapot-osszefoglalo.md` | jelentő, csak olvas |
-| Dokumentáló | `.claude/agents/dokumentalo.md` | író (csak helyi leírás) |
+| Állapot-összefoglaló | `.claude/agents/allapot-osszefoglalo.md` | jelentő, csak olvas, **igény szerint** |
+| Dokumentáló | `.claude/agents/dokumentalo.md` | író (csak helyi leírás), **igény szerint** |
 
 Közös szabály minden ügynökre: jóváhagyni csak Zsolt tud; ügynök nem
 merge-el, nem tölt fel jóváhagyás nélkül, kiskaput nem javasolhat, és
-elutasításnál okot jelez és visszadob javításra.
+elutasításnál okot jelez és visszadob javításra. A Dokumentáló és az
+Állapot-összefoglaló **igény szerinti** szerep: nem minden munkánál
+futnak, csak amikor helyzetképre vagy leírás-frissítésre van szükség.
 
 ## Ellenőrzési szakaszok (kapuk) sorrendben
 
@@ -174,9 +211,38 @@ Python 3, csak szabványkönyvtár, a `szemes-tars/tools/` mappában:
   keresése helyi implementációban feltöltés előtt.
 - `test_agents_files.py` – az ügynökfájlok és e szabályfájl egyezésének
   őre.
+- `hook_guard.py` – Claude Code hook-őr: védett fájlok írása
+  jóváhagyás nélkül blokkolva, lezárás előtt kód- és kimenő-ellenőrzés.
+- `test_policy_guard_negative.py` – ismétlődő negatív teszt az Őrre:
+  szintetikus hibás mintára MEGÁLLNI, tisztára RENDBEN; bizonyítja,
+  hogy a kapu még mindig zár. CI-ban is fut.
 
 Minden szkript verdiktet ad (RENDBEN/MEGÁLLNI, kimenőnél TISZTA/HIBA),
 elutasításnál okot jelez, és titok értékét soha nem írja ki.
+
+## Hookok (Claude Code)
+
+A `.claude/settings.json` hookjai gépi kikényszerítést adnak a
+szabályokra Claude Code-ban dolgozva:
+
+- **PreToolUse hook** (`hook_guard.py pre-tool-use`): az Építő/Író nem
+  írhat a védett fájlokra (`szemes-tars/tools/`, `CLAUDE.md`,
+  `.claude/agents/`, `.claude/settings.json`) jóváhagyás nélkül.
+  Jóváhagyott szabályváltoztatási munkamenetben Zsolt állítja be a
+  `SZEMES_TARS_RULE_CHANGE_APPROVED=1` környezeti változót; enélkül a
+  hook blokkol, okkal. Írás jellegű Bash parancs védett útvonalra
+  szintén blokkolva van, kiegészítő szűrőként.
+- **Stop hook** (`hook_guard.py stop`): lezárás előtt lefut a
+  `codecheck.py` a módosított Kotlin fájlokon és az `outcheck.py` a
+  módosított szövegfájlokon. Hibánál a munka nem jelenthető késznek,
+  visszadobás javításra okkal.
+
+**Őszinte korlát:** a hook csak Claude Code-ban dolgozva véd. Más
+eszközzel vagy kézzel a védett fájl továbbra is módosítható, és a
+shell sokféleképpen tud írni. Ezért a CI marad a valódi kapu
+(Őr + 99 teszt + negatív teszt); a hook és a CI együtt fed le
+mindent. Hookhiba esetén a beállítás `onFailure: "block"` értéke
+miatt a művelet blokkolva van, nem enged át csendben.
 
 ## Kódellenőr-függetlenség
 

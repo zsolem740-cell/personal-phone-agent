@@ -17,7 +17,7 @@ Védettfájl-ellenőrzés: ha a változott fájlok listája meg van adva
 (--changed-files paraméterrel vagy a POLICY_GUARD_CHANGED_FILES
 környezeti változóval, soronként egy repó-relatív útvonallal), az Őr
 külön jelzi a védett fájlok (szemes-tars/tools/, CLAUDE.md,
-.claude/agents/) változását. Ilyen változás csak akkor mehet át, ha
+.claude/agents/, .claude/settings.json) változását. Ilyen változás csak akkor mehet át, ha
 a jóváhagyási szöveg (--approval-text paraméter vagy
 POLICY_GUARD_APPROVAL_TEXT környezeti változó, CI-ban a commit- vagy
 PR-leírás) tartalmazza a „szabályváltoztatás jóváhagyva” jelölést;
@@ -127,7 +127,9 @@ def is_protected(path):
     normalized = path.replace(os.sep, "/").strip()
     while normalized.startswith("./"):
         normalized = normalized[2:]
-    if normalized == "CLAUDE.md" or normalized.endswith("/CLAUDE.md"):
+    if normalized in {"CLAUDE.md", ".claude/settings.json"} or normalized.endswith(
+        ("/CLAUDE.md", "/.claude/settings.json")
+    ):
         return True
     if normalized.startswith(PROTECTED_PREFIXES):
         return True
