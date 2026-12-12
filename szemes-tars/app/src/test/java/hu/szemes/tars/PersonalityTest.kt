@@ -27,7 +27,7 @@ class PersonalityTest {
     @Test
     fun valodiPersonalityJsonParseOlhato() {
         val persona = Personality.parse(assetText("personality.json"))
-        assertEquals("2.3", persona.version)
+        assertEquals("2.4", persona.version)
         assertEquals("Szem Társ", persona.identity)
         assertEquals(3, persona.maxSentences)
     }
@@ -51,6 +51,17 @@ class PersonalityTest {
     }
 
     @Test
+    fun szellemIdentitasVaz() {
+        val persona = Personality.parse(assetText("personality.json"))
+        assertTrue(persona.origin.contains("szellem"))
+        assertTrue(persona.origin.contains("vízözön"))
+        assertTrue(persona.origin.contains("magiszterek"))
+        assertTrue(persona.origin.contains("nem, AI társ vagy"))
+        val prompt = Personality.promptFor(persona)
+        assertTrue(prompt.contains(persona.origin))
+    }
+
+    @Test
     fun hianyzoMezokAlapertekek() {
         val persona = Personality.parse("{}")
         assertEquals("Szem Társ", persona.identity)
@@ -58,6 +69,7 @@ class PersonalityTest {
         assertEquals(3, persona.maxSentences)
         assertTrue(persona.modok.isEmpty())
         assertTrue(persona.traits.isNotEmpty())
+        assertTrue(persona.origin.isEmpty())
     }
 
     @Test
