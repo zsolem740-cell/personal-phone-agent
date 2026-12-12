@@ -1,0 +1,169 @@
+# Szemes Társ – fejlesztési szabályok és ügynökös folyamat
+
+Ez a fájl a szabályok forrása. Az Őr szkript és az ügynökfájlok ebből
+dolgoznak; az egyezést a `szemes-tars/tools/test_agents_files.py` őrzi.
+
+## Irány
+
+- A Szemes Társ **AI társ, nem AI asszisztens**. Cél: minél emberibb
+  társ, személyre és családra szabva.
+- Jelenlegi irány: **a társ tanítása** (tudás, személyiség, viselkedés),
+  nem modulbővítés. Új modul csak Zsolt kifejezett döntésével.
+- Munkamegosztás: **Zsolt hozza az ötleteket és a jóváhagyásokat,
+  Muse épít.** Őszinte negatív kritika kötelező, nem csak bólogatás.
+
+## Alapszabályok (változatlanok, csak extrák rakhatók rájuk)
+
+1. **A szkript a forrás, az ügynök csak a keret.** Ahol az ellenőrzés
+   szabályba foglalható, determinisztikus szkript vagy teszt dönt; az
+   ügynök futtatja és magyarul jelent.
+2. **Az ellenőrzők csak olvasnak.** Egyik ügynök sem merge-el, nem tölt
+   fel jóváhagyás nélkül, és nem hagy jóvá Zsolt helyett.
+3. **Verdikt: RENDBEN vagy MEGÁLLNI** (kimenő-ellenőrzésnél TISZTA vagy
+   HIBA). **Kiskapu tilos:** kaput megkerülni, „most az egyszer”
+   átengedni nem szabad. Ha egy szabály rossz, a szabályt kell javítani
+   külön jóváhagyással, nem megkerülni.
+4. **Elutasításnál ok és visszadobás:** ha egy kapunál valami nem jó, a
+   kapu nem engedi át, jelez, hogy miért nem fogadta el (verdikt + ok),
+   és visszadobja javításra annak, aki készítette. A javítás után
+   ugyanaz a kapu ellenőriz újra; tovább csak tiszta verdikttel.
+5. **Kapu-napló:** minden kapu verdiktje rögzítendő a `KAPU-NAPLO.md`
+   fájlban (az ágon, illetve helyi munkánál a munkaterületen): kapu
+   neve, dátum, verdikt, elutasításnál az ok, ki futtatta. A csak
+   olvasó ellenőrzők a verdiktet jelentik naplózásra.
+6. **Visszadobási limit:** ha ugyanaz a munka ugyanazon a kapun
+   háromszor megbukik, a folyamat megáll és Zsolthoz fordul az
+   okokkal együtt. Végtelen javítási kör tilos; folytatás csak Zsolt
+   döntésével lehet.
+
+## Tiltások
+
+- **API-kulcs csak a telefonon**, titkosítva tárolva. Kulcs, titok vagy
+  személyes adat nem kerülhet a repóba, az APK-ba, a diagnosztikai
+  naplóba, commit- vagy PR-szövegbe, leírásba. A titokkereső szkriptek
+  a talált értékét soha nem írják ki, csak a helyét és típusát.
+- **Minden maradjon ingyenes.** Fizetős szolgáltatás vagy fizetős
+  próbahívás csak Zsolt kifejezett döntésével.
+- **Jóváhagyási kapuk:** tervhez, feltöltéshez és merge-hez Zsolt
+  jóváhagyása kell. Ügynök ezeket nem helyettesítheti és nem
+  előlegezheti meg.
+- **Értesítés-szöveg csak a telefonon marad:** nem kerül naplóba, és
+  nem megy ki automatikusan felhős agyakhoz.
+- **Kitalált történet és valódi emlék szigorúan külön:** a társ saját
+  történeteit soha nem szabad Zsolt vagy a család valódi eseményeként
+  bemutatni.
+- **Stílusutasítás soha nem kerülhet a felolvasandó szövegbe**, és a
+  hangnem nevét a társ nem mondhatja ki a válaszban (direkt kérdés
+  kivételével).
+- **Felismerő silence-extrák tilosak** az intentben (a #46-os hiba oka).
+- A régi appot telepítéskor **nem szabad törölni**, csak rátelepíteni,
+  különben jegyzetek, memóriák és kulcsok veszhetnek el.
+- **Védett szabályfájlok:** az Építő/Író jóváhagyás nélkül nem
+  módosíthatja a `szemes-tars/tools/` mappát, ezt a `CLAUDE.md`-t és
+  a `.claude/agents/` fájlokat. Ha ilyen fájl változik jóváhagyott
+  lista nélkül, a Kiadási ellenőr verdiktje MEGÁLLNI.
+- **Szabályváltoztatás csak külön jóváhagyással:** a `policy_guard.py`
+  mintáit, a többi ellenőrző szkript szabályait és e fájl tiltásait
+  csak Zsolt külön jóváhagyásával lehet módosítani, a lent leírt
+  eljárással. Jóváhagyás nélküli szabálylazítás kiskapu és tilos.
+- **Próbaminta csak szintetikus lehet:** kapupróbához csak kulcsra
+  hasonlító, szintetikus minta használható, valódi kulcs soha.
+
+## Szerepek
+
+**Nyolc ügynök plusz az Őr mint gépi CI-kapu.** A nyolc ügynöknek
+ügynökfájlja van a `.claude/agents/` mappában; az Őr nem ügynök,
+tisztán szkript + CI, ügynökfájl nélkül.
+
+| Szerep | Fájl | Jelleg |
+|---|---|---|
+| Tervező | `.claude/agents/tervezo.md` | író (csak terv) |
+| Író/Építő | `.claude/agents/epito.md` | író (csak helyi implementálás) |
+| Tesztíró | `.claude/agents/tesztiro.md` | író (csak helyi tesztek) |
+| Kódellenőr | `.claude/agents/kodellenor.md` | ellenőrző, csak olvas |
+| Őr | nincs ügynökfájl, `szemes-tars/tools/policy_guard.py` + CI | gépi kapu |
+| Kimenő-ellenőr | `.claude/agents/kimeno-ellenor.md` | ellenőrző, csak olvas |
+| Kiadási ellenőr | `.claude/agents/kiadasi-ellenor.md` | ellenőrző, csak olvas |
+| Állapot-összefoglaló | `.claude/agents/allapot-osszefoglalo.md` | jelentő, csak olvas |
+| Dokumentáló | `.claude/agents/dokumentalo.md` | író (csak helyi leírás) |
+
+Közös szabály minden ügynökre: jóváhagyni csak Zsolt tud; ügynök nem
+merge-el, nem tölt fel jóváhagyás nélkül, kiskaput nem javasolhat, és
+elutasításnál okot jelez és visszadob javításra.
+
+## Ellenőrzési szakaszok (kapuk) sorrendben
+
+1. **Terv-kapu** – Zsolt jóváhagyása a tervre.
+2. **Önellenőrzés** – Építő + Tesztíró ellenőrzési listája helyben.
+3. **Kódellenőrzési kapu** – Kódellenőr feltöltés előtt; hibánál
+   MEGÁLLNI okkal, visszadobás az Íróhoz javításra.
+4. **Kimenő-ellenőrzés** – Kimenő-ellenőr feltöltés/külső szöveg előtt;
+   hibánál HIBA: ne küldd ki, okkal, érték kiírása nélkül.
+5. **Feltöltés jóváhagyása** – Zsolt döntése.
+6. **CI-kapu** – Őr (`policy_guard.py`) + 99 viselkedési teszt minden
+   build előtt; bukásnál APK nem készül.
+7. **Telefonra telepítés és teszt-kapu** – Zsolt jelentése alapján.
+8. **Kiadási ellenőrzés** – Kiadási ellenőr merge előtt,
+   **kötelezően a 7. kapu (telefonos teszt) után**, a jóváhagyott
+   fájllistához mérve; többletnél MEGÁLLNI okkal. Előzetes kiadási
+   ellenőrzés futhat korábban is, de nem helyettesíti a kötelezőt.
+9. **Merge jóváhagyása** – Zsolt döntése.
+10. **Main build ellenőrzése** – CI zöld, Releases frissült.
+
+A kapuk sorrendje nem cserélhető fel. Külön tisztázva: a kiadási
+ellenőrzés (8. kapu) kötelezően a telefonos teszt-kapu (7. kapu) után
+fut merge előtt; előzetes kiadási ellenőrzés futhat korábban is, de
+az nem helyettesíti a kötelezőt. Kis javításnál a Tervező lépés Zsolt
+döntésével elhagyható, a többi kapu nem. Minden kapu verdiktje
+bekerül a kapu-naplóba, és ugyanazon a kapun a harmadik bukásnál a
+folyamat megáll és Zsolthoz fordul (visszadobási limit).
+
+## Kapu-napló
+
+Minden kapu verdiktje rögzítendő a `KAPU-NAPLO.md` fájlban: az ágon,
+illetve helyi munkánál a munkaterületen. Sablon bejegyzésenként:
+
+```markdown
+## <munka neve> – <kapu neve>
+- Dátum: <ÉÉÉÉ-HH-NN ÓÓ:PP>
+- Verdikt: RENDBEN / MEGÁLLNI / TISZTA / HIBA / jóváhagyva / elutasítva
+- Ok elutasításnál: <ok, vagy „–”>
+- Futtatta: <ügynök/szkript/Zsolt neve>
+- Visszadobás sorszáma ezen a kapun: <1/2/3, vagy „–”>
+```
+
+A napló nem tartalmazhat titkot vagy személyes adatot; elutasítási
+okként is csak a hiba helye és típusa szerepelhet, érték nem.
+
+## Szabályváltoztatás eljárása
+
+A `policy_guard.py` mintáit, a többi ellenőrző szkript szabályait és
+e fájl tiltásait csak Zsolt külön jóváhagyásával lehet módosítani:
+
+1. Javaslat okkal: melyik minta vagy szabály, miért, milyen hamis
+   riasztást vagy átcsúszást okoz.
+2. Zsolt jóváhagyása a módosításra.
+3. Módosítás külön körben, jóváhagyott fájllistával, a kapukon
+   végigfuttatva.
+4. Próbafutás tiszta és hibás (szintetikus) mintával; az eredmény
+   rögzítése a kapu-naplóba.
+
+Jóváhagyás nélküli szabálymódosítás vagy -lazítás kiskapunak számít
+és tilos, akkor is, ha a szabály rossznak tűnik.
+
+## Szkriptek
+
+Python 3, csak szabványkönyvtár, a `szemes-tars/tools/` mappában:
+
+- `policy_guard.py` – Őr: tiltások gépi ellenőrzése CI-ban.
+- `outcheck.py` – Kimenő-ellenőr szkript-része: titok- és
+  személyesadat-szűrés kimenő tartalomban.
+- `release_check.py` – Kiadási ellenőr szkript-része: jóváhagyott
+  fájllista és diff összevetése.
+- `codecheck.py` – Kódellenőr szkript-része: ismert kódminta-hibák
+  keresése helyi implementációban feltöltés előtt.
+- `test_agents_files.py` – az ügynökfájlok és e szabályfájl egyezésének
+  őre.
+
+Minden szkript verdiktet ad (RENDBEN/MEGÁLLNI, kimenőnél TISZTA/HIBA),
+elutasításnál okot jelez, és titok értékét soha nem írja ki.
