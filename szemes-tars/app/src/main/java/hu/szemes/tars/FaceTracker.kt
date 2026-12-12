@@ -1,8 +1,8 @@
 package hu.szemes.tars
 
 import androidx.activity.ComponentActivity
-import androidx.annotation.experimental.ExperimentalGetImage
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.ui.geometry.Offset
