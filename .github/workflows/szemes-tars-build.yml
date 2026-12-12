@@ -48,7 +48,7 @@ jobs:
       - name: Run unit tests
         run: gradle testReleaseUnitTest --no-daemon
       - name: Run policy guard
-        run: python3 szemes-tars/tools/policy_guard.py
+        run: python3 tools/policy_guard.py
       - name: Build release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
