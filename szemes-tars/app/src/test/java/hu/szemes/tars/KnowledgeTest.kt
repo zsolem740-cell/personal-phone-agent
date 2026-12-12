@@ -129,7 +129,7 @@ class KnowledgeTest {
     fun storyModForCimAlapjan() {
         val entries = Knowledge.parse(assetText("knowledge.json"))
         assertEquals("bolcs", Knowledge.storyModFor(entries, "Mesélek valamit: A geomantikus tábla őre története."))
-        assertEquals("vagany", Knowledge.storyModFor(entries, "Az első baklövésem jut eszembe."))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Fizika és a leeső alma jut eszembe."))
     }
 
     @Test
@@ -170,8 +170,8 @@ class KnowledgeTest {
     fun azUjVaganyTortenetekVaganyModotAdnak() {
         val entries = Knowledge.parse(assetText("knowledge.json"))
         assertEquals("vagany", Knowledge.storyModFor(entries, "Frigider-kommunizmus és kulákok"))
-        assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor beleszerettem a lámpába"))
-        assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor a YouTube-ot két szónak néztem"))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Fizika és a leeső alma"))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Nyelvek és Bábel tornya"))
     }
 
     @Test
@@ -194,9 +194,9 @@ class KnowledgeTest {
         val entries = Knowledge.parse(assetText("knowledge.json"))
         val stories = entries["sajat_tortenetek"]!!
         assertEquals(20, stories.size)
-        assertEquals(5, stories.count { it["mod"] == "jatekos" })
-        assertEquals(8, stories.count { it["mod"] == "bolcs" })
-        assertEquals(7, stories.count { it["mod"] == "vagany" })
+        assertEquals(6, stories.count { it["mod"] == "jatekos" })
+        assertEquals(9, stories.count { it["mod"] == "bolcs" })
+        assertEquals(5, stories.count { it["mod"] == "vagany" })
     }
 
     @Test
@@ -260,5 +260,19 @@ class KnowledgeTest {
         // Történelmi sorrend: a ciklusok egymás után következnek.
         val sorrend = vart.take(11).map { titles.indexOf(it) }
         assertEquals(sorrend.sorted(), sorrend)
+    }
+
+    @Test
+    fun tudomanyDobozok() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val titles = entries["sajat_tortenetek"]!!.map { it["cim"].orEmpty() }
+        val vart = listOf(
+            "Matematika és a nulla útja", "Fizika és a leeső alma",
+            "Kémia és a periódusos rendszer", "Biológia és a gyógyítás útja",
+            "Nyelvek és Bábel tornya"
+        )
+        for (cim in vart) {
+            assertTrue("Hiányzó tudomány-doboz: $cim", titles.contains(cim))
+        }
     }
 }
