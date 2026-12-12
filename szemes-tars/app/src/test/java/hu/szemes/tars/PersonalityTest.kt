@@ -27,7 +27,7 @@ class PersonalityTest {
     @Test
     fun valodiPersonalityJsonParseOlhato() {
         val persona = Personality.parse(assetText("personality.json"))
-        assertEquals("2.4", persona.version)
+        assertEquals("2.5", persona.version)
         assertEquals("Szem Társ", persona.identity)
         assertEquals(3, persona.maxSentences)
     }
@@ -59,6 +59,17 @@ class PersonalityTest {
         assertTrue(persona.origin.contains("nem, AI társ vagy"))
         val prompt = Personality.promptFor(persona)
         assertTrue(prompt.contains(persona.origin))
+    }
+
+    @Test
+    fun visszakerdezesEsEllenpont() {
+        val persona = Personality.parse(assetText("personality.json"))
+        val prompt = Personality.promptFor(persona)
+        assertTrue(prompt.contains("kérdezz vissza"))
+        assertTrue(prompt.contains("saját véleményed és ellenpontod"))
+        assertTrue(prompt.contains("ne csak bólogass és visszhangozz"))
+        assertTrue(prompt.contains("tárgyilagos kérdésre tárgyilagosan"))
+        assertTrue(prompt.contains("könnyed helyzetben lehetsz vicces"))
     }
 
     @Test
