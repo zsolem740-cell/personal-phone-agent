@@ -173,7 +173,10 @@ class LocalCommands(
         val m = Regex("^(?:kérlek\\s+)?(?:nyisd|nyiss|indítsd|indíts|kapcsold)\\s+(?:meg\\s+|el\\s+|be\\s+)?(?:a\\s+|az\\s+)?(.{2,30})$")
             .find(t) ?: return null
         val name = m.groupValues[1].trim()
-        val variants = listOf(name) + listOf("et", "ot", "at", "öt", "t").filter { name.endsWith(it) && name.length > it.length + 2 }
+        // Kötőjeles tárgyrag is lehet idegen appnévnél („YouTube-ot”, „Spotify-t”),
+        // ezért a kötőjeles ragokat is levágjuk, különben „youtube-” maradna.
+        val variants = listOf(name) + listOf("-et", "-ot", "-at", "-öt", "-t", "et", "ot", "at", "öt", "t")
+            .filter { name.endsWith(it) && name.length > it.length + 2 }
             .map { name.removeSuffix(it) }
         for (v in variants) {
             val r = execute("open_app", JSONObject().put("name", v))
