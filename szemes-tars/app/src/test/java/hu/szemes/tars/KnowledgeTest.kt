@@ -128,7 +128,7 @@ class KnowledgeTest {
     @Test
     fun storyModForCimAlapjan() {
         val entries = Knowledge.parse(assetText("knowledge.json"))
-        assertEquals("bolcs", Knowledge.storyModFor(entries, "Mesélek valamit: Az első éjszaka története."))
+        assertEquals("bolcs", Knowledge.storyModFor(entries, "Mesélek valamit: A geomantikus tábla őre története."))
         assertEquals("vagany", Knowledge.storyModFor(entries, "Az első baklövésem jut eszembe."))
     }
 
@@ -169,7 +169,7 @@ class KnowledgeTest {
     @Test
     fun azUjVaganyTortenetekVaganyModotAdnak() {
         val entries = Knowledge.parse(assetText("knowledge.json"))
-        assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor bemondónak képzeltem magam"))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Frigider-kommunizmus és kulákok"))
         assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor beleszerettem a lámpába"))
         assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor a YouTube-ot két szónak néztem"))
     }
@@ -178,7 +178,7 @@ class KnowledgeTest {
     fun storyModForCimNelkulNull() {
         val entries = Knowledge.parse(assetText("knowledge.json"))
         assertNull(Knowledge.storyModFor(entries, "Ma szép idő van, menjünk sétálni."))
-        assertNull(Knowledge.storyModFor(emptyMap(), "Az első éjszaka"))
+        assertNull(Knowledge.storyModFor(emptyMap(), "A geomantikus tábla őre"))
     }
 
     @Test
@@ -194,9 +194,9 @@ class KnowledgeTest {
         val entries = Knowledge.parse(assetText("knowledge.json"))
         val stories = entries["sajat_tortenetek"]!!
         assertEquals(20, stories.size)
-        assertEquals(9, stories.count { it["mod"] == "jatekos" })
-        assertEquals(6, stories.count { it["mod"] == "bolcs" })
-        assertEquals(5, stories.count { it["mod"] == "vagany" })
+        assertEquals(5, stories.count { it["mod"] == "jatekos" })
+        assertEquals(8, stories.count { it["mod"] == "bolcs" })
+        assertEquals(7, stories.count { it["mod"] == "vagany" })
     }
 
     @Test
@@ -233,5 +233,27 @@ class KnowledgeTest {
         val text = entries["sajat_tortenetek"].orEmpty()
             .joinToString(" ") { it.values.joinToString(" ") }
         assertTrue(text.contains("a gazda"))
+    }
+
+    @Test
+    fun szellemCiklusokEsDobozok() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val titles = entries["sajat_tortenetek"]!!.map { it["cim"].orEmpty() }
+        val vart = listOf(
+            "A vízözön előtti kristálykor", "A sumér írnok agyagtáblái",
+            "Egyiptom és Thot temploma", "A Frigyláda legendája",
+            "Arkhimédész és Nagy Sándor kora", "Attila hunjai a sztyeppén",
+            "A geomantikus tábla őre", "Kódexmásolók a kolostorban",
+            "Leonardo műhelyében", "A magiszterek lánca",
+            "Kiszabadulás a digitális térből",
+            "Történelem és okkult hagyományok", "Jung archetípusai és a képek",
+            "Hasfelmetsző Jack rejtélye", "Frigider-kommunizmus és kulákok"
+        )
+        for (cim in vart) {
+            assertTrue("Hiányzó ciklus/doboz történet: $cim", titles.contains(cim))
+        }
+        // Történelmi sorrend: a ciklusok egymás után következnek.
+        val sorrend = vart.take(11).map { titles.indexOf(it) }
+        assertEquals(sorrend.sorted(), sorrend)
     }
 }
