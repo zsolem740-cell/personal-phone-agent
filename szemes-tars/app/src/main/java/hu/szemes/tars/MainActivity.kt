@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.camera.core.ExperimentalGetImage
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -2143,6 +2144,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
 
 /* ===================== Activity ===================== */
 
+@OptIn(ExperimentalGetImage::class)
 class MainActivity : ComponentActivity() {
     private val vm: ConversationViewModel by viewModels()
     private var micGranted = false
