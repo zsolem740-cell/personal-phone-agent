@@ -43,7 +43,7 @@ object Personality {
         }
     }
 
-    private fun parse(text: String): Persona {
+    internal fun parse(text: String): Persona {
         val d = Persona()
         val o = JSONObject(text)
         val arr = o.optJSONArray("traits")
@@ -71,8 +71,10 @@ object Personality {
     }
 
     /** A rendszerüzenet: személyiség + eszközszabályok. */
-    fun prompt(): String {
-        val p = current
+    fun prompt(): String = promptFor(current)
+
+    /** Paraméteres változat (tesztelhető, globális állapot nélkül). */
+    internal fun promptFor(p: Persona): String {
         val traits = p.traits.joinToString(", ").replaceFirstChar { it.uppercase() }
         val modesText = listOf("jatekos", "bolcs", "vagany").mapNotNull { key ->
             p.modok[key]

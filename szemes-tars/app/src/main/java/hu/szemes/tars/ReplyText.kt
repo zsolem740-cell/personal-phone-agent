@@ -1,0 +1,93 @@
+package hu.szemes.tars
+
+import java.util.Locale
+
+/**
+ * A válasz-szöveg és a beszélő tiszta, Android-függőség nélküli logikája:
+ * érzelemcímke, módnév-levágás, hangulat-felismerés, ébresztő szó, beszélő-mondat.
+ * A MainActivity tetejéről kiemelve, viselkedésváltozás nélkül (2026-12-12, tesztek ág),
+ * hogy JVM unit teszttel ellenőrizhető legyen.
+ */
+
+enum class Mood { NEUTRAL, LISTENING, THINKING, SPEAKING, HAPPY, SAD, SURPRISED, LOVE, LAUGH, WINK, SLEEPY, ANGRY }
+
+/** A válasz elején álló [hangulat] címke leválasztása; visszaadja a hangulatot és a tiszta szöveget. */
+fun parseEmotion(raw: String): Pair<Mood, String> {
+    val m = Regex("^\\s*\\[([^\\]]{2,14})\\]\\s*").find(raw) ?: return Mood.NEUTRAL to stripModePrefix(raw)
+    val mood = when (m.groupValues[1].trim().lowercase()) {
+        "vidám", "vidam", "boldog" -> Mood.HAPPY
+        "szomorú", "szomoru" -> Mood.SAD
+        "meglepett" -> Mood.SURPRISED
+        "szeretet", "szerelem" -> Mood.LOVE
+        "nevet", "kacag" -> Mood.LAUGH
+        "kacsint" -> Mood.WINK
+        "morcos", "dühös", "duhos" -> Mood.ANGRY
+        "gondolkodó", "gondolkodo" -> Mood.THINKING
+        else -> Mood.NEUTRAL
+    }
+    val rest = raw.removeRange(m.range).trim()
+    val cleaned = stripModePrefix(rest)
+    return mood to cleaned.ifBlank { rest.ifBlank { raw } }
+}
+
+// Vezető módnév levágása a válasz elejéről, ha a modell a tiltás ellenére kiírná
+// ("Játékos-kíváncsi: ...", "[bölcs-nyugodt] ...", "Vagány-humoros – ...").
+// Csak akkor vág, ha a név zárójelben áll, vagy elválasztó (kettőspont, gondolatjel,
+// pont) követi: a „Játékos-kíváncsi hangnemben beszélek” mondatot nem bántja,
+// mert direkt rákérdezésnél megengedett a módnév. Ha a vágás után nem marad
+// szöveg, az eredeti marad.
+private val MODE_PREFIX_REGEX = Regex(
+    "^\\s*(?:\\[\\s*(játékos-kíváncsi|bölcs-nyugodt|vagány-humoros)\\s*\\]\\s*|(?:játékos-kíváncsi|bölcs-nyugodt|vagány-humoros)\\s*[:.\\-–]\\s*)",
+    RegexOption.IGNORE_CASE
+)
+
+fun stripModePrefix(text: String): String {
+    val cleaned = text.replace(MODE_PREFIX_REGEX, "")
+    return if (cleaned.isBlank()) text else cleaned
+}
+
+/** A felhasználó hangulatának szabályalapú felismerése magyar kulcsszavakból (offline, azonnali).
+ *  Csak egyértelmű kifejezésekre lő; null, ha nem derül ki a hangulat. Az iróniát nem érti. */
+private val MOOD_KEYWORDS = listOf(
+    "fáradt" to listOf("fáradt", "kimerült", "álmos", "fáradtság"),
+    "szomorú" to listOf("szomorú", "rossz kedvem", "elsírom", "szomorúság"),
+    "boldog" to listOf("boldog", "jó kedvem", "örülök", "öröm", "nagyszerűen érzem"),
+    "ideges" to listOf("ideges", "dühös", "feszült", "mérges", "idegesség"),
+    "beteg" to listOf("beteg", "fáj a", "rosszul vagyok", "lázas"),
+    "izgatott" to listOf("izgatott", "alig várom", "izgalom"),
+)
+
+fun detectUserMood(text: String): String? {
+    val t = " " + text.lowercase(Locale.forLanguageTag("hu-HU")) + " "
+    for ((label, kws) in MOOD_KEYWORDS) {
+        for (kw in kws) {
+            val idx = t.indexOf(kw)
+            if (idx < 0) continue
+            // Egyszerű tagadás-szűrés: "nem vagyok fáradt" nem hangulat.
+            val before = t.substring(0, idx).takeLast(14)
+            if (before.contains("nem ") || before.contains("nincs ")) continue
+            return label
+        }
+    }
+    return null
+}
+
+private val WAKE_REGEX = Regex(
+    "(?<![\\p{L}])(hé|he|hey|szia|hello|helló)\\s+szem(es)?(?![\\p{L}])|(?<![\\p{L}])szemes(?![\\p{L}])",
+    setOf(RegexOption.IGNORE_CASE),
+)
+
+/** Az ébresztő szó utáni szöveg; null, ha nem hangzott el ébresztő szó. */
+fun stripWake(text: String): String? {
+    val m = WAKE_REGEX.find(text) ?: return null
+    return text.substring(m.range.last + 1).trim(' ', ',', '.', '!', '?')
+}
+
+/** Ki beszél most a társsal. Csak ez a két beszélő van: a gazda (Zsolti) és a felesége (Andi). */
+enum class Speaker { ZSOLTI, ANDI }
+
+/** A beszélő mondata a rendszerüzenet végére: kihez beszél most a társ. */
+fun speakerSentence(speaker: Speaker): String = when (speaker) {
+    Speaker.ZSOLTI -> " Most Zsolttal beszélsz. Őt szólítsd meg, ő a gazdád."
+    Speaker.ANDI -> " Most Andival beszélsz, Zsolt feleségével. Őt szólítsd meg, és ne keverd össze Zsolttal: amit Andi mond, az Andi véleménye, nem Zsolté."
+}
