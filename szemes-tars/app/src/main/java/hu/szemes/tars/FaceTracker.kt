@@ -1,6 +1,7 @@
 package hu.szemes.tars
 
 import androidx.activity.ComponentActivity
+import androidx.annotation.experimental.ExperimentalGetImage
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -38,6 +39,7 @@ class FaceTracker(private val activity: ComponentActivity) {
     private var lastRun = 0L
     private var lastSeen = 0L
 
+    @OptIn(ExperimentalGetImage::class)
     fun start() {
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
