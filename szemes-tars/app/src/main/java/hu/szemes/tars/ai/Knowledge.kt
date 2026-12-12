@@ -64,6 +64,19 @@ object Knowledge {
     var privateOmitted: Int = 0
         private set
 
+    /** Emberenkénti szerep-jegyzetek (csak telefonon); kulcs a normalizált beszélőnév. */
+    @Volatile
+    var roleNotes: Map<String, RoleNote> = emptyMap()
+        private set
+
+    @Volatile
+    var roleNotesEnabled: Boolean = true
+
+    /** Igaz, ha a jegyzetfájl sérült volt (tartalom nélkül jelezve a felületen). */
+    @Volatile
+    var roleNotesError: Boolean = false
+        private set
+
     val speakers: List<Speaker>
         get() = if (privateEnabled && privateData.speakers.isNotEmpty()) privateData.speakers
             else listOf(Speaker.OWNER, Speaker.GUEST)
@@ -81,6 +94,8 @@ object Knowledge {
         }
         privateEnabled = Settings(app).privateKnowledge
         reloadPrivate(app)
+        roleNotesEnabled = Settings(app).roleNotes
+        reloadRoleNotes(app)
     }
 
     fun reloadPrivate(context: Context) {
@@ -117,6 +132,55 @@ object Knowledge {
         privateData = PrivateKnowledge.Data()
         DiagLog.add("privát emlékek törölve")
     }
+
+    fun reloadRoleNotes(context: Context) {
+        val f = File(context.applicationContext.filesDir, RoleNotes.FILE)
+        if (f.exists()) {
+            val (notes, error) = try {
+                RoleNotes.parse(f.readText())
+            } catch (_: Exception) {
+                emptyMap<String, RoleNote>() to true
+            }
+            roleNotes = notes
+            roleNotesError = error
+        } else {
+            roleNotes = emptyMap()
+            roleNotesError = false
+        }
+        DiagLog.add("szerep-jegyzetek: ${roleNotes.size} beszélőhöz")
+    }
+
+    /**
+     * Egy beszélő jegyzetének mentése atomi írással; üres jegyzet törli a
+     * meglévőt. Hibaüzenetet ad vissza, null = siker. Naplóba csak darabszám.
+     */
+    fun saveRoleNote(context: Context, speakerName: String, note: RoleNote): String? {
+        val updated = LinkedHashMap(roleNotes)
+        val clean = RoleNotes.normalized(note)
+        if (clean == null) updated.remove(RoleNotes.key(speakerName))
+        else updated[RoleNotes.key(speakerName)] = clean
+        val dir = context.applicationContext.filesDir
+        val tmp = File(dir, RoleNotes.FILE + ".tmp")
+        return try {
+            tmp.writeText(RoleNotes.serialize(updated))
+            if (!tmp.renameTo(File(dir, RoleNotes.FILE))) {
+                tmp.delete()
+                "A szerep-jegyzet mentése nem sikerült."
+            } else {
+                roleNotes = updated
+                roleNotesError = false
+                DiagLog.add("szerep-jegyzetek mentve: ${roleNotes.size} beszélőhöz")
+                null
+            }
+        } catch (_: Exception) {
+            tmp.delete()
+            "A szerep-jegyzet mentése nem sikerült."
+        }
+    }
+
+    /** A szerep-jegyzet mondata az aktuális beszélőhöz (főkapcsolóval). */
+    fun rolePrompt(speaker: Speaker): String =
+        RoleNotes.promptText(speaker.name, roleNotes, roleNotesEnabled)
 
     /** A nem üres bejegyzések száma (naplózáshoz, személyes adat nélkül). */
     fun entryCount(): Int {
