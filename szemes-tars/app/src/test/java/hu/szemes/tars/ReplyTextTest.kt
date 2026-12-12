@@ -15,7 +15,7 @@ class ReplyTextTest {
 
     @Test
     fun modnevKettosponttalLevagva() {
-        assertEquals("Szia, Zsolti!", stripModePrefix("Játékos-kíváncsi: Szia, Zsolti!"))
+        assertEquals("Szia, Péter!", stripModePrefix("Játékos-kíváncsi: Szia, Péter!"))
     }
 
     @Test
@@ -50,7 +50,7 @@ class ReplyTextTest {
 
     @Test
     fun modnevNelkuliValaszValtozatlan() {
-        assertEquals("Szia, Zsolti!", stripModePrefix("Szia, Zsolti!"))
+        assertEquals("Szia, Péter!", stripModePrefix("Szia, Péter!"))
     }
 
     // ---------- érzelemcímke ----------
@@ -136,14 +136,14 @@ class ReplyTextTest {
     // ---------- beszélő-mondat ----------
 
     @Test
-    fun beszelomondatZsolti() {
-        assertTrue(speakerSentence(Speaker.ZSOLTI).contains("Most Zsolttal beszélsz"))
+    fun beszelomondatGazda() {
+        assertTrue(speakerSentence(Speaker.OWNER).contains("Most Gazda beszél veled"))
     }
 
     @Test
-    fun beszelomondatAndi() {
-        val s = speakerSentence(Speaker.ANDI)
-        assertTrue(s.contains("Most Andival beszélsz"))
-        assertTrue(!s.contains("Most Zsolttal beszélsz"))
+    fun beszelomondatCsaladtag() {
+        val s = speakerSentence(Speaker("Anna", role = "családtag"))
+        assertTrue(s.contains("Most Anna beszél veled"))
+        assertTrue(!s.contains("Most Gazda beszél veled"))
     }
 }

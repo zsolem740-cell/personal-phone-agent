@@ -32,8 +32,8 @@ object HelpContent {
             "Telefon",
             listOf(
                 HelpItem("Appnyitás", "Megnyit egy appot a nevéről.", "„Nyisd meg a YouTube-ot.”", true),
-                HelpItem("Tárcsázás", "Megnyitja a tárcsázót a számmal, a hívást te indítod.", "„Hívd fel az Andit.”", false),
-                HelpItem("Névjegykeresés", "Megkeresi a névjegyet és a telefonszámát.", "„Mi Kitti telefonszáma?”", false),
+                HelpItem("Tárcsázás", "Megnyitja a tárcsázót a számmal, a hívást te indítod.", "„Hívd fel Annát.”", false),
+                HelpItem("Névjegykeresés", "Megkeresi a névjegyet és a telefonszámát.", "„Mi Anna telefonszáma?”", false),
             ),
         ),
         HelpGroup(
@@ -46,7 +46,7 @@ object HelpContent {
         HelpGroup(
             "Feladatok és emlékeztetők",
             listOf(
-                HelpItem("Feladat és emlékeztető", "Felveszi a feladatot, és hanggal meg értesítéssel szól, ha eljön az ideje.", "„Emlékeztess 10 perc múlva, hogy hívjam fel Andit.”", true),
+                HelpItem("Feladat és emlékeztető", "Felveszi a feladatot, és hanggal meg értesítéssel szól, ha eljön az ideje.", "„Emlékeztess 10 perc múlva, hogy hívjam fel egy családtagot.”", true),
                 HelpItem("Feladatok listázása", "Felsorolja a feladataidat.", "„Mik a feladataim?”", false),
                 HelpItem("Készre jelölés", "Készre jelöli a feladatot.", "„Kész a bevásárlás.”", false),
                 HelpItem("Halasztás", "Elhalasztja az emlékeztetőt.", "„Halaszd el egy órával.”", false),
@@ -55,8 +55,8 @@ object HelpContent {
         HelpGroup(
             "Jegyzetek és memória",
             listOf(
-                HelpItem("Megjegyzés", "Tartós jegyzetet ment rólad, a családodról, a szokásaidról.", "„Jegyezd meg: Andi kedvenc étele a dödöle.”", false),
-                HelpItem("Felejtés", "Törli a jegyzetet.", "„Felejtsd el, hogy Balázs katona.”", false),
+                HelpItem("Megjegyzés", "Tartós jegyzetet ment rólad, a családodról, a szokásaidról.", "„Jegyezd meg: Anna kedvenc étele a dödöle.”", false),
+                HelpItem("Felejtés", "Törli a jegyzetet.", "„Felejtsd el, hogy Péter katona.”", false),
                 HelpItem("Ellentmondás-ellenőrzés", "Ha egy új jegyzet ellentmond egy réginek, rákérdez, melyik az igaz.", "„Van ellentmondás a jegyzeteimben?”", false),
             ),
         ),
@@ -70,7 +70,7 @@ object HelpContent {
         HelpGroup(
             "Beszélgetés",
             listOf(
-                HelpItem("Beszélőváltás", "Megmondhatod, ki beszél éppen, hogy ne keverjen össze Andit és Zsoltit; a főképernyőn a „Most: …” sorra koppintva is válthatsz.", "„Most Andi beszél.”", true),
+                HelpItem("Beszélőváltás", "Megmondhatod, ki beszél éppen, hogy ne keverje össze a beszélőket; a főképernyőn a „Most: …” sorra koppintva is válthatsz.", "„Anna vagyok.”", true),
                 HelpItem("Nehéz kérdések", "Elemzős, tervezős kérdésekre a nagy agy válaszol.", "„Tervezd meg a hétvégémet.”", false),
                 HelpItem("Hangulat", "Érzékeli a hangulatodat, és a válaszai hangnemében igazodik hozzá.", "„Fáradt vagyok.”", false),
                 HelpItem("Beszélgetés-összefoglalók", "Az ülés végén összefoglalja a beszélgetést, és később visszautal rá.", "„Emlékszel, miről beszélgettünk tegnap?”", false),

@@ -16,6 +16,7 @@ import java.util.Locale
 class LocalCommands(
     private val execute: (String, JSONObject) -> String,
     private val onSpeaker: (Speaker) -> Unit = {},
+    private val speakers: () -> List<Speaker> = { listOf(Speaker.OWNER, Speaker.GUEST) },
 ) {
 
     private val hu = Locale.forLanguageTag("hu-HU")
@@ -23,10 +24,8 @@ class LocalCommands(
     fun handle(raw: String): String? {
         val t = raw.lowercase(hu).trim().trimEnd('.', '!', '?', ' ')
         if (t.isBlank() || t.split(' ').size > 14) return null
+        speakerIntro(t)?.let { return it }
         return when {
-            t.contains("andi beszél") || t.contains("én vagyok andi") || t.contains("andi vagyok") -> switchSpeaker(Speaker.ANDI)
-            t.contains("zsolti beszél") || t.contains("zsolt beszél") || t.contains("most én beszélek") ||
-                t.contains("én vagyok zsolti") || t.contains("zsolt vagyok") || t.contains("zsolti vagyok") -> switchSpeaker(Speaker.ZSOLTI)
             t.contains("időzít") || t.contains("visszaszámol") -> timer(t)
             t.contains("ébressz") || t.contains("ébresztő") -> alarm(t)
             t.contains("emlékeztess") -> remind(t)
@@ -41,12 +40,27 @@ class LocalCommands(
         }
     }
 
-    /** Beszélőváltás hangparanccsal („Most Andi beszél” / „Most én beszélek”): a beszélő
-     *  munkamenet-állapot, nem jegyzet — nem kerül a remember_fact-be, csak a promptba. */
+    /** Bemutatkozás („X vagyok”, „Most X beszél”): a nevek a privát listából jönnek.
+     *  Tagadás és harmadik személy említése nem vált. */
+    private fun speakerIntro(t: String): String? {
+        if (t.startsWith("nem ") || t.contains(" nem vagyok")) return null
+        if (t == "most én beszélek" || t == "én beszélek") {
+            val owner = speakers().firstOrNull { it.owner } ?: Speaker.OWNER
+            return switchSpeaker(owner)
+        }
+        for (speaker in speakers()) {
+            for (name in speaker.allNames) {
+                val n = name.lowercase(hu)
+                val forms = listOf("$n vagyok", "én vagyok $n", "én $n vagyok", "most $n beszél", "most $n kérdez", "$n kérdez")
+                if (forms.any { t == it || t.startsWith("$it,") || t.startsWith("$it ") }) return switchSpeaker(speaker)
+            }
+        }
+        return null
+    }
+
     private fun switchSpeaker(speaker: Speaker): String {
         onSpeaker(speaker)
-        return if (speaker == Speaker.ANDI) "Rendben, most veled beszélek, Andi."
-        else "Rendben, Zsolti, veled beszélek."
+        return "Rendben, most veled beszélek, ${speaker.name}."
     }
 
     private fun time(): String {

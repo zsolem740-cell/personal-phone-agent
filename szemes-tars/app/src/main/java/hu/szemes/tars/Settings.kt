@@ -226,6 +226,15 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("proactive_task_mention", true)
         set(v) = prefs.edit().putBoolean("proactive_task_mention", v).apply()
 
+    /** Privát emlékek használata (csak a telefonon importált fájlból). Alapból be. */
+    var privateKnowledge: Boolean
+        get() = prefs.getBoolean("private_knowledge", true)
+        set(v) = prefs.edit().putBoolean("private_knowledge", v).apply()
+
+    var privateImportedAt: Long
+        get() = prefs.getLong("private_imported_at", 0L)
+        set(v) = prefs.edit().putLong("private_imported_at", v).apply()
+
     companion object {
         const val DEFAULT_BIG = "openrouter/free"
         const val DEFAULT_GROQ = "openai/gpt-oss-120b"

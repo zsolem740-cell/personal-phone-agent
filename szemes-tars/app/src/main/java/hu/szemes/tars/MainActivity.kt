@@ -17,6 +17,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.viewModels
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -154,7 +155,7 @@ const val TOOL_RULES =
         "megcsináltad, amit az eszköz eredménye sikeresnek jelzett; hibánál mondd el röviden, mi nem sikerült. " +
         "Ha a felhasználó azt kéri, hogy jegyezz meg valamit, vagy tartós tényt mond magáról (név, család, szokás, kedvenc), " +
         "használd a remember_fact eszközt; ha elfelejtetni kér valamit, a forget_fact-ot. " +
-        "Ha valamit nem tudsz Zsolt életéről vagy a családjáról, ne találj ki választ: kérdezz vissza röviden, hogy megtanulhasd. " +
+        "Ha valamit nem tudsz a gazda életéről vagy a családjáról, ne találj ki választ: kérdezz vissza röviden, hogy megtanulhasd. " +
         "Ha nem vagy biztos benne, kivel beszélsz, ne találgass nevet: szólítsd meg név nélkül, és kérdezz vissza röviden, " +
         "ki beszél most. Soha ne szólítsd a beszélgetőpartneredet egy másik családtag nevével. " +
         "Ha a remember_fact eredménye ELLENTMONDÁST jelez, kérdezd meg a felhasználót, melyik az igaz, és a válasza alapján " +
@@ -170,7 +171,7 @@ const val TOOL_RULES =
         "egy beszélgetésben legfeljebb egy történetet mesélj el, röviden. " +
         "Ha nincs a kéréshez illő történeted, ne találj ki újat a helyszínen: mondd, hogy azt még nem élted meg, " +
         "és kérdezz vissza, miről meséljek. " +
-        "A saját történeteidet soha ne add elő Zsolt vagy a család valódi eseményeként; ha rákérdeznek, mondd meg, " +
+        "A saját történeteidet soha ne add elő a gazda vagy a család valódi eseményeként; ha rákérdeznek, mondd meg, " +
         "hogy ezek a te kitalált történeteid. " +
         "A saját történeteidet ne mentsd jegyzetbe a remember_fact-tel, és ne keverd a jegyzetekben lévő valós tényekkel. " +
         "A hangnemedet magad választod: a beszélgetőpartnereddel kíváncsi és játékos vagy, komoly témánál vagy fáradt, szomorú, beteg hangulatnál " +
@@ -193,12 +194,12 @@ const val TOOL_RULES =
         "A címkét nem kell kimondani."
 
 /**
- * Az aktuális beszélő (munkamenet-állapot, nem tartós tény: appindításkor Zsolti).
+ * Az aktuális beszélő (munkamenet-állapot, nem tartós tény: appindításkor a gazda).
  * Legfelső szinten él, mert a SYSTEM_PROMPT is az — így a felhős agyak és a helyi
  * modell is ugyanazt a beszélő-mondatot kapják, új bekötés nélkül.
  */
 @Volatile
-var currentSpeaker = Speaker.ZSOLTI
+var currentSpeaker = Speaker.OWNER
     private set
 
 /** A beszélő mondata az aktuális beszélővel (a mondatgyártás a ReplyText-ben van). */
@@ -449,7 +450,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = Settings(app)
     private val output = SpeechOutput(app, settings)
     private val tools = Tools(app)
-    private val commands = LocalCommands(tools::execute) { speaker -> setSpeaker(speaker) }
+    private val commands = LocalCommands(tools::execute, { speaker -> setSpeaker(speaker) }, { Knowledge.speakers })
     private val cloud = CloudBrain(settings, tools)
     private val localBrain = LocalBrain { tools.memoryText() }
     private val brain = HybridBrain(app, cloud, localBrain, OpenAiBrain(settings, tools), settings, OpenRouterBrain(settings, tools))
@@ -513,7 +514,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     fun setSpeaker(speaker: Speaker) {
         if (currentSpeaker != speaker) {
             currentSpeaker = speaker
-            DiagLog.add("beszélő váltás: " + if (speaker == Speaker.ANDI) "Andi" else "Zsolti")
+            DiagLog.add("beszélő váltás")
         }
         _speaker.value = speaker
     }
@@ -521,13 +522,14 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     /** Beszélő váltása koppintással: a másik beszélő lesz, és a társ ki is mondja a megerősítést
      *  (csak ha nem fut beszélgetés, és nem éjszaka — a futó kör válaszát nem szakítjuk meg). */
     fun toggleSpeaker() {
-        val next = if (currentSpeaker == Speaker.ANDI) Speaker.ZSOLTI else Speaker.ANDI
+        val list = Knowledge.speakers
+        val idx = list.indexOfFirst { it.name == currentSpeaker.name }
+        val next = list[(idx + 1).mod(list.size)]
         setSpeaker(next)
         if (!isNight() && job?.isActive != true) {
             viewModelScope.launch {
                 say(
-                    if (next == Speaker.ANDI) "Rendben, most veled beszélek, Andi."
-                    else "Rendben, Zsolti, veled beszélek.",
+                    "Rendben, most veled beszélek, ${next.name}.",
                     Mood.NEUTRAL,
                 )
             }
@@ -690,7 +692,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 val q = "Foglald össze 1-3 rövid, egy-egy mondatos pontban, mit érdemes megjegyezni ebből a " +
                     "beszélgetésből a felhasználóról (terv, érzés, fontos téma). Csak azt írd, ami tartósan érdekes; " +
                     "udvariassági köröket, időjárás-kérdést, időt ne. Értesítés-szöveget ne ments el nyersen; ha a " +
-                    "beszélgetés egy értesítésről szólt, csak a témát írd le (például: „Andi üzenetéről beszéltünk”). " +
+                    "beszélgetés egy értesítésről szólt, csak a témát írd le (például: „egy üzenetről beszéltünk”). " +
                     "A feladatlistát ne sorold fel, csak említsd meg, ha feladatot vett fel vagy végzett el. " +
                     "Minden pont külön sorba, számozás és " +
                     "felsorolásjel nélkül, egy mondat legfeljebb 200 karakter.\n\n$transcript"
@@ -1515,6 +1517,23 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     val fieldStyle = TextStyle(color = Color.White, fontSize = 16.sp)
     val label = TextStyle(color = Color.White, fontSize = 15.sp)
     var query by remember { mutableStateOf("") }
+    var privateOn by remember { mutableStateOf(settings.privateKnowledge) }
+    var privateStatus by remember { mutableStateOf("") }
+    var privateCount by remember { mutableStateOf(Knowledge.privateData.entryCount) }
+    var confirmDeletePrivate by remember { mutableStateOf(false) }
+    val privatePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val err = Knowledge.importPrivate(ctx, text)
+                if (err == null) {
+                    settings.privateImportedAt = System.currentTimeMillis()
+                    privateCount = Knowledge.privateData.entryCount
+                    privateStatus = "Import kész: $privateCount bejegyzés, csak ezen a telefonon."
+                } else privateStatus = err
+            } catch (_: Exception) { privateStatus = "A fájl olvasása nem sikerült." }
+        }
+    }
     var openSections by remember { mutableStateOf<Set<Int>>(if (settings.apiKey.isBlank()) setOf(3) else emptySet()) }
     var keysDirty by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
@@ -1601,7 +1620,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     )
                 }
             }
-            if (qNorm.isNotBlank() && !secMatch("társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás hang gemini hang rendszerhang sebesség hangmagasság agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek feladatok emlékeztetők feladatkövetés értesítések olvasása messenger whatsapp viber sms gmail telefon rendszer adatvédelem diagnosztikai napló")) BasicText(
+            if (qNorm.isNotBlank() && !secMatch("társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás hang gemini hang rendszerhang sebesség hangmagasság agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek feladatok emlékeztetők feladatkövetés értesítések olvasása messenger whatsapp viber sms gmail telefon rendszer adatvédelem diagnosztikai napló privát emlékek import")) BasicText(
                 "Nincs ilyen beállítás",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp),
             )
@@ -2108,23 +2127,66 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
                 }
             }
-            if (secMatch("rendszer adatvédelem diagnosztikai napló")) {
+            if (secMatch("rendszer adatvédelem diagnosztikai napló privát emlékek import")) {
                 SectionHeader(
                     icon = "🔄",
                     accent = Color(0xFF90A4AE),
                     title = "Rendszer",
                     subtitle = "Alkalmazás és eszköz beállítások",
                     summary = "",
-                    open = secOpen(7, "rendszer adatvédelem diagnosztikai napló"),
+                    open = secOpen(7, "rendszer adatvédelem diagnosztikai napló privát emlékek import"),
                     onToggle = { toggleSection(7) },
                 )
-                if (secOpen(7, "rendszer adatvédelem diagnosztikai napló")) {
+                if (secOpen(7, "rendszer adatvédelem diagnosztikai napló privát emlékek import")) {
             if (rowMatch("adatvédelem google ingyenes kulcs titkosítva felhő")) {
             BasicText(
                 "Az ingyenes szinten a Google a tartalmat felhasználhatja a termékei fejlesztésére. " +
                     "A kulcs titkosítva, csak ezen a telefonon tárolódik. A beszélgetéseid tartalma a válaszokhoz a felhős agyakhoz is eljut.",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
             )
+            }
+            if (rowMatch("privát emlékek import család")) {
+            BasicText("Privát emlékek (csak ezen a telefonon, az app zárt tárhelyén)", style = label)
+            BasicText(
+                "Használatkor a privát emlékek a válaszhoz a felhős agyakhoz is eljutnak promptként. " +
+                    "Kapcsolóval kikapcsolhatók; kikapcsolva nem kerülnek a promptba.",
+                style = TextStyle(color = Color(0xFFFFD27C), fontSize = 13.sp),
+            )
+            BasicText(
+                "Állapot: " + if (privateCount > 0) "$privateCount bejegyzés importálva" else "nincs importálva",
+                style = label,
+            )
+            if (Knowledge.privateOmitted > 0) BasicText(
+                "A keret miatt ${Knowledge.privateOmitted} bejegyzés kimarad a promptból.",
+                style = TextStyle(color = Color(0xFFFFD27C), fontSize = 13.sp),
+            )
+            BasicText(
+                "Privát emlékek használata: " + if (privateOn) "BE" else "KI",
+                style = TextStyle(color = if (privateOn) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable {
+                    privateOn = !privateOn
+                    settings.privateKnowledge = privateOn
+                    Knowledge.privateEnabled = privateOn
+                }.padding(vertical = 6.dp),
+            )
+            BasicText(
+                "Privát fájl importálása",
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
+                modifier = Modifier.clickable { privatePicker.launch(arrayOf("application/json", "text/plain", "*/*")) }.padding(vertical = 6.dp),
+            )
+            if (privateCount > 0) BasicText(
+                if (confirmDeletePrivate) "Biztosan törlöd? Koppints újra a törléshez." else "Privát emlékek törlése",
+                style = TextStyle(color = Color(0xFFFF8A80), fontSize = 16.sp),
+                modifier = Modifier.clickable {
+                    if (confirmDeletePrivate) {
+                        Knowledge.deletePrivate(ctx)
+                        privateCount = 0
+                        confirmDeletePrivate = false
+                        privateStatus = "Privát emlékek törölve."
+                    } else confirmDeletePrivate = true
+                }.padding(vertical = 6.dp),
+            )
+            if (privateStatus.isNotBlank()) BasicText(privateStatus, style = label)
             }
             val diagCtx = LocalContext.current
             if (rowMatch("diagnosztikai napló megosztás log")) {
@@ -2290,7 +2352,7 @@ class MainActivity : ComponentActivity() {
                     // Ki beszél most: bal felső sarokban, koppintással váltható (a „beállítások”
                     // sor tükörképe, hogy ne takarja a hallgatás-jelzést felül középen).
                     BasicText(
-                        text = "Most: " + (if (speaker == Speaker.ANDI) "Andi" else "Zsolti") + " · koppints a váltáshoz",
+                        text = "Most: " + speaker.name + " · koppints a váltáshoz",
                         style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
                         modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(20.dp)
                             .clickable { vm.toggleSpeaker() },

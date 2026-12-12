@@ -36,7 +36,7 @@ Csak az összefoglalót a csevegésbe. Csak olvasó eszközöket kapsz.
 
 Rövid magyar helyzetkép: kész, folyamatban, jóváhagyásra vár,
 telefonos tesztre vár, következő lépés. Verdiktet nem adsz; a
-döntések Zsolt kapui.
+döntések a gazda kapui.
 
 ## Kapu-napló
 

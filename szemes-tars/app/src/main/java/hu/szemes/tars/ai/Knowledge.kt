@@ -6,13 +6,13 @@ import java.io.File
 import java.util.Locale
 
 /**
- * A társ beprogramozott tudásbázisa Zsolt életéről (emlékek, képek, baráti kör, szokások,
+ * A társ beprogramozott tudásbázisa a gazda életéről (emlékek, képek, baráti kör, szokások,
  * hobbi, munkahely, tervek, célok) és a társ saját, kitalált történeteiről
  * (sajat_tortenetek). Az assets/knowledge.json adja; ha a telefon app-tárhelyén
  * (files/knowledge.json) van ilyen fájl, az felülírja. Hibás vagy hiányzó fájlnál üres
  * tudásbázis él, az app nem akad el. A sablon-bejegyzések ("…" értékű mezők) nem kerülnek
  * a promptba: a társ nem hivatkozik rájuk tényként. A saját történetek külön mondatban,
- * kitaláltként szerepelnek a promptban, hogy a társ ne keverje őket Zsolt valós tényeivel.
+ * kitaláltként szerepelnek a promptban, hogy a társ ne keverje őket valós tényekkel.
  */
 object Knowledge {
     private const val FILE = "knowledge.json"
@@ -53,20 +53,69 @@ object Knowledge {
     var version: String = "1.0"
         private set
 
+    @Volatile
+    var privateData: PrivateKnowledge.Data = PrivateKnowledge.Data()
+        private set
+
+    @Volatile
+    var privateEnabled: Boolean = true
+
+    @Volatile
+    var privateOmitted: Int = 0
+        private set
+
+    val speakers: List<Speaker>
+        get() = if (privateEnabled && privateData.speakers.isNotEmpty()) privateData.speakers
+            else listOf(Speaker.OWNER, Speaker.GUEST)
+
     fun init(context: Context) {
         val app = context.applicationContext
-        val custom = File(app.filesDir, FILE)
-        val source = if (custom.exists()) "telefonon felülírt" else "beépített"
         try {
-            val text = if (custom.exists()) custom.readText() else app.assets.open(FILE).bufferedReader().use { it.readText() }
-            val parsed = parse(text)
-            current = parsed
+            val text = app.assets.open(FILE).bufferedReader().use { it.readText() }
+            current = parse(text)
             version = JSONObject(text).optString("knowledge_version", version)
-            DiagLog.add("tudásbázis betöltve ($source), v$version, ${entryCount()} bejegyzés")
+            DiagLog.add("tudásbázis betöltve (beépített), v$version, ${entryCount()} bejegyzés")
         } catch (e: Exception) {
             current = emptyMap()
             DiagLog.add("tudásbázis: üres (" + (e.message ?: e.javaClass.simpleName).take(80) + ")")
         }
+        privateEnabled = Settings(app).privateKnowledge
+        reloadPrivate(app)
+    }
+
+    fun reloadPrivate(context: Context) {
+        val f = File(context.applicationContext.filesDir, PrivateKnowledge.FILE)
+        privateData = if (f.exists()) {
+            when (val r = PrivateKnowledge.validate(f.readText())) {
+                is PrivateKnowledge.Result.Ok -> r.data
+                is PrivateKnowledge.Result.Error -> PrivateKnowledge.Data()
+            }
+        } else PrivateKnowledge.Data()
+        DiagLog.add("privát emlékek: ${privateData.entryCount} bejegyzés, ${privateData.speakers.size} beszélő")
+    }
+
+    /** Import ellenőrzéssel és atomi írással. Hibaüzenetet ad vissza, null = siker. */
+    fun importPrivate(context: Context, text: String): String? {
+        val data = when (val r = PrivateKnowledge.validate(text)) {
+            is PrivateKnowledge.Result.Error -> return r.message
+            is PrivateKnowledge.Result.Ok -> r.data
+        }
+        val dir = context.applicationContext.filesDir
+        val tmp = File(dir, PrivateKnowledge.FILE + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(File(dir, PrivateKnowledge.FILE))) {
+            tmp.delete()
+            return "A privát fájl mentése nem sikerült."
+        }
+        privateData = data
+        DiagLog.add("privát emlékek importálva: ${data.entryCount} bejegyzés")
+        return null
+    }
+
+    fun deletePrivate(context: Context) {
+        File(context.applicationContext.filesDir, PrivateKnowledge.FILE).delete()
+        privateData = PrivateKnowledge.Data()
+        DiagLog.add("privát emlékek törölve")
     }
 
     /** A nem üres bejegyzések száma (naplózáshoz, személyes adat nélkül). */
@@ -126,12 +175,10 @@ object Knowledge {
      * kitaláltként megjelölt mondatban, csak címmel és az első mondattal (a teljes
      * történet a knowledge.json-ben lakik, a társ a váz alapján, a saját szavaival mesél).
      */
-    fun promptText(): String = promptText(current)
+    fun promptText(): String = promptText(current, if (privateEnabled) privateData.entries else emptyMap())
 
     /** Paraméteres változat (tesztelhető, globális állapot nélkül). */
-    internal fun promptText(entries: Map<String, List<Map<String, String>>>): String {
-        if (entries.isEmpty()) return ""
-        val realParts = ArrayList<String>()
+    internal fun promptText(entries: Map<String, List<Map<String, String>>>, private: Map<String, List<Map<String, String>>> = emptyMap()): String {
         var storyPart: String? = null
         for ((key, title) in CATEGORIES) {
             val entries = entries[key] ?: continue
@@ -149,18 +196,16 @@ object Knowledge {
                 if (rendered.isNotEmpty()) {
                     // A renderelt első mondatok ponttal végződnek, ezért a záró pont előtt
                     // a felesleges pontokat levágjuk, hogy ne legyen ".." a mondat végén.
-                    val joined = ("A társ saját, kitalált történetei (ezek nem Zsolt életének valós eseményei): " +
+                    val joined = ("A társ saját, kitalált történetei (ezek nem valós események): " +
                         rendered.joinToString("; ")).trimEnd('.') + "."
                     storyPart = joined.take(STORY_MAX_CHARS)
                 }
                 continue
             }
-            val rendered = entries.joinToString(" | ") { it.values.joinToString(", ") }
-            realParts.add("$title: $rendered")
         }
-        if (realParts.isEmpty() && storyPart == null) return ""
-        val realText = if (realParts.isEmpty()) "" else
-            ("Amit biztosan tudsz Zsolt életéről: " + realParts.joinToString("; ") + ".").take(REAL_MAX_CHARS)
+        val (realText, omitted) = PrivateKnowledge.realPrompt(entries, private, REAL_MAX_CHARS)
+        privateOmitted = omitted
+        if (realText.isEmpty() && storyPart == null) return ""
         val text = listOf(realText, storyPart).filter { !it.isNullOrBlank() }.joinToString(" ")
         return (" " + text).take(MAX_CHARS + 1)
     }

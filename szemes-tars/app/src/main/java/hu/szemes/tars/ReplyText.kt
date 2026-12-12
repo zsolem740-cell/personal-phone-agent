@@ -83,11 +83,22 @@ fun stripWake(text: String): String? {
     return text.substring(m.range.last + 1).trim(' ', ',', '.', '!', '?')
 }
 
-/** Ki beszél most a társsal. Csak ez a két beszélő van: a gazda (Zsolti) és a felesége (Andi). */
-enum class Speaker { ZSOLTI, ANDI }
+/** Ki beszél most a társsal. A nevek a privát importból jönnek; alapból általános. */
+data class Speaker(
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val role: String = "",
+    val owner: Boolean = false,
+) {
+    val allNames: List<String> get() = listOf(name) + aliases
+    companion object {
+        val OWNER = Speaker("Gazda", role = "a gazdád", owner = true)
+        val GUEST = Speaker("Vendég", role = "vendég")
+    }
+}
 
 /** A beszélő mondata a rendszerüzenet végére: kihez beszél most a társ. */
-fun speakerSentence(speaker: Speaker): String = when (speaker) {
-    Speaker.ZSOLTI -> " Most Zsolttal beszélsz. Őt szólítsd meg, ő a gazdád."
-    Speaker.ANDI -> " Most Andival beszélsz, Zsolt feleségével. Őt szólítsd meg, és ne keverd össze Zsolttal: amit Andi mond, az Andi véleménye, nem Zsolté."
+fun speakerSentence(speaker: Speaker): String {
+    val role = if (speaker.role.isNotBlank()) " (${speaker.role})" else ""
+    return " Most ${speaker.name} beszél veled$role. Őt szólítsd meg, és ne keverd össze mással: amit ő mond, az az ő véleménye."
 }

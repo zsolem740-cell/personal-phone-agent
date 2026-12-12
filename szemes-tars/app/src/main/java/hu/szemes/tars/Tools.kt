@@ -224,7 +224,7 @@ class Tools(private val ctx: Context) {
         .put(
             fn(
                 "get_weather", "Időjárás-előrejelzés egy településre (mai nap és a következő napok). Időjáráshoz ezt használd, ne a keresést.",
-                JSONObject().put("place", str("A település neve, pl. Körmend")).put("days", int("Hány napra, 1-5, alapból 3")),
+                JSONObject().put("place", str("A település neve, pl. egy település")).put("days", int("Hány napra, 1-5, alapból 3")),
                 listOf("place")
             )
         )
@@ -320,7 +320,7 @@ class Tools(private val ctx: Context) {
         .put(
             fn(
                 "add_task", "Feladat felvétele és emlékeztető beállítása. A határidőt a mostani dátumból/időből számold ki, és ISO-formában add át (éééé-hh-nn óó:pp).",
-                JSONObject().put("title", str("A feladat rövid szövege, pl. Hívd fel Andit"))
+                JSONObject().put("title", str("A feladat rövid szövege, pl. Hívd fel egy családtagot"))
                     .put("due", str("Határidő ISO-formában, pl. 2026-12-12 08:00; üres = határidő nélkül"))
                     .put("remind_before_min", int("Hány perccel előtte szóljon, alapból 0")),
                 listOf("title")

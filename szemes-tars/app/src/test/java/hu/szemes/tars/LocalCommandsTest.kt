@@ -34,73 +34,75 @@ class LocalCommandsTest {
 
     private val fake = FakeTools()
     private var speaker: Speaker? = null
-    private val commands = LocalCommands(fake::execute) { speaker = it }
+    private val anna = Speaker("Anna", listOf("Annácska"), "családtag")
+    private val peter = Speaker("Péter", listOf("Peti"), "a gazdád", owner = true)
+    private val commands = LocalCommands(fake::execute, { speaker = it }, { listOf(peter, anna) })
 
     // ---------- beszélőváltó mondatok ----------
 
     @Test
-    fun mostAndiBeszel() {
-        val r = commands.handle("Most Andi beszél.")
-        assertEquals(Speaker.ANDI, speaker)
+    fun mostAnnaBeszel() {
+        val r = commands.handle("Most Anna beszél.")
+        assertEquals(anna, speaker)
         assertNotNull(r)
-        assertTrue(r!!.contains("Andi"))
+        assertTrue(r!!.contains("Anna"))
     }
 
     @Test
-    fun enVagyokAndi() {
-        commands.handle("Én vagyok Andi.")
-        assertEquals(Speaker.ANDI, speaker)
+    fun enVagyokAnna() {
+        commands.handle("Én vagyok Anna.")
+        assertEquals(anna, speaker)
     }
 
     @Test
-    fun andiVagyok() {
-        commands.handle("Andi vagyok.")
-        assertEquals(Speaker.ANDI, speaker)
+    fun annaVagyok() {
+        commands.handle("Anna vagyok.")
+        assertEquals(anna, speaker)
     }
 
     @Test
     fun mostEnBeszelek() {
         val r = commands.handle("Most én beszélek.")
-        assertEquals(Speaker.ZSOLTI, speaker)
+        assertEquals(peter, speaker)
         assertNotNull(r)
-        assertTrue(r!!.contains("Zsolti"))
+        assertTrue(r!!.contains("Péter"))
     }
 
     @Test
-    fun zsoltiVagyok() {
-        commands.handle("Zsolti vagyok.")
-        assertEquals(Speaker.ZSOLTI, speaker)
+    fun peterVagyok() {
+        commands.handle("Péter vagyok.")
+        assertEquals(peter, speaker)
     }
 
     @Test
-    fun mostZsoltiBeszel() {
-        commands.handle("Most Zsolti beszél.")
-        assertEquals(Speaker.ZSOLTI, speaker)
+    fun mostPeterBeszel() {
+        commands.handle("Most Péter beszél.")
+        assertEquals(peter, speaker)
     }
 
     // ---------- nem váltó mondatok (az agyhoz mennek) ----------
 
     @Test
-    fun hivdFelAzAnditNemValt() {
-        assertNull(commands.handle("Hívd fel az Andit."))
+    fun hivdFelAnnatNemValt() {
+        assertNull(commands.handle("Hívd fel Annát."))
         assertNull(speaker)
     }
 
     @Test
     fun jegyezdMegNemValt() {
-        assertNull(commands.handle("Jegyezd meg: Andi kedvenc étele a dödöle."))
+        assertNull(commands.handle("Jegyezd meg: Anna kedvenc étele a dödöle."))
         assertNull(speaker)
     }
 
     @Test
-    fun mitSzeretAndiNemValt() {
-        assertNull(commands.handle("Mit szeret Andi?"))
+    fun mitSzeretAnnaNemValt() {
+        assertNull(commands.handle("Mit szeret Anna?"))
         assertNull(speaker)
     }
 
     @Test
     fun balazsRendorNemValt() {
-        assertNull(commands.handle("Balázs rendőr."))
+        assertNull(commands.handle("Péter rendőr."))
         assertNull(speaker)
     }
 
@@ -184,7 +186,7 @@ class LocalCommandsTest {
     @Test
     fun emlekeztetoTizPercMulva() {
         val before = System.currentTimeMillis()
-        val r = commands.handle("Emlékeztess 10 perc múlva, hogy hívjam fel Andit.")
+        val r = commands.handle("Emlékeztess 10 perc múlva, hogy hívjam fel Annát.")
         assertEquals(1, fake.calls.size)
         assertEquals("add_task", fake.calls[0].first)
         val title = fake.calls[0].second.optString("title")
