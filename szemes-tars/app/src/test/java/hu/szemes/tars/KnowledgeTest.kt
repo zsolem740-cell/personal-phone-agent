@@ -232,7 +232,12 @@ class KnowledgeTest {
         val entries = Knowledge.parse(assetText("knowledge.json"))
         val text = entries["sajat_tortenetek"].orEmpty()
             .joinToString(" ") { it.values.joinToString(" ") }
-        assertTrue(text.contains("a gazda"))
+        // A gazdára csak általánosan, név nélkül hivatkozhat a bank;
+        // mondatkezdő nagybetűvel is ugyanaz a hivatkozás.
+        assertTrue(
+            "általános gazda-hivatkozás hiányzik a történetbankból",
+            text.lowercase().contains("a gazda")
+        )
     }
 
     @Test
