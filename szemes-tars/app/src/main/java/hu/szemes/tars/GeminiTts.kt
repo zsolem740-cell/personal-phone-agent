@@ -92,7 +92,7 @@ class GeminiTts(private val settings: Settings) {
     }
 
     /** Lejátssza a nyers 16 bites mono PCM hangot, és megvárja a végét. */
-    suspend fun play(a: Audio) {
+    suspend fun play(a: Audio, onAudioStart: () -> Unit = {}) {
         val frames = a.pcm.size / 2
         val track = AudioTrack.Builder()
             .setAudioAttributes(
@@ -126,6 +126,8 @@ class GeminiTts(private val settings: Settings) {
                         },
                         Handler(Looper.getMainLooper())
                     )
+                    // A száj csak a tényleges hangindulástól mozog.
+                    onAudioStart()
                     track.play()
                     cont.invokeOnCancellation { runCatching { track.stop() } }
                 }
