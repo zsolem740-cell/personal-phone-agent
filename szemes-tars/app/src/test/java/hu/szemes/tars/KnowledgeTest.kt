@@ -86,6 +86,32 @@ class KnowledgeTest {
     }
 
     @Test
+    fun tortenetekNemCsonkulnakAPromptban() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val prompt = Knowledge.promptText(entries)
+        val stories = entries["sajat_tortenetek"]!!
+
+        fun elsoMondat(text: String): String {
+            val t = text.trim()
+            val end = t.indexOfFirst { it == '.' || it == '!' || it == '?' }
+            return if (end < 0) t else t.substring(0, end + 1)
+        }
+
+        val hianyzo = stories
+            .map { "${it["cim"].orEmpty()}: ${elsoMondat(it["tortenet"].orEmpty())}" }
+            .filter { !prompt.contains(it) }
+        assertTrue("A promptból kiesett vagy megcsonkult történetek: $hianyzo", hianyzo.isEmpty())
+
+        val start = prompt.indexOf("A társ saját, kitalált történetei")
+        assertTrue("Hiányzik a történet-rész a promptból", start >= 0)
+        val storyPart = prompt.substring(start)
+        assertTrue(
+            "A történet-rész túl hosszú (${storyPart.length}), a keret 1500, tartalék 50 karakter",
+            storyPart.length <= 1450
+        )
+    }
+
+    @Test
     fun tulHosszuValosTartalomNemSzoritjaKiATorteneteket() {
         val entries = mapOf(
             "emlekek" to listOf(mapOf("cim" to "x".repeat(5000))),
