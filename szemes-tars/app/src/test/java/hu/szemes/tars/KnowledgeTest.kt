@@ -107,6 +107,48 @@ class KnowledgeTest {
     }
 
     @Test
+    fun mindenCimASajatModjatAdja() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val stories = entries["sajat_tortenetek"]!!
+        val titles = stories.map { it["cim"].orEmpty() }
+
+        assertEquals("Ismétlődő cím van", titles.size, titles.toSet().size)
+        for (title in titles) {
+            assertTrue("Túl rövid cím: $title", title.length >= 4)
+        }
+
+        for (a in titles) {
+            for (b in titles) {
+                if (a != b) {
+                    assertTrue(
+                        "A(z) \"$a\" cím benne van ebben: \"$b\"",
+                        !b.lowercase().contains(a.lowercase())
+                    )
+                }
+            }
+        }
+
+        for (story in stories) {
+            val cim = story["cim"].orEmpty()
+            val mod = story["mod"]
+            assertEquals("Rossz mód ehhez: $cim", mod, Knowledge.storyModFor(entries, cim))
+            assertEquals(
+                "Rossz mód mondatba ágyazva: $cim",
+                mod,
+                Knowledge.storyModFor(entries, "Mesélek valamit: ${cim.uppercase()} története.")
+            )
+        }
+    }
+
+    @Test
+    fun azUjVaganyTortenetekVaganyModotAdnak() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor bemondónak képzeltem magam"))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor beleszerettem a lámpába"))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor a YouTube-ot két szónak néztem"))
+    }
+
+    @Test
     fun storyModForCimNelkulNull() {
         val entries = Knowledge.parse(assetText("knowledge.json"))
         assertNull(Knowledge.storyModFor(entries, "Ma szép idő van, menjünk sétálni."))
