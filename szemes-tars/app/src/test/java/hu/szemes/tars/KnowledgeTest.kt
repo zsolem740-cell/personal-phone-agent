@@ -1,6 +1,7 @@
 package hu.szemes.tars
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -118,5 +119,43 @@ class KnowledgeTest {
         val entries = Knowledge.parse(json)
         assertEquals(setOf("hobbi"), entries.keys)
         assertEquals("Horgászat", entries["hobbi"]!![0]["cim"])
+    }
+
+    @Test
+    fun tortenetekModAranya() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val stories = entries["sajat_tortenetek"]!!
+        assertEquals(20, stories.size)
+        assertEquals(9, stories.count { it["mod"] == "jatekos" })
+        assertEquals(6, stories.count { it["mod"] == "bolcs" })
+        assertEquals(5, stories.count { it["mod"] == "vagany" })
+    }
+
+    @Test
+    fun tortenetPromptBeleferAKeretbe() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val prompt = Knowledge.promptText(entries)
+        // A történet-rész kerete 1500 karakter (+1 vezető szóköz a prompt elején).
+        assertTrue("történet-prompt legfeljebb 1501 karakter legyen, kapott: ${prompt.length}", prompt.length <= 1501)
+        // Minden történet címe szerepel: a keret nem vágja le az utolsó történeteket.
+        for (story in entries["sajat_tortenetek"]!!) {
+            assertTrue("hiányzó történetcím a promptból: ${story["cim"]}", prompt.contains(story["cim"].orEmpty()))
+        }
+    }
+
+    @Test
+    fun vaganyTortenetekbenNincsModnev() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val tiltott = listOf(
+            "játékos-kíváncsi", "bölcs-nyugodt", "vagány-humoros",
+            "hangnemed neve", "stílusutasítás"
+        )
+        for (story in entries["sajat_tortenetek"]!!.filter { it["mod"] == "vagany" }) {
+            val szoveg = listOf(story["cim"], story["tortenet"], story["tanulsag"])
+                .joinToString(" ").lowercase()
+            for (szó in tiltott) {
+                assertFalse("módnév/stílusutasítás a vagány történetben (${story["cim"]}): $szó", szoveg.contains(szó))
+            }
+        }
     }
 }
