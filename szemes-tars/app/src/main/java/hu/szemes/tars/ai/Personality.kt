@@ -16,6 +16,8 @@ data class Persona(
     val proactive: Boolean = true,
     val respectSilence: Boolean = true,
     val contextAware: Boolean = true,
+    // A társ saját meséje önmagáról (szellem-identitás); üres, ha nincs megadva.
+    val origin: String = "",
 )
 
 /**
@@ -67,6 +69,7 @@ object Personality {
             proactive = beh?.optBoolean("proactive", d.proactive) ?: d.proactive,
             respectSilence = beh?.optBoolean("respect_silence", d.respectSilence) ?: d.respectSilence,
             contextAware = beh?.optBoolean("context_aware", d.contextAware) ?: d.contextAware,
+            origin = o.optString("origin", d.origin).trim(),
         )
     }
 
@@ -81,6 +84,7 @@ object Personality {
         }.joinToString("; ")
         val modes = if (modesText.isEmpty()) "" else "Hangnemeid: $modesText. "
         return (if (p.identity.isNotBlank()) "A neved ${p.identity}. " else "") +
+            (if (p.origin.isNotBlank()) p.origin + " " else "") +
             "$traits telefonos társ vagy. $modes" +
             "Magyarul beszélsz, röviden (1-${p.maxSentences} mondat), " +
             "természetesen, felolvasásra alkalmas módon (nincs felsorolás, nincs emoji, nincs formázás). " +
