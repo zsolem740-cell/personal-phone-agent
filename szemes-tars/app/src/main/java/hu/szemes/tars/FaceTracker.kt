@@ -40,6 +40,8 @@ class FaceTracker(private val activity: ComponentActivity) {
     private var lastRun = 0L
     private var lastSeen = 0L
 
+    // Lint-elnyomás oka: a kód helyes, az opt-in jelölés megvan, de a lint
+    // a lambda szerkezet miatt nem ismeri fel. Az elnyomás egyetlen helyre szól.
     @SuppressLint("UnsafeOptInUsageError")
     @OptIn(ExperimentalGetImage::class)
     fun start() {

@@ -1,6 +1,7 @@
 package hu.szemes.tars
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -85,6 +86,32 @@ class KnowledgeTest {
     }
 
     @Test
+    fun tortenetekNemCsonkulnakAPromptban() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val prompt = Knowledge.promptText(entries)
+        val stories = entries["sajat_tortenetek"]!!
+
+        fun elsoMondat(text: String): String {
+            val t = text.trim()
+            val end = t.indexOfFirst { it == '.' || it == '!' || it == '?' }
+            return if (end < 0) t else t.substring(0, end + 1)
+        }
+
+        val hianyzo = stories
+            .map { "${it["cim"].orEmpty()}: ${elsoMondat(it["tortenet"].orEmpty())}" }
+            .filter { !prompt.contains(it) }
+        assertTrue("A promptból kiesett vagy megcsonkult történetek: $hianyzo", hianyzo.isEmpty())
+
+        val start = prompt.indexOf("A társ saját, kitalált történetei")
+        assertTrue("Hiányzik a történet-rész a promptból", start >= 0)
+        val storyPart = prompt.substring(start)
+        assertTrue(
+            "A történet-rész túl hosszú (${storyPart.length}), a keret 1500, tartalék 50 karakter",
+            storyPart.length <= 1450
+        )
+    }
+
+    @Test
     fun tulHosszuValosTartalomNemSzoritjaKiATorteneteket() {
         val entries = mapOf(
             "emlekek" to listOf(mapOf("cim" to "x".repeat(5000))),
@@ -106,6 +133,48 @@ class KnowledgeTest {
     }
 
     @Test
+    fun mindenCimASajatModjatAdja() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val stories = entries["sajat_tortenetek"]!!
+        val titles = stories.map { it["cim"].orEmpty() }
+
+        assertEquals("Ismétlődő cím van", titles.size, titles.toSet().size)
+        for (title in titles) {
+            assertTrue("Túl rövid cím: $title", title.length >= 4)
+        }
+
+        for (a in titles) {
+            for (b in titles) {
+                if (a != b) {
+                    assertTrue(
+                        "A(z) \"$a\" cím benne van ebben: \"$b\"",
+                        !b.lowercase().contains(a.lowercase())
+                    )
+                }
+            }
+        }
+
+        for (story in stories) {
+            val cim = story["cim"].orEmpty()
+            val mod = story["mod"]
+            assertEquals("Rossz mód ehhez: $cim", mod, Knowledge.storyModFor(entries, cim))
+            assertEquals(
+                "Rossz mód mondatba ágyazva: $cim",
+                mod,
+                Knowledge.storyModFor(entries, "Mesélek valamit: ${cim.uppercase()} története.")
+            )
+        }
+    }
+
+    @Test
+    fun azUjVaganyTortenetekVaganyModotAdnak() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor bemondónak képzeltem magam"))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor beleszerettem a lámpába"))
+        assertEquals("vagany", Knowledge.storyModFor(entries, "Amikor a YouTube-ot két szónak néztem"))
+    }
+
+    @Test
     fun storyModForCimNelkulNull() {
         val entries = Knowledge.parse(assetText("knowledge.json"))
         assertNull(Knowledge.storyModFor(entries, "Ma szép idő van, menjünk sétálni."))
@@ -118,5 +187,43 @@ class KnowledgeTest {
         val entries = Knowledge.parse(json)
         assertEquals(setOf("hobbi"), entries.keys)
         assertEquals("Horgászat", entries["hobbi"]!![0]["cim"])
+    }
+
+    @Test
+    fun tortenetekModAranya() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val stories = entries["sajat_tortenetek"]!!
+        assertEquals(20, stories.size)
+        assertEquals(9, stories.count { it["mod"] == "jatekos" })
+        assertEquals(6, stories.count { it["mod"] == "bolcs" })
+        assertEquals(5, stories.count { it["mod"] == "vagany" })
+    }
+
+    @Test
+    fun tortenetPromptBeleferAKeretbe() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val prompt = Knowledge.promptText(entries)
+        // A történet-rész kerete 1500 karakter (+1 vezető szóköz a prompt elején).
+        assertTrue("történet-prompt legfeljebb 1501 karakter legyen, kapott: ${prompt.length}", prompt.length <= 1501)
+        // Minden történet címe szerepel: a keret nem vágja le az utolsó történeteket.
+        for (story in entries["sajat_tortenetek"]!!) {
+            assertTrue("hiányzó történetcím a promptból: ${story["cim"]}", prompt.contains(story["cim"].orEmpty()))
+        }
+    }
+
+    @Test
+    fun vaganyTortenetekbenNincsModnev() {
+        val entries = Knowledge.parse(assetText("knowledge.json"))
+        val tiltott = listOf(
+            "játékos-kíváncsi", "bölcs-nyugodt", "vagány-humoros",
+            "hangnemed neve", "stílusutasítás"
+        )
+        for (story in entries["sajat_tortenetek"]!!.filter { it["mod"] == "vagany" }) {
+            val szoveg = listOf(story["cim"], story["tortenet"], story["tanulsag"])
+                .joinToString(" ").lowercase()
+            for (szó in tiltott) {
+                assertFalse("módnév/stílusutasítás a vagány történetben (${story["cim"]}): $szó", szoveg.contains(szó))
+            }
+        }
     }
 }
