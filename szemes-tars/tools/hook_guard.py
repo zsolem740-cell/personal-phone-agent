@@ -16,7 +16,7 @@ formátum). Verdikt és kilépési kód:
 
 PreToolUse: az Építő/Író nem írhat a védett fájlokra
 (`szemes-tars/tools/`, `CLAUDE.md`, `.claude/agents/`,
-`.claude/settings.json`) jóváhagyás nélkül. Jóváhagyott
+`.claude/settings.json`, `.github/workflows/`) jóváhagyás nélkül. Jóváhagyott
 szabályváltoztatási munkamenetben Zsolt állítja be a
 `SZEMES_TARS_RULE_CHANGE_APPROVED=1` környezeti változót; enélkül a
 hook blokkol, okkal. A Bash eszköz írás jellegű parancsait is nézi,
@@ -42,7 +42,7 @@ import subprocess
 import sys
 
 PROTECTED_FILES = {"CLAUDE.md", ".claude/settings.json"}
-PROTECTED_PREFIXES = ("szemes-tars/tools/", ".claude/agents/")
+PROTECTED_PREFIXES = ("szemes-tars/tools/", ".claude/agents/", ".github/workflows/")
 APPROVAL_ENV = "SZEMES_TARS_RULE_CHANGE_APPROVED"
 
 TEXT_EXTENSIONS = {
@@ -119,7 +119,7 @@ def pre_tool_use(payload):
             return block(
                 "MEGÁLLNI – védett szabályfájl írása jóváhagyás nélkül: "
                 f"{rel}. Ok: a szemes-tars/tools/, a CLAUDE.md, a "
-                ".claude/agents/ és a .claude/settings.json csak "
+                ".claude/agents/, a .claude/settings.json és a .github/workflows/ csak "
                 "jóváhagyott szabályváltoztatási körben módosítható "
                 f"({APPROVAL_ENV}=1, Zsolt döntésével). "
                 "Visszadobás: kérj jóváhagyást, kiskapu tilos."
@@ -133,6 +133,7 @@ def pre_tool_use(payload):
             "szemes-tars/tools/" in normalized
             or ".claude/agents/" in normalized
             or ".claude/settings.json" in normalized
+            or ".github/workflows/" in normalized
             or re.search(r"(^|[\s'\"/])CLAUDE\.md\b", normalized) is not None
         )
         if mentions_protected and any(
@@ -141,7 +142,7 @@ def pre_tool_use(payload):
             return block(
                 "MEGÁLLNI – írás jellegű Bash parancs védett szabályfájlra "
                 "jóváhagyás nélkül. Ok: a szemes-tars/tools/, a CLAUDE.md, "
-                "a .claude/agents/ és a .claude/settings.json csak "
+                "a .claude/agents/, a .claude/settings.json és a .github/workflows/ csak "
                 "jóváhagyott szabályváltoztatási körben módosítható "
                 f"({APPROVAL_ENV}=1, Zsolt döntésével). "
                 "Visszadobás: kérj jóváhagyást, kiskapu tilos."

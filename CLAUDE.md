@@ -93,13 +93,25 @@ Ciklusban haladunk.”**
   különben jegyzetek, memóriák és kulcsok veszhetnek el.
 - **Védett szabályfájlok:** az Építő/Író jóváhagyás nélkül nem
   módosíthatja a `szemes-tars/tools/` mappát, ezt a `CLAUDE.md`-t, a
-  `.claude/agents/` fájlokat és a `.claude/settings.json` hook-
-  beállítást. Ha ilyen fájl változik jóváhagyott lista nélkül, a
+  `.claude/agents/` fájlokat, a `.claude/settings.json` hook-
+  beállítást és a `.github/workflows/` mappa fájljait (az egész
+  mappát, nem csak a build workflow-t, mert bármelyik workflow
+  megkerülheti a kapukat). Ha ilyen fájl változik jóváhagyott lista nélkül, a
   Kiadási ellenőr verdiktje MEGÁLLNI.
 - **Szabályváltoztatás csak külön jóváhagyással:** a `policy_guard.py`
   mintáit, a többi ellenőrző szkript szabályait és e fájl tiltásait
   csak Zsolt külön jóváhagyásával lehet módosítani, a lent leírt
   eljárással. Jóváhagyás nélküli szabálylazítás kiskapu és tilos.
+- **Lint-elnyomás szabályai:** lint-elnyomás csak az okot leíró
+  megjegyzéssel, a lehető legszűkebb helyen (egy függvény vagy egy
+  sor) megengedett. Általános elnyomás (fájl- vagy modulszintű
+  `@file:Suppress`, `lint.xml` kivételfájl) külön jóváhagyás nélkül
+  tilos; az Őr MEGÁLLNI verdikttel jelzi, ha ilyen jelenik meg. A
+  szűk, egy helyre szóló elnyomást az Őr figyelmeztetésként jelzi,
+  hogy a megjegyzés és az ok ellenőrizhető legyen. Elnyomás nem
+  kiskapu: csak akkor használható, ha a kód helyes és a lint
+  korlátja miatt jelez (például a FaceTracker opt-in jelölése,
+  amit a lint a lambda szerkezet miatt nem ismer fel).
 - **Próbaminta csak szintetikus lehet:** kapupróbához csak kulcsra
   hasonlító, szintetikus minta használható, valódi kulcs soha.
 - **Titokkereső hangolási sorrendje kötött:** először szigorú minták
@@ -108,11 +120,13 @@ Ciklusban haladunk.”**
   csak fájlnevet és sorszámot jelez, értéket soha.
 - **Védett fájl változása csak jelöléssel mehet át:** ha a diffben
   védett fájl változik (`szemes-tars/tools/`, `CLAUDE.md`,
-  `.claude/agents/`, `.claude/settings.json`), az Őr külön jelzi, és
-  csak akkor engedi át, ha
-  a commit- vagy PR-leírás tartalmazza a
-  „szabályváltoztatás jóváhagyva” jelölést Zsolt jóváhagyására hivatkozva; jelölés
-  nélkül MEGÁLLNI.
+  `.claude/agents/`, `.claude/settings.json`, `.github/workflows/`),
+  az Őr külön jelzi, és csak akkor engedi át, ha a commit- vagy
+  PR-leírás tartalmazza a „szabályváltoztatás jóváhagyva” jelölést
+  Zsolt jóváhagyására hivatkozva; jelölés nélkül MEGÁLLNI. A CI a
+  változott fájlok listáját `git diff --name-only` kimenetéből adja
+  át az Őrnek; a jóváhagyási szöveg PR-nél a PR leírása, pushnál a
+  push összes commitjának üzenete együtt, nem csak az utolsóé.
 
 ## Szerepek
 
@@ -147,8 +161,13 @@ futnak, csak amikor helyzetképre vagy leírás-frissítésre van szükség.
 4. **Kimenő-ellenőrzés** – Kimenő-ellenőr feltöltés/külső szöveg előtt;
    hibánál HIBA: ne küldd ki, okkal, érték kiírása nélkül.
 5. **Feltöltés jóváhagyása** – Zsolt döntése.
-6. **CI-kapu** – Őr (`policy_guard.py`) + 99 viselkedési teszt minden
-   build előtt; bukásnál APK nem készül.
+6. **CI-kapu** – Őr (`policy_guard.py`, változott fájlokkal és
+   jóváhagyási szöveggel) + 99 viselkedési teszt + negatív teszt +
+   Android lint minden build előtt; bukásnál APK nem készül. PR-en
+   ugyanezek a kapuk futnak a külön ellenőrző workflow-ban
+   (`.github/workflows/szemes-tars-checks.yml`), amely nem épít
+   APK-t és nem publikál: az ellenőrzés és a publikálás
+   szétválasztva, publikálni csak a build workflow tud mainről.
 7. **Telefonra telepítés és teszt-kapu** – Zsolt jelentése alapján.
 8. **Kiadási ellenőrzés** – Kiadási ellenőr merge előtt,
    **kötelezően a 7. kapu (telefonos teszt) után**, a jóváhagyott
@@ -227,7 +246,8 @@ szabályokra Claude Code-ban dolgozva:
 
 - **PreToolUse hook** (`hook_guard.py pre-tool-use`): az Építő/Író nem
   írhat a védett fájlokra (`szemes-tars/tools/`, `CLAUDE.md`,
-  `.claude/agents/`, `.claude/settings.json`) jóváhagyás nélkül.
+  `.claude/agents/`, `.claude/settings.json`, `.github/workflows/`)
+  jóváhagyás nélkül.
   Jóváhagyott szabályváltoztatási munkamenetben Zsolt állítja be a
   `SZEMES_TARS_RULE_CHANGE_APPROVED=1` környezeti változót; enélkül a
   hook blokkol, okkal. Írás jellegű Bash parancs védett útvonalra

@@ -277,6 +277,48 @@ class TestAgentsFiles(unittest.TestCase):
                 keyword, negative, f"test_policy_guard_negative.py: hiányzó elem: {keyword}"
             )
 
+    def test_gate_strengthening_rules(self):
+        claude = read(CLAUDE_MD)
+        for keyword in [
+            ".github/workflows/",
+            "git diff --name-only",
+            "összes commitjának üzenete",
+            "szemes-tars-checks.yml",
+            "ellenőrzés és a publikálás",
+            "Lint-elnyomás szabályai",
+            "Általános elnyomás",
+            "lehető legszűkebb",
+        ]:
+            self.assertIn(keyword, claude, f"CLAUDE.md: hiányzó kapuerősítési szabály: {keyword}")
+        guard = read(os.path.join(TOOLS_DIR, "policy_guard.py"))
+        for keyword in [".github/workflows/", "általános lint-elnyomás", "szűk lint-elnyomás"]:
+            self.assertIn(keyword, guard, f"policy_guard.py: hiányzó elem: {keyword}")
+        release = read(os.path.join(TOOLS_DIR, "release_check.py"))
+        self.assertIn(".github/workflows/", release, "release_check.py: workflow mappa nem védett")
+        hook = read(os.path.join(TOOLS_DIR, "hook_guard.py"))
+        self.assertIn(".github/workflows/", hook, "hook_guard.py: workflow mappa nem védett")
+        checks = os.path.join(ROOT, ".github", "workflows", "szemes-tars-checks.yml")
+        self.assertTrue(os.path.isfile(checks), "hiányzó ellenőrző workflow")
+        text = read(checks)
+        for keyword in [
+            "pull_request",
+            "contents: read",
+            "testReleaseUnitTest",
+            "policy_guard.py",
+            "--changed-files",
+            "--approval-text",
+            "test_policy_guard_negative.py",
+            "lintRelease",
+        ]:
+            self.assertIn(keyword, text, f"szemes-tars-checks.yml: hiányzó elem: {keyword}")
+        for forbidden in ["assembleRelease", "action-gh-release", "contents: write"]:
+            self.assertNotIn(
+                forbidden, text, f"szemes-tars-checks.yml: publikáló elem tilos: {forbidden}"
+            )
+        negative = read(os.path.join(TOOLS_DIR, "test_policy_guard_negative.py"))
+        for keyword in ["workflow", "általános lint-elnyomás", "szűk lint-elnyomás"]:
+            self.assertIn(keyword, negative, f"negatív teszt: hiányzó elem: {keyword}")
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestAgentsFiles)
