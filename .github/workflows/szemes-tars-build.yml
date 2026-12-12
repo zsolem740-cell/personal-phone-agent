@@ -45,6 +45,8 @@ jobs:
             echo "KEYSTORE_PATH=$RUNNER_TEMP/stable.keystore" >> "$GITHUB_ENV"
           fi
 
+      - name: Run unit tests
+        run: gradle testReleaseUnitTest --no-daemon
       - name: Build release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

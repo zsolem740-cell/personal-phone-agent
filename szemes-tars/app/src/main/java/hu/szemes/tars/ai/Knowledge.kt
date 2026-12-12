@@ -80,8 +80,11 @@ object Knowledge {
      * ha a modell a címet nem írja ki szó szerint, null-t adunk, és a hangkarakter
      * a válasz hangulatából dől el.
      */
-    fun storyModFor(text: String): String? {
-        val stories = current[STORY_KEY] ?: return null
+    fun storyModFor(text: String): String? = storyModFor(current, text)
+
+    /** Paraméteres változat (tesztelhető, globális állapot nélkül). */
+    internal fun storyModFor(entries: Map<String, List<Map<String, String>>>, text: String): String? {
+        val stories = entries[STORY_KEY] ?: return null
         val lower = text.lowercase(Locale.forLanguageTag("hu-HU"))
         for (entry in stories) {
             val title = entry["cim"].orEmpty()
@@ -91,7 +94,7 @@ object Knowledge {
         return null
     }
 
-    private fun parse(text: String): Map<String, List<Map<String, String>>> {
+    internal fun parse(text: String): Map<String, List<Map<String, String>>> {
         val o = JSONObject(text)
         val out = LinkedHashMap<String, List<Map<String, String>>>()
         for ((key, _) in CATEGORIES) {
@@ -123,12 +126,15 @@ object Knowledge {
      * kitaláltként megjelölt mondatban, csak címmel és az első mondattal (a teljes
      * történet a knowledge.json-ben lakik, a társ a váz alapján, a saját szavaival mesél).
      */
-    fun promptText(): String {
-        if (current.isEmpty()) return ""
+    fun promptText(): String = promptText(current)
+
+    /** Paraméteres változat (tesztelhető, globális állapot nélkül). */
+    internal fun promptText(entries: Map<String, List<Map<String, String>>>): String {
+        if (entries.isEmpty()) return ""
         val realParts = ArrayList<String>()
         var storyPart: String? = null
         for ((key, title) in CATEGORIES) {
-            val entries = current[key] ?: continue
+            val entries = entries[key] ?: continue
             if (entries.isEmpty()) continue
             if (key == STORY_KEY) {
                 val rendered = entries.mapNotNull { entry ->

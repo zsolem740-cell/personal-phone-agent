@@ -10,8 +10,13 @@ import java.util.Locale
  * Gyakori parancsok helyi felismerése, modell és internet nélkül (azonnali és offline).
  * A handle() null-t ad, ha a mondat nem helyi parancs: ilyenkor az agy válaszol.
  * A beszélőváltó parancsok az onSpeaker visszahíváson át állítják a beszélőt (lásd MainActivity).
+ * Az eszközhívás végrehajtó függvényen át megy (élesben Tools::execute), hogy a felismerés
+ * JVM unit teszttel, valódi Intent nélkül is ellenőrizhető legyen.
  */
-class LocalCommands(private val tools: Tools, private val onSpeaker: (Speaker) -> Unit = {}) {
+class LocalCommands(
+    private val execute: (String, JSONObject) -> String,
+    private val onSpeaker: (Speaker) -> Unit = {},
+) {
 
     private val hu = Locale.forLanguageTag("hu-HU")
 
@@ -97,7 +102,7 @@ class LocalCommands(private val tools: Tools, private val onSpeaker: (Speaker) -
 
     private fun timer(t: String): String {
         val sec = parseDuration(t) ?: return "Mennyi időre állítsam be az időzítőt?"
-        val r = tools.execute("set_timer", JSONObject().put("seconds", sec))
+        val r = execute("set_timer", JSONObject().put("seconds", sec))
         return if (r.startsWith("Időzítő elindítva")) "Rendben, ${spokenDuration(sec)} időzítő elindítva." else r
     }
 
@@ -132,7 +137,7 @@ class LocalCommands(private val tools: Tools, private val onSpeaker: (Speaker) -
 
     private fun alarm(t: String): String {
         val (h, m) = parseTime(t) ?: return "Hány órára állítsam be az ébresztőt?"
-        val r = tools.execute("set_alarm", JSONObject().put("hour", h).put("minute", m))
+        val r = execute("set_alarm", JSONObject().put("hour", h).put("minute", m))
         return if (r.startsWith("Ébresztő beállítva")) "Rendben, ébresztő beállítva %d óra %02d percre.".format(h, m) else r
     }
 
@@ -148,7 +153,7 @@ class LocalCommands(private val tools: Tools, private val onSpeaker: (Speaker) -
             .trim().trimEnd('.', '!', '?', ' ', ',')
         if (title.isBlank()) title = "Emlékeztető"
         val due = SimpleDateFormat("yyyy-MM-dd HH:mm", hu).format(Date(System.currentTimeMillis() + sec * 1000L))
-        val r = tools.execute("add_task", JSONObject().put("title", title).put("due", due))
+        val r = execute("add_task", JSONObject().put("title", title).put("due", due))
         return if (r.startsWith("Felvettem")) "Rendben, ${spokenDuration(sec)} múlva szólok: $title." else r
     }
 
@@ -160,7 +165,7 @@ class LocalCommands(private val tools: Tools, private val onSpeaker: (Speaker) -
             .removePrefix("hogy ").removePrefix("azt, hogy ").removePrefix("azt ").removePrefix("majd ")
             .trim().trimEnd('.', '!', '?', ' ', ',')
         if (title.isBlank()) return "Mit vegyek fel a feladataid közé?"
-        val r = tools.execute("add_task", JSONObject().put("title", title))
+        val r = execute("add_task", JSONObject().put("title", title))
         return if (r.startsWith("Felvettem")) r else r
     }
 
@@ -168,10 +173,13 @@ class LocalCommands(private val tools: Tools, private val onSpeaker: (Speaker) -
         val m = Regex("^(?:kérlek\\s+)?(?:nyisd|nyiss|indítsd|indíts|kapcsold)\\s+(?:meg\\s+|el\\s+|be\\s+)?(?:a\\s+|az\\s+)?(.{2,30})$")
             .find(t) ?: return null
         val name = m.groupValues[1].trim()
-        val variants = listOf(name) + listOf("et", "ot", "at", "öt", "t").filter { name.endsWith(it) && name.length > it.length + 2 }
+        // Kötőjeles tárgyrag is lehet idegen appnévnél („YouTube-ot”, „Spotify-t”),
+        // ezért a kötőjeles ragokat is levágjuk, különben „youtube-” maradna.
+        val variants = listOf(name) + listOf("-et", "-ot", "-at", "-öt", "-t", "et", "ot", "at", "öt", "t")
+            .filter { name.endsWith(it) && name.length > it.length + 2 }
             .map { name.removeSuffix(it) }
         for (v in variants) {
-            val r = tools.execute("open_app", JSONObject().put("name", v))
+            val r = execute("open_app", JSONObject().put("name", v))
             if (r.startsWith("Megnyitva")) return r
         }
         return "Nem találtam ilyen alkalmazást: $name."
