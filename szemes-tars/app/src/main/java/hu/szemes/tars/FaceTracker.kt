@@ -1,5 +1,6 @@
 package hu.szemes.tars
 
+import android.annotation.SuppressLint
 import androidx.activity.ComponentActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
@@ -18,7 +19,6 @@ import java.util.concurrent.Executors
  * Arckövetés az előlapi kamerával (ML Kit, a telefonon fut). A képek nem mentődnek és nem hagyják el a telefont.
  * A gaze értéke -1..1 (x: balra negatív, y: lefelé pozitív), null, ha nincs arc.
  */
-@ExperimentalGetImage
 class FaceTracker(private val activity: ComponentActivity) {
     private val _gaze = MutableStateFlow<Offset?>(null)
     val gaze: StateFlow<Offset?> = _gaze
@@ -40,6 +40,8 @@ class FaceTracker(private val activity: ComponentActivity) {
     private var lastRun = 0L
     private var lastSeen = 0L
 
+    @SuppressLint("UnsafeOptInUsageError")
+    @OptIn(ExperimentalGetImage::class)
     fun start() {
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener({
