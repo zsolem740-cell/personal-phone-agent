@@ -18,7 +18,10 @@ jobs:
       run:
         working-directory: szemes-tars
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -48,7 +51,27 @@ jobs:
       - name: Run unit tests
         run: gradle testReleaseUnitTest --no-daemon
       - name: Run policy guard
-        run: python3 tools/policy_guard.py
+        working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git diff --name-only "origin/$BASE_REF...HEAD" > /tmp/changed.txt
+            APPROVAL="$PR_TITLE $PR_BODY"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            git diff --name-only "$BEFORE_SHA...$GITHUB_SHA" > /tmp/changed.txt
+            APPROVAL="$(git log --format=%B "$BEFORE_SHA..$GITHUB_SHA")"
+          else
+            BASE="$(git merge-base origin/main HEAD)"
+            git diff --name-only "$BASE...HEAD" > /tmp/changed.txt
+            APPROVAL="$(git log --format=%B "$BASE..HEAD")"
+          fi
+          cat /tmp/changed.txt
+          python3 szemes-tars/tools/policy_guard.py --changed-files /tmp/changed.txt --approval-text "$APPROVAL"
       - name: Run policy guard negative tests
         run: python3 tools/test_policy_guard_negative.py
       - name: Run Android lint

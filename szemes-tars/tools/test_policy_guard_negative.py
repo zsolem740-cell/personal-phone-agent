@@ -120,6 +120,57 @@ class TestPolicyGuardNegative(unittest.TestCase):
             self.assertEqual(result.returncode, 0, output)
             self.assertIn("RENDBEN", output)
 
+    def test_workflow_change_without_marker_is_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            changed = os.path.join(tmp, "changed.txt")
+            with open(changed, "w", encoding="utf-8") as handle:
+                handle.write(".github/workflows/szemes-tars-build.yml\n")
+                handle.write(".github/workflows/szemes-tars-checks.yml\n")
+            clean = os.path.join(tmp, "tiszta.md")
+            with open(clean, "w", encoding="utf-8") as handle:
+                handle.write("tiszta\n")
+            result = run_guard(["--changed-files", changed, clean])
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 1, output)
+            self.assertIn("MEGÁLLNI", output)
+            self.assertIn(".github/workflows/", output)
+
+    def test_broad_lint_suppression_is_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "Minta.kt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("@" + "file:" + "Suppress" + "Lint(\"Minta\")\n")
+                handle.write("package minta\n")
+            result = run_guard([path])
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 1, output)
+            self.assertIn("MEGÁLLNI", output)
+            self.assertIn("általános lint-elnyomás", output)
+
+    def test_lint_xml_is_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "lint" + ".xml")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("<lint></lint>\n")
+            result = run_guard([path])
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 1, output)
+            self.assertIn("általános lint-elnyomás", output)
+
+    def test_narrow_lint_suppression_warns_but_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "Minta.kt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("// ok: a lint nem ismeri fel a jelölést a lambdában\n")
+                handle.write("@" + "Suppress" + "Lint" + "(\"Minta\")\n")
+                handle.write("fun minta() {}\n")
+            result = run_guard([path])
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            self.assertIn("RENDBEN", output)
+            self.assertIn("Figyelmeztetés", output)
+            self.assertIn("szűk lint-elnyomás", output)
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(

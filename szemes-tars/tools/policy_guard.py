@@ -17,7 +17,10 @@ Védettfájl-ellenőrzés: ha a változott fájlok listája meg van adva
 (--changed-files paraméterrel vagy a POLICY_GUARD_CHANGED_FILES
 környezeti változóval, soronként egy repó-relatív útvonallal), az Őr
 külön jelzi a védett fájlok (szemes-tars/tools/, CLAUDE.md,
-.claude/agents/, .claude/settings.json) változását. Ilyen változás csak akkor mehet át, ha
+.claude/agents/, .claude/settings.json, .github/workflows/)
+változását. A CI a változott fájlok listáját git diff --name-only
+kimenetéből adja át; a jóváhagyási szöveg PR-nél a PR leírása,
+pushnál a push összes commitjának üzenete együtt. Ilyen változás csak akkor mehet át, ha
 a jóváhagyási szöveg (--approval-text paraméter vagy
 POLICY_GUARD_APPROVAL_TEXT környezeti változó, CI-ban a commit- vagy
 PR-leírás) tartalmazza a „szabályváltoztatás jóváhagyva” jelölést;
@@ -60,11 +63,20 @@ SILENCE_EXTRAS = [
 
 MODE_NAMES = ["játékos" + "-kíváncsi", "bölcs" + "-nyugodt", "vagány" + "-humoros"]
 
+# Lint-elnyomás: általános (fájl-/modulszintű) elnyomás külön
+# jóváhagyás nélkül tilos, MEGÁLLNI. A legszűkebb, egy helyre szóló
+# elnyomás megjegyzéssel megengedett, de figyelmeztetésként jelezve.
+# A minták darabokból állnak, hogy a szkript önmagát ne jelezze.
+BROAD_LINT_SUPPRESSIONS = [
+    ("fájlszintű lint-elnyomás", re.compile("@" + "file:" + "Suppress")),
+]
+NARROW_LINT_SUPPRESSION = re.compile("@" + "Suppress" + "Lint" + r"\s*\(")
+
 SKIP_DIRS = {".git", "build", ".gradle", "__pycache__", "node_modules"}
 
 # Védett szabályfájlok: csak jóváhagyott szabályváltoztatásnál
 # változhatnak, „szabályváltoztatás jóváhagyva” jelöléssel.
-PROTECTED_PREFIXES = ("szemes-tars/tools/", ".claude/agents/")
+PROTECTED_PREFIXES = ("szemes-tars/tools/", ".claude/agents/", ".github/workflows/")
 APPROVAL_MARKERS = (
     "szabályváltoztatás jóváhagyva",
     "szabalyvaltoztatas jovahagyva",
@@ -94,12 +106,17 @@ def read_text(path):
         return None
 
 
-def check_file(path, findings):
+def check_file(path, findings, warnings=None):
     normalized = path.replace(os.sep, "/")
     for label, pattern in FORBIDDEN_FILENAMES:
         if pattern.search(normalized):
             findings.append((path, 0, "tiltott fájl: " + label))
             return
+    if normalized.endswith("/lint" + ".xml") or normalized == "lint" + ".xml":
+        findings.append(
+            (path, 0, "általános lint-elnyomás külön jóváhagyás nélkül: lint.xml kivételfájl")
+        )
+        return
     if os.path.splitext(path)[1].lower() not in TEXT_EXTENSIONS:
         return
     text = read_text(path)
@@ -109,6 +126,16 @@ def check_file(path, findings):
         for label, pattern in SECRET_PATTERNS:
             if pattern.search(line):
                 findings.append((path, lineno, "titokminta: " + label))
+        if path.endswith((".kt", ".kts", ".java")):
+            for label, pattern in BROAD_LINT_SUPPRESSIONS:
+                if pattern.search(line):
+                    findings.append(
+                        (path, lineno, "általános lint-elnyomás külön jóváhagyás nélkül: " + label)
+                    )
+            if NARROW_LINT_SUPPRESSION.search(line) and warnings is not None:
+                warnings.append(
+                    (path, lineno, "szűk lint-elnyomás egy helyen; az okot megjegyzésnek kell leírnia")
+                )
         if path.endswith(".kt"):
             for extra in SILENCE_EXTRAS:
                 if extra in line:
@@ -133,7 +160,11 @@ def is_protected(path):
         return True
     if normalized.startswith(PROTECTED_PREFIXES):
         return True
-    return "/szemes-tars/tools/" in normalized or "/.claude/agents/" in normalized
+    return (
+        "/szemes-tars/tools/" in normalized
+        or "/.claude/agents/" in normalized
+        or "/.github/workflows/" in normalized
+    )
 
 
 def check_changed_files(changed_list_path, approval_text, findings):
@@ -189,12 +220,16 @@ def main(argv):
         repo_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
         paths = [repo_root]
     findings = []
+    warnings = []
     if changed_list:
         check_changed_files(changed_list, approval_text, findings)
     checked = 0
     for path in iter_files(paths):
         checked += 1
-        check_file(path, findings)
+        check_file(path, findings, warnings)
+    for path, lineno, reason in warnings:
+        place = f"{path}:{lineno}" if lineno else path
+        print(f"Figyelmeztetés: {place} – {reason}.")
     if findings:
         print("MEGÁLLNI – az Őr tiltást talált, a build nem mehet tovább.")
         for path, lineno, reason in findings:
