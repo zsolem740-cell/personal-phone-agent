@@ -81,7 +81,7 @@ class FactRulesTest {
 
     @Test
     fun kulonbozoTargyNemEllentmondas() {
-        assertFalse(FactRules.conflictsWith("Péter rendőr.", "Péter katona."))
+        assertFalse(FactRules.conflictsWith("Péter rendőr.", "János katona."))
     }
 
     @Test
