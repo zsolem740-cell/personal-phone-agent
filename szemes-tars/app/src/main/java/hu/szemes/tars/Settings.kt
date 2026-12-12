@@ -231,6 +231,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("private_knowledge", true)
         set(v) = prefs.edit().putBoolean("private_knowledge", v).apply()
 
+    /** Szerep-jegyzetek használata (emberenkénti hangnem, csak a telefonon kitöltve). Alapból be, üres jegyzetekkel hatástalan. */
+    var roleNotes: Boolean
+        get() = prefs.getBoolean("role_notes", true)
+        set(v) = prefs.edit().putBoolean("role_notes", v).apply()
+
     var privateImportedAt: Long
         get() = prefs.getLong("private_imported_at", 0L)
         set(v) = prefs.edit().putLong("private_imported_at", v).apply()

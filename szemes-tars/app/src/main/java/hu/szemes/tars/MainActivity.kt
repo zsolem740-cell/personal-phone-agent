@@ -206,7 +206,7 @@ var currentSpeaker = Speaker.OWNER
 fun speakerSentence(): String = speakerSentence(currentSpeaker)
 
 /** A teljes rendszerüzenet: állandó személyiség + tudásbázis + eszközszabályok (minden AI-szolgáltató ezt kapja). */
-val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText() + speakerSentence()
+val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText() + speakerSentence() + Knowledge.rolePrompt(currentSpeaker)
 
 /* ===================== Hang ===================== */
 
@@ -1521,6 +1521,15 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var privateStatus by remember { mutableStateOf("") }
     var privateCount by remember { mutableStateOf(Knowledge.privateData.entryCount) }
     var confirmDeletePrivate by remember { mutableStateOf(false) }
+    var rolesOn by remember { mutableStateOf(settings.roleNotes) }
+    var roleCount by remember { mutableStateOf(Knowledge.roleNotes.size) }
+    var roleStatus by remember { mutableStateOf("") }
+    var roleSpeaker by remember { mutableStateOf<String?>(null) }
+    var roleMod by remember { mutableStateOf(RoleNotes.MOD_AUTO) }
+    var roleHangnem by remember { mutableStateOf("") }
+    var roleErdeklodes by remember { mutableStateOf("") }
+    var roleKerulendo by remember { mutableStateOf("") }
+    var confirmDeleteRole by remember { mutableStateOf(false) }
     val privatePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -2127,17 +2136,17 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
                 }
             }
-            if (secMatch("rendszer adatvédelem diagnosztikai napló privát emlékek import")) {
+            if (secMatch("rendszer adatvédelem diagnosztikai napló privát emlékek import szerepek szerep jegyzet hangnem")) {
                 SectionHeader(
                     icon = "🔄",
                     accent = Color(0xFF90A4AE),
                     title = "Rendszer",
                     subtitle = "Alkalmazás és eszköz beállítások",
                     summary = "",
-                    open = secOpen(7, "rendszer adatvédelem diagnosztikai napló privát emlékek import"),
+                    open = secOpen(7, "rendszer adatvédelem diagnosztikai napló privát emlékek import szerepek szerep jegyzet hangnem"),
                     onToggle = { toggleSection(7) },
                 )
-                if (secOpen(7, "rendszer adatvédelem diagnosztikai napló privát emlékek import")) {
+                if (secOpen(7, "rendszer adatvédelem diagnosztikai napló privát emlékek import szerepek szerep jegyzet hangnem")) {
             if (rowMatch("adatvédelem google ingyenes kulcs titkosítva felhő")) {
             BasicText(
                 "Az ingyenes szinten a Google a tartalmat felhasználhatja a termékei fejlesztésére. " +
@@ -2187,6 +2196,110 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 }.padding(vertical = 6.dp),
             )
             if (privateStatus.isNotBlank()) BasicText(privateStatus, style = label)
+            }
+            if (rowMatch("szerepek szerep jegyzet hangnem beszélő színész")) {
+            BasicText("Szerepek (emberenkénti hangnem, csak ezen a telefonon kitöltve)", style = label)
+            BasicText(
+                "A társ minden beszélőhöz a saját szerepét játssza, mint egy színész. " +
+                    "Használatkor az aktuális beszélő jegyzete a válaszhoz a felhős agyakhoz is eljut promptként. " +
+                    "Kapcsolóval kikapcsolható; kikapcsolva nem kerül a promptba.",
+                style = TextStyle(color = Color(0xFFFFD27C), fontSize = 13.sp),
+            )
+            BasicText(
+                "Állapot: $roleCount beszélőhöz van jegyzet" +
+                    if (Knowledge.roleNotesError) " (a jegyzetfájl sérült volt, jegyzet nélkül működik)" else "",
+                style = label,
+            )
+            BasicText(
+                "Szerep-jegyzetek használata: " + if (rolesOn) "BE" else "KI",
+                style = TextStyle(color = if (rolesOn) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable {
+                    rolesOn = !rolesOn
+                    settings.roleNotes = rolesOn
+                    Knowledge.roleNotesEnabled = rolesOn
+                }.padding(vertical = 6.dp),
+            )
+            if (Knowledge.privateData.speakers.isEmpty()) {
+                BasicText(
+                    "Nincs importált beszélőlista, ezért nincs kihez szerepet rögzíteni. Előbb importáld a privát emlékeket.",
+                    style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+                )
+            } else {
+                Knowledge.privateData.speakers.forEach { sp ->
+                    val hasNote = RoleNotes.noteFor(sp.name, Knowledge.roleNotes) != null
+                    BasicText(
+                        (if (hasNote) "✓ " else "   ") + sp.name + if (roleSpeaker == sp.name) " (szerkesztés)" else "",
+                        style = TextStyle(color = if (roleSpeaker == sp.name) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                        modifier = Modifier.clickable {
+                            roleSpeaker = sp.name
+                            val note = RoleNotes.noteFor(sp.name, Knowledge.roleNotes)
+                            roleMod = note?.mod ?: RoleNotes.MOD_AUTO
+                            roleHangnem = note?.hangnem.orEmpty()
+                            roleErdeklodes = note?.erdeklodes.orEmpty()
+                            roleKerulendo = note?.kerulendo.orEmpty()
+                            confirmDeleteRole = false
+                            roleStatus = ""
+                        }.padding(vertical = 4.dp),
+                    )
+                }
+                if (roleSpeaker != null) {
+                    BasicText(
+                        "Előnyben részesített hangnem (koppints a váltáshoz): " + (RoleNotes.MOD_LABELS[roleMod] ?: roleMod),
+                        style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
+                        modifier = Modifier.clickable {
+                            val idx = RoleNotes.VALID_MODS.indexOf(roleMod)
+                            roleMod = RoleNotes.VALID_MODS[(idx + 1) % RoleNotes.VALID_MODS.size]
+                        }.padding(vertical = 6.dp),
+                    )
+                    BasicText("Hangnem (max. ${RoleNotes.MAX_HANGNEM} karakter)", style = label)
+                    BasicTextField(
+                        value = roleHangnem, onValueChange = { roleHangnem = it.take(RoleNotes.MAX_HANGNEM) },
+                        textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                        modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+                    )
+                    BasicText("Érdeklődés (max. ${RoleNotes.MAX_ERDEKLODES} karakter)", style = label)
+                    BasicTextField(
+                        value = roleErdeklodes, onValueChange = { roleErdeklodes = it.take(RoleNotes.MAX_ERDEKLODES) },
+                        textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                        modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+                    )
+                    BasicText("Kerülendő (max. ${RoleNotes.MAX_KERULENDO} karakter)", style = label)
+                    BasicTextField(
+                        value = roleKerulendo, onValueChange = { roleKerulendo = it.take(RoleNotes.MAX_KERULENDO) },
+                        textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                        modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+                    )
+                    BasicText(
+                        "Szerep-jegyzet mentése",
+                        style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
+                        modifier = Modifier.clickable {
+                            val err = Knowledge.saveRoleNote(
+                                ctx, roleSpeaker!!,
+                                RoleNote(roleMod, roleHangnem, roleErdeklodes, roleKerulendo),
+                            )
+                            roleCount = Knowledge.roleNotes.size
+                            roleStatus = err ?: "Szerep-jegyzet mentve, csak ezen a telefonon."
+                        }.padding(vertical = 6.dp),
+                    )
+                    if (RoleNotes.noteFor(roleSpeaker!!, Knowledge.roleNotes) != null) BasicText(
+                        if (confirmDeleteRole) "Biztosan törlöd? Koppints újra a törléshez." else "Szerep-jegyzet törlése",
+                        style = TextStyle(color = Color(0xFFFF8A80), fontSize = 16.sp),
+                        modifier = Modifier.clickable {
+                            if (confirmDeleteRole) {
+                                Knowledge.saveRoleNote(ctx, roleSpeaker!!, RoleNote())
+                                roleCount = Knowledge.roleNotes.size
+                                roleMod = RoleNotes.MOD_AUTO
+                                roleHangnem = ""
+                                roleErdeklodes = ""
+                                roleKerulendo = ""
+                                confirmDeleteRole = false
+                                roleStatus = "Szerep-jegyzet törölve."
+                            } else confirmDeleteRole = true
+                        }.padding(vertical = 6.dp),
+                    )
+                }
+            }
+            if (roleStatus.isNotBlank()) BasicText(roleStatus, style = label)
             }
             val diagCtx = LocalContext.current
             if (rowMatch("diagnosztikai napló megosztás log")) {
