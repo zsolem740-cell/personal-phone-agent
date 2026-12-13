@@ -5,12 +5,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Drótvázas arc 1-2. kör tesztek: csak rajzolási réteg,
+ * Drótvázas arc 1-3. kör tesztek: csak rajzolási réteg,
  * mozgásváltozás nélkül. Kikapcsolva nincs drótváz-adat, bekapcsolva
  * a kontúrok a szemnél nagyobbak, a rács nagyon halvány és
  * korlátozott vonalszámú, az arcforma vonalai korlátozottak, a
  * térbeli elmozdulás irányt követ és korlátozott, a szájívek a
- * nyitottsággal nőnek.
+ * nyitottsággal nőnek, a színárnyalat a zöld tartományban marad,
+ * éjszaka tompább, rázáskor sem piros.
  */
 class WireframeFaceTest {
 
@@ -123,5 +124,57 @@ class WireframeFaceTest {
         // A külső ív nagyobb és halványabb a belsőnél.
         assertTrue(closed[2].width > closed[0].width)
         assertTrue(closed[2].alpha < closed[0].alpha)
+    }
+
+    @Test
+    fun arnyalatMindigZoldTartomanybanMarad() {
+        for (mood in Mood.values()) {
+            for (hour in listOf(0, 4, 12, 21, 23)) {
+                val shade = WireframeFace.shade(mood, hour)
+                assertTrue(shade.r in 0..255 && shade.g in 0..255 && shade.b in 0..255)
+                // A zöld összetevő a legerősebb: sosem pirosodik.
+                assertTrue(shade.g >= shade.r)
+                assertTrue(shade.g >= shade.b)
+                assertTrue(shade.alphaScale in 0.4f..1.3f)
+                assertTrue(shade.strokeScale in 0.8f..1.3f)
+            }
+        }
+    }
+
+    @Test
+    fun sulyKomolyTemanalNagyobb() {
+        assertTrue(WireframeFace.weight(Mood.THINKING) > WireframeFace.weight(Mood.LAUGH))
+        assertTrue(WireframeFace.weight(Mood.SAD) > WireframeFace.weight(Mood.HAPPY))
+        for (mood in Mood.values()) {
+            assertTrue(WireframeFace.weight(mood) in 0f..1f)
+        }
+        // Komoly témánál határozottabb vonal, könnyűnél halványabb.
+        val serious = WireframeFace.shade(Mood.THINKING, 12)
+        val light = WireframeFace.shade(Mood.LAUGH, 12)
+        assertTrue(serious.strokeScale > light.strokeScale)
+        assertTrue(serious.alphaScale > light.alphaScale)
+        // Játékosnál világosabb, gondolkodásnál türkizesebb (több kék).
+        assertTrue(light.g > serious.g)
+        assertTrue(serious.b > WireframeFace.shade(Mood.NEUTRAL, 12).b)
+    }
+
+    @Test
+    fun ejszakaEsAlmosanTompabb() {
+        val day = WireframeFace.shade(Mood.NEUTRAL, 12)
+        val evening = WireframeFace.shade(Mood.NEUTRAL, 22)
+        val night = WireframeFace.shade(Mood.NEUTRAL, 2)
+        assertTrue(evening.g < day.g)
+        assertTrue(night.g < evening.g)
+        assertTrue(night.alphaScale < day.alphaScale)
+        val sleepy = WireframeFace.shade(Mood.SLEEPY, 12)
+        assertTrue(sleepy.g < day.g)
+    }
+
+    @Test
+    fun razaskorSemPiros() {
+        // Rázáskor a piros szem a jelzés, a drótváz zöld marad.
+        val shake = WireframeFace.shade(Mood.ANGRY, 12)
+        assertTrue(shake.g > shake.r)
+        assertTrue(shake.g > shake.b)
     }
 }

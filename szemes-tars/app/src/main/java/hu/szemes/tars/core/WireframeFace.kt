@@ -5,7 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Drótvázas arc, 1-2. kör (2026-12-13).
+ * Drótvázas arc, 1-3. kör (2026-12-13).
  *
  * 1. kör: finom zöld drótváz-kontúr a két szem körül ovális ívekkel és
  * nagyon halvány rács a háttérben. 2. kör: az egész arcforma drótváza
@@ -16,8 +16,11 @@ import kotlin.math.sin
  * Csak rajzolási réteg a meglévő arc fölé, kódból rajzolva, kész 3D
  * modell és külső könyvtár nélkül: a szem, a száj, a pislogás, a
  * kacsintás, a száj-szinkron, a Life Core prioritásai és minden
- * meglévő mozgás változatlan. Színárnyalat-hangulat ebben a körben
- * nincs, az a 3. kör. Kikapcsolva pontosan a régi arc látszik.
+ * meglévő mozgás változatlan. 3. kör: a drótváz színárnyalata a
+ * zöld tartományon belül igazodik a hangulathoz és az ötlet
+ * súlyához, éjszaka és álmosan tompul; rázáskor a piros szem
+ * marad az egyértelmű jelzés, a drótváz nem pirosodik.
+ * Kikapcsolva pontosan a régi arc látszik.
  *
  * A geometria tiszta Kotlin, Androidtól független, a LifeEngine és a
  * MicroBehavior mintájára; a MainActivity csak rajzol. Az arcforma
@@ -255,5 +258,81 @@ object WireframeFace {
         return raw.map { (p, depth) ->
             Node(p.x + shift.x * depth, p.y + shift.y * depth, 0.30f)
         }
+    }
+
+    /**
+     * A drótváz színárnyalata (3. kör): RGB összetevők 0..255 között,
+     * mindig a zöld tartományban (a zöld összetevő a legerősebb),
+     * plusz átlátszóság- és vonalvastagság-szorzó. A szín a társ
+     * saját jelzése, nem diagnózis és nem minősítés.
+     */
+    data class Shade(
+        val r: Int,
+        val g: Int,
+        val b: Int,
+        val alphaScale: Float,
+        val strokeScale: Float,
+    )
+
+    /**
+     * Az ötlet súlya 0..1 között, a meglévő hangulatállapotból
+     * becsülve, új belső állapot és AI-hívás nélkül: gondolkodás,
+     * szomorúság és harag komolyabb, nevetés és játék könnyebb.
+     */
+    fun weight(mood: Mood): Float = when (mood) {
+        Mood.THINKING, Mood.SAD -> 0.85f
+        Mood.ANGRY -> 0.75f
+        Mood.LISTENING, Mood.SPEAKING -> 0.55f
+        Mood.SURPRISED -> 0.45f
+        Mood.NEUTRAL -> 0.4f
+        Mood.HAPPY, Mood.LOVE -> 0.25f
+        Mood.WINK -> 0.2f
+        Mood.LAUGH -> 0.1f
+        Mood.SLEEPY -> 0.15f
+    }
+
+    /**
+     * Színárnyalat a hangulathoz és az ötlet súlyához, a zöld
+     * tartományon belül: nyugodt állapotban mélyebb zöld,
+     * játékosnál világosabb, gondolkodásnál türkizesebb. Komoly
+     * témánál a vonalak határozottabbak (vastagabbak, erősebbek)
+     * és az árnyalat mélyebb, könnyű témánál halványabb és
+     * világosabb. Éjszaka (23-05) és álmos állapotban tompul,
+     * este (21 órától) részben; összhangban az esti lassulással.
+     * Rázáskor (ANGRY) sem pirosodik: a piros szem marad a jelzés.
+     */
+    fun shade(mood: Mood, hour: Int): Shade {
+        val w = weight(mood)
+        // Alapárnyalat hangulatonként, mind zöld-domináns.
+        var r: Float
+        var g: Float
+        var b: Float
+        when (mood) {
+            Mood.THINKING, Mood.LISTENING -> { r = 64f; g = 230f; b = 205f } // türkizesebb
+            Mood.HAPPY, Mood.LAUGH, Mood.WINK, Mood.LOVE -> { r = 150f; g = 255f; b = 185f } // világosabb
+            Mood.SAD -> { r = 70f; g = 205f; b = 165f } // mélyebb, csendesebb
+            Mood.SLEEPY -> { r = 80f; g = 190f; b = 150f }
+            else -> { r = 124f; g = 255f; b = 178f } // a meglévő zöld (0xFF7CFFB2)
+        }
+        // Súly: komolyabb témánál mélyebb árnyalat.
+        val depth = 1f - 0.22f * w
+        r *= depth; g *= depth; b *= depth
+        // Tompítás: éjszaka erősebben, este részben, álmosan is.
+        val h = ((hour % 24) + 24) % 24
+        var dim = when {
+            h >= 23 || h < 5 -> 0.55f
+            h >= 21 -> 0.78f
+            else -> 1f
+        }
+        if (mood == Mood.SLEEPY) dim *= 0.75f
+        r *= dim; g *= dim; b *= dim
+        return Shade(
+            r = r.toInt().coerceIn(0, 255),
+            g = g.toInt().coerceIn(0, 255),
+            b = b.toInt().coerceIn(0, 255),
+            // Komoly témánál határozottabb vonal, éjszaka halványabb.
+            alphaScale = ((0.8f + 0.45f * w) * (0.65f + 0.35f * dim)).coerceIn(0.4f, 1.3f),
+            strokeScale = (0.85f + 0.4f * w).coerceIn(0.8f, 1.3f),
+        )
     }
 }
