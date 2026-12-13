@@ -1163,7 +1163,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 /* ===================== Szem ===================== */
 
 @Composable
-fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL, blinkMode: MicroBehavior.BlinkMode = MicroBehavior.BlinkMode.NORMAL) {
+fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL, blinkMode: MicroBehavior.BlinkMode = MicroBehavior.BlinkMode.NORMAL, wireframe: Boolean = false) {
     val look = if (mood == Mood.SPEAKING && emotion != Mood.NEUTRAL) emotion else mood
     val talking = mood == Mood.SPEAKING
     val gx by animateFloatAsState(gaze?.x ?: 0f, tween(250), label = "gx")
@@ -1235,6 +1235,30 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
         val eyeH = minOf(size.height * 0.40f, eyeW * 3.1f)
         val cy = size.height / 2
         val sy = openness * blink.value.coerceAtLeast(0.04f) * scale
+        // Drótvázas arc 1. kör: nagyon halvány rács és finom kontúr a
+        // szemek körül. Csak rajzolási réteg, a mozgások változatlanok;
+        // kikapcsolva pontosan a régi arc látszik.
+        if (wireframe) {
+            val wireColor = Color(0xFF7CFFB2)
+            for (line in WireframeFace.grid(true)) {
+                drawLine(
+                    wireColor.copy(alpha = line.alpha),
+                    Offset(line.x1 * size.width, line.y1 * size.height),
+                    Offset(line.x2 * size.width, line.y2 * size.height),
+                    strokeWidth = 1.5f,
+                )
+            }
+            for (cx in listOf(size.width * 0.26f, size.width * 0.74f)) {
+                for (contour in WireframeFace.contours(true, cx, cy, eyeW, eyeH)) {
+                    drawOval(
+                        wireColor.copy(alpha = contour.alpha),
+                        Offset(contour.cx - contour.width / 2, contour.cy - contour.height / 2),
+                        Size(contour.width, contour.height),
+                        style = Stroke(eyeW * 0.012f),
+                    )
+                }
+            }
+        }
         listOf(size.width * 0.26f, size.width * 0.74f).forEachIndexed { idx, cx ->
             val c = Offset(cx, cy)
             withTransform({ scale(1f, if (look == Mood.WINK && idx == 1) 0.05f else sy, c) }) {
@@ -1625,6 +1649,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var showText by remember { mutableStateOf(settings.showText) }
     var faceTrack by remember { mutableStateOf(settings.faceTrack) }
     var alive by remember { mutableStateOf(settings.alive) }
+    var wireframe by remember { mutableStateOf(settings.wireframeFace) }
     var proactiveHello by remember { mutableStateOf(settings.proactiveHello) }
     var proactiveFace by remember { mutableStateOf(settings.proactiveFaceGreeting) }
     var proactiveMorning by remember { mutableStateOf(settings.proactiveMorning) }
@@ -1760,26 +1785,33 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     )
                 }
             }
-            if (qNorm.isNotBlank() && !secMatch("társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás hang gemini hang rendszerhang sebesség hangmagasság agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek feladatok emlékeztetők feladatkövetés értesítések olvasása messenger whatsapp viber sms gmail telefon rendszer adatvédelem diagnosztikai napló privát emlékek import")) BasicText(
+            if (qNorm.isNotBlank() && !secMatch("társ arc robotszem maci drótvázas szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás hang gemini hang rendszerhang sebesség hangmagasság agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek feladatok emlékeztetők feladatkövetés értesítések olvasása messenger whatsapp viber sms gmail telefon rendszer adatvédelem diagnosztikai napló privát emlékek import")) BasicText(
                 "Nincs ilyen beállítás",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp),
             )
-            if (secMatch("társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás")) {
+            if (secMatch("társ arc robotszem maci drótvázas szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás")) {
                 SectionHeader(
                     icon = "⚡",
                     accent = Color(0xFF7CFFB2),
                     title = "Társ",
                     subtitle = "A társad személyisége és viselkedése",
                     summary = "beköszönés " + if (proactiveHello) "BE" else "KI",
-                    open = secOpen(1, "társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás"),
+                    open = secOpen(1, "társ arc robotszem maci drótvázas szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás"),
                     onToggle = { toggleSection(1) },
                 )
-                if (secOpen(1, "társ arc robotszem maci szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás")) {
+                if (secOpen(1, "társ arc robotszem maci drótvázas szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás")) {
             if (rowMatch("arc robotszem maci kinézet")) {
             BasicText(
                 "Arc: " + if (face == 1) "Maci (koppints a váltáshoz)" else "Robotszem (koppints a váltáshoz)",
                 style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
                 modifier = Modifier.clickable { face = 1 - face; settings.face = face }.padding(vertical = 6.dp),
+            )
+            }
+            if (rowMatch("drótvázas arc drótváz robotszem kinézet")) {
+            BasicText(
+                "Drótvázas arc (robotszem, finom kontúr és halvány rács): " + if (wireframe) "BE" else "KI",
+                style = TextStyle(color = if (wireframe) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { wireframe = !wireframe; settings.wireframeFace = wireframe }.padding(vertical = 6.dp),
             )
             }
             if (rowMatch("szöveg hibajelzés képernyő")) {
@@ -2708,7 +2740,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode)
+                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, wireframe = settings.wireframeFace)
                     // Ki beszél most: bal felső sarokban, koppintással váltható (a „beállítások”
                     // sor tükörképe, hogy ne takarja a hallgatás-jelzést felül középen).
                     BasicText(

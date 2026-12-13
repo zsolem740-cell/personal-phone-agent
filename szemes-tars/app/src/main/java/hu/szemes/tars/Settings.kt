@@ -128,6 +128,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("face_track", true)
         set(v) = prefs.edit().putBoolean("face_track", v).apply()
 
+    /** Drótvázas arc (robotszem): finom zöld kontúr a szemek körül és halvány rács. Csak rajzolás, mozgásváltozás nélkül. Alapból ki. */
+    var wireframeFace: Boolean
+        get() = prefs.getBoolean("wireframe_face", false)
+        set(v) = prefs.edit().putBoolean("wireframe_face", v).apply()
+
     /** Magától élő viselkedés: körbenézés, grimaszok, köszönés, rázásra reagálás. */
     var alive: Boolean
         get() = prefs.getBoolean("alive", true)
