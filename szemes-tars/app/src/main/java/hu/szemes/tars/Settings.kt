@@ -236,6 +236,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("role_notes", true)
         set(v) = prefs.edit().putBoolean("role_notes", v).apply()
 
+    /** Feltérképezés beszélgetésből: javaslat a szerep-jegyzetre, csak kérésre és jóváhagyással. Alapból ki. */
+    var roleMapping: Boolean
+        get() = prefs.getBoolean("role_mapping", false)
+        set(v) = prefs.edit().putBoolean("role_mapping", v).apply()
+
     var privateImportedAt: Long
         get() = prefs.getLong("private_imported_at", 0L)
         set(v) = prefs.edit().putLong("private_imported_at", v).apply()

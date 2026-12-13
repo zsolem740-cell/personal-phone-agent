@@ -63,6 +63,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -510,6 +511,68 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     private val history = mutableListOf<Message>()
 
+    /** Az aktuális beszélő saját körei a feltérképezéshez; beszélőváltáskor ürül,
+     *  hogy az elemzés ne keverje össze az embereket. Csak memóriában él. */
+    private val mappingTurns = mutableListOf<String>()
+
+    private val _roleMappingStatus = MutableStateFlow("")
+    val roleMappingStatus: StateFlow<String> = _roleMappingStatus
+    private var roleMappingJob: Job? = null
+
+    /**
+     * Feltérképezés kérése az aktuális beszélőre (csak kérésre, főkapcsolóval).
+     * Az elemzést a felhős agy végzi a beszélő saját köreiből; a javaslat
+     * függőben kerül a Szerepek kártyára, jóváhagyás nélkül semmi nem rögzül.
+     * Állapotüzenetet ad a felületnek; hangos kérésnél a hívó mondja ki.
+     */
+    fun requestRoleMapping(): String {
+        if (!settings.roleMapping) {
+            return "A feltérképezés ki van kapcsolva. A Beállításokban, a Szerepeknél kapcsolhatod be."
+        }
+        val speaker = currentSpeaker
+        if (Knowledge.privateData.speakers.none { it.name == speaker.name }) {
+            return "Ehhez a beszélőhöz nincs importált beszélőlista, ezért nem tudok szerepet javasolni."
+        }
+        val key = RoleNotes.key(speaker.name)
+        if (Knowledge.roleMappingStore.pending.containsKey(key)) {
+            return "Már van függő javaslatod a Szerepek kártyán. Előbb azt nézd át."
+        }
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            .format(java.util.Date())
+        if (!RoleMapping.canAnalyze(true, today, Knowledge.roleMappingStore.lastDay[key])) {
+            return "Ma már volt feltérképezés ehhez a beszélőhöz. Holnap újra kérheted."
+        }
+        if (mappingTurns.size < RoleMapping.MIN_TURNS) {
+            return "Még kevés a közös beszélgetésünk ehhez. Beszélgessünk egy kicsit, aztán kérdezd újra."
+        }
+        val think = tools.think
+            ?: return "Most nem érem el a felhős agyat, ezért nem tudok elemezni."
+        if (roleMappingJob?.isActive == true) return "Már elemzek, egy pillanat."
+        val turns = mappingTurns.toList()
+        val app = getApplication<Application>()
+        _roleMappingStatus.value = "Elemzés folyamatban…"
+        roleMappingJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val reply = think(RoleMapping.analysisPrompt(turns))
+                val count = Knowledge.storeRoleSuggestion(
+                    app, speaker.name, RoleMapping.parseBrainReply(reply), today,
+                )
+                _roleMappingStatus.value = if (count > 0) {
+                    "Kész a javaslat: $count mező vár jóváhagyásra a Szerepek kártyán."
+                } else {
+                    "Nem találtam elég erős jelet, ezért nem javaslok semmit."
+                }
+                DiagLog.add("feltérképezés kész: $count javasolt mező")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _roleMappingStatus.value = "Az elemzés nem sikerült, javaslat nem készült."
+                DiagLog.add("feltérképezés hiba: " + (e.message ?: e.javaClass.simpleName).replace('\n', ' ').take(80))
+            }
+        }
+        return "Rendben, elemzem a beszélgetésünket. A javaslatot a Szerepek kártyán találod majd."
+    }
+
     /** Az aktuális beszélő a főképernyő „Most: …” sorához (a legfelső szintű currentSpeaker tükre). */
     private val _speaker = MutableStateFlow(currentSpeaker)
     val speaker: StateFlow<Speaker> = _speaker
@@ -518,6 +581,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     fun setSpeaker(speaker: Speaker) {
         if (currentSpeaker != speaker) {
             currentSpeaker = speaker
+            mappingTurns.clear()
             DiagLog.add("beszélő váltás")
         }
         _speaker.value = speaker
@@ -1044,6 +1108,19 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             sessionUserTurns = 0
         }
         sessionUserTurns++
+        mappingTurns += heard
+        while (mappingTurns.size > 20) mappingTurns.removeAt(0)
+        // Feltérképezés csak kérésre: hangos kérésre elemzés indul, a javaslat
+        // a Szerepek kártyára kerül jóváhagyásra, a beszélgetést nem szakítja meg.
+        if (RoleMapping.isRequest(heard)) {
+            val reply = requestRoleMapping()
+            history += Message(true, heard)
+            history += Message(false, reply)
+            while (history.size > 40) history.removeAt(0)
+            speakReply(reply)
+            awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
+            return TurnResult.HEARD
+        }
         // Gyakori parancsok helyben, modell nélkül (azonnali, offline is működik).
         commands.handle(heard)?.let { reply ->
             _timing.value = "helyi parancs, modell nélkül"
@@ -1518,7 +1595,7 @@ private fun SectionHeader(icon: String, accent: Color, title: String, subtitle: 
 
 
 @Composable
-fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, localModelState: StateFlow<LocalModelStatus>, localDownloadedBytes: StateFlow<Long>, localBytesToDownload: StateFlow<Long>, onLocalDownload: () -> Unit, onDone: () -> Unit) {
+fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, localModelState: StateFlow<LocalModelStatus>, localDownloadedBytes: StateFlow<Long>, localBytesToDownload: StateFlow<Long>, onLocalDownload: () -> Unit, roleMappingStatus: StateFlow<String>, onRoleMapping: () -> String, onDone: () -> Unit) {
     val ctx = LocalContext.current
     var key by remember { mutableStateOf(settings.apiKey) }
     var model by remember { mutableStateOf(settings.model) }
@@ -1581,6 +1658,9 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var roleErdeklodes by remember { mutableStateOf("") }
     var roleKerulendo by remember { mutableStateOf("") }
     var confirmDeleteRole by remember { mutableStateOf(false) }
+    var mappingOn by remember { mutableStateOf(settings.roleMapping) }
+    var mappingTick by remember { mutableStateOf(0) }
+    val mappingStatus by roleMappingStatus.collectAsState()
     val privatePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -2270,6 +2350,28 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     Knowledge.roleNotesEnabled = rolesOn
                 }.padding(vertical = 6.dp),
             )
+            BasicText(
+                "Feltérképezés beszélgetésből (csak kérésre, javaslat jóváhagyással): " + if (mappingOn) "BE" else "KI",
+                style = TextStyle(color = if (mappingOn) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable {
+                    mappingOn = !mappingOn
+                    settings.roleMapping = mappingOn
+                    Knowledge.roleMappingEnabled = mappingOn
+                }.padding(vertical = 6.dp),
+            )
+            BasicText(
+                "Bekapcsolva kérésre elemzi az aktuális beszélő köreit; az elemzéshez " +
+                    "a beszélgetés szövege promptként felhős agyhoz jut. A javaslat itt, " +
+                    "a Szerepek kártyán vár jóváhagyásra, mezőnként; jóváhagyás nélkül " +
+                    "semmi nem rögzül. Kérheted hangosan is: „Mit jegyeztél meg rólam?”",
+                style = TextStyle(color = Color(0xFFFFD27C), fontSize = 13.sp),
+            )
+            if (mappingOn) BasicText(
+                "Feltérképezés kérése az aktuális beszélőre",
+                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
+                modifier = Modifier.clickable { roleStatus = onRoleMapping() }.padding(vertical = 6.dp),
+            )
+            if (mappingStatus.isNotBlank()) BasicText(mappingStatus, style = label)
             if (Knowledge.privateData.speakers.isEmpty()) {
                 BasicText(
                     "Nincs importált beszélőlista, ezért nincs kihez szerepet rögzíteni. Előbb importáld a privát emlékeket.",
@@ -2348,6 +2450,80 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                             } else confirmDeleteRole = true
                         }.padding(vertical = 6.dp),
                     )
+                }
+            }
+            // Függő feltérképezési javaslat a kiválasztott beszélőhöz: mezőnként
+            // elfogadható (szerkesztve is) vagy elvethető; ütközésnél a meglévő
+            // érték is látszik, csendes felülírás nincs.
+            if (roleSpeaker != null && mappingTick >= 0) {
+                val pending = Knowledge.roleMappingStore.pending[RoleNotes.key(roleSpeaker!!)]
+                if (pending != null) {
+                    BasicText("Függő javaslat feltérképezésből (jóváhagyásra vár):", style = label)
+                    pending.fields.forEach { (field, value) ->
+                        key(roleSpeaker, field.key, value) {
+                            var edited by remember { mutableStateOf(value) }
+                            val existing = RoleNotes.noteFor(roleSpeaker!!, Knowledge.roleNotes)
+                            val current = when (field) {
+                                RoleMapping.Field.MOD -> existing?.mod ?: RoleNotes.MOD_AUTO
+                                RoleMapping.Field.HANGNEM -> existing?.hangnem.orEmpty()
+                                RoleMapping.Field.ERDEKLODES -> existing?.erdeklodes.orEmpty()
+                            }
+                            BasicText(field.label + " – javaslat:", style = label)
+                            if (current.isNotBlank() && current != RoleNotes.MOD_AUTO && current != value) {
+                                BasicText(
+                                    "Mostani érték: " +
+                                        if (field == RoleMapping.Field.MOD) {
+                                            RoleNotes.MOD_LABELS[current] ?: current
+                                        } else current,
+                                    style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+                                )
+                            }
+                            if (field == RoleMapping.Field.MOD) {
+                                BasicText(
+                                    RoleNotes.MOD_LABELS[edited] ?: edited,
+                                    style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
+                                    modifier = Modifier.clickable {
+                                        val mods = RoleNotes.VALID_MODS.filter { it != RoleNotes.MOD_AUTO }
+                                        val idx = mods.indexOf(edited)
+                                        edited = mods[(idx + 1) % mods.size]
+                                    }.padding(vertical = 4.dp),
+                                )
+                            } else {
+                                BasicTextField(
+                                    value = edited,
+                                    onValueChange = { edited = it.take(field.maxChars) },
+                                    textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                                    modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+                                )
+                            }
+                            BasicText(
+                                "Elfogadás",
+                                style = TextStyle(color = Color(0xFF7CFFB2), fontSize = 16.sp),
+                                modifier = Modifier.clickable {
+                                    val err = Knowledge.acceptRoleSuggestionField(
+                                        ctx, roleSpeaker!!, field, edited,
+                                    )
+                                    roleCount = Knowledge.roleNotes.size
+                                    val note = RoleNotes.noteFor(roleSpeaker!!, Knowledge.roleNotes)
+                                    roleMod = note?.mod ?: RoleNotes.MOD_AUTO
+                                    roleHangnem = note?.hangnem.orEmpty()
+                                    roleErdeklodes = note?.erdeklodes.orEmpty()
+                                    roleKerulendo = note?.kerulendo.orEmpty()
+                                    roleStatus = err ?: "Javaslat elfogadva és mentve, csak ezen a telefonon."
+                                    mappingTick++
+                                }.padding(vertical = 4.dp),
+                            )
+                            BasicText(
+                                "Elvetés",
+                                style = TextStyle(color = Color(0xFFFF8A80), fontSize = 16.sp),
+                                modifier = Modifier.clickable {
+                                    Knowledge.rejectRoleSuggestionField(ctx, roleSpeaker!!, field)
+                                    roleStatus = "Javaslat elvetve, ugyanígy nem tér vissza."
+                                    mappingTick++
+                                }.padding(vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
             if (roleStatus.isNotBlank()) BasicText(roleStatus, style = label)
@@ -2516,7 +2692,7 @@ class MainActivity : ComponentActivity() {
             val effMood = LifeEngine.resolveFaceMood(ui.mood, smiling, flash, sleepy)
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
-                SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }, vm.localModelState, vm.localDownloadedBytes, vm.localBytesToDownload, { vm.startLocalModelDownload() }) {
+                SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }, vm.localModelState, vm.localDownloadedBytes, vm.localBytesToDownload, { vm.startLocalModelDownload() }, vm.roleMappingStatus, { vm.requestRoleMapping() }) {
                     showSettings = false
                     vm.applyWake(micGranted)
                 }
