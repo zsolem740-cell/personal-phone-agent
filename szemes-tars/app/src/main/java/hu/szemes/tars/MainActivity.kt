@@ -1235,9 +1235,12 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
         val eyeH = minOf(size.height * 0.40f, eyeW * 3.1f)
         val cy = size.height / 2
         val sy = openness * blink.value.coerceAtLeast(0.04f) * scale
-        // Drótvázas arc 1. kör: nagyon halvány rács és finom kontúr a
-        // szemek körül. Csak rajzolási réteg, a mozgások változatlanok;
+        // Drótvázas arc 1-2. kör: nagyon halvány rács, finom kontúr a
+        // szemek körül, az egész arcforma drótváza térbeli
+        // elmozdulással a tekintet és az arckövetés alapján. Csak
+        // rajzolási réteg, a mozgások és a száj-szinkron változatlanok;
         // kikapcsolva pontosan a régi arc látszik.
+        val wireShift = WireframeFace.shift(gx, gy, track, drift)
         if (wireframe) {
             val wireColor = Color(0xFF7CFFB2)
             for (line in WireframeFace.grid(true)) {
@@ -1248,13 +1251,44 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
                     strokeWidth = 1.5f,
                 )
             }
+            for (poly in WireframeFace.face(true, wireShift)) {
+                val path = Path().apply {
+                    poly.points.forEachIndexed { i, p ->
+                        val px = p.x * size.width
+                        val py = p.y * size.height
+                        if (i == 0) moveTo(px, py) else lineTo(px, py)
+                    }
+                }
+                drawPath(path, wireColor.copy(alpha = poly.alpha), style = Stroke(eyeW * 0.008f, cap = StrokeCap.Round))
+            }
+            for (node in WireframeFace.nodes(true, wireShift)) {
+                drawCircle(
+                    wireColor.copy(alpha = node.alpha),
+                    eyeW * 0.018f,
+                    Offset(node.x * size.width, node.y * size.height),
+                )
+            }
+            val shiftPx = wireShift.x * size.width
+            val shiftPy = wireShift.y * size.height
             for (cx in listOf(size.width * 0.26f, size.width * 0.74f)) {
-                for (contour in WireframeFace.contours(true, cx, cy, eyeW, eyeH)) {
+                for (contour in WireframeFace.contours(true, cx, cy, eyeW, eyeH, shiftPx, shiftPy)) {
                     drawOval(
                         wireColor.copy(alpha = contour.alpha),
                         Offset(contour.cx - contour.width / 2, contour.cy - contour.height / 2),
                         Size(contour.width, contour.height),
                         style = Stroke(eyeW * 0.012f),
+                    )
+                }
+                val brow = WireframeFace.browArc(true, cx, cy, eyeW, eyeH, shiftPx, shiftPy)
+                if (brow != null) {
+                    drawArc(
+                        wireColor.copy(alpha = brow.alpha),
+                        startAngle = 200f,
+                        sweepAngle = 140f,
+                        useCenter = false,
+                        topLeft = Offset(brow.cx - brow.width / 2, brow.cy - brow.height / 2),
+                        size = Size(brow.width, brow.height),
+                        style = Stroke(eyeW * 0.014f, cap = StrokeCap.Round),
                     )
                 }
             }
@@ -1374,6 +1408,27 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
             look == Mood.SLEEPY -> line(curve(0f, mw * 0.15f))
             look == Mood.THINKING -> line(curve(0f, mw * 0.18f, shift = mw * 0.2f))
             else -> line(curve(mw * 0.14f, mw * 0.34f))
+        }
+        // Drótváz-ívek a száj körül: a meglévő szájmozgást követik,
+        // a száj időzítése és a Life Core prioritásai változatlanok.
+        if (wireframe) {
+            val mouthOpen = when {
+                talking -> talk
+                look == Mood.LAUGH -> 0.9f
+                look == Mood.SURPRISED -> 0.5f
+                else -> 0f
+            }
+            for (arc in WireframeFace.mouthArcs(
+                true, mc.x, mc.y, mw, mouthOpen,
+                wireShift.x * size.width, wireShift.y * size.height,
+            )) {
+                drawOval(
+                    Color(0xFF7CFFB2).copy(alpha = arc.alpha),
+                    Offset(arc.cx - arc.width / 2, arc.cy - arc.height / 2),
+                    Size(arc.width, arc.height),
+                    style = Stroke(eyeW * 0.010f),
+                )
+            }
         }
     }
 }
