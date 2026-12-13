@@ -5,9 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Drótvázas arc 1. kör tesztek: csak rajzolási réteg, mozgásváltozás
- * nélkül. Kikapcsolva nincs drótváz-adat, bekapcsolva a kontúrok a
- * szemnél nagyobbak, a rács nagyon halvány és korlátozott vonalszámú.
+ * Drótvázas arc 1-2. kör tesztek: csak rajzolási réteg,
+ * mozgásváltozás nélkül. Kikapcsolva nincs drótváz-adat, bekapcsolva
+ * a kontúrok a szemnél nagyobbak, a rács nagyon halvány és
+ * korlátozott vonalszámú, az arcforma vonalai korlátozottak, a
+ * térbeli elmozdulás irányt követ és korlátozott, a szájívek a
+ * nyitottsággal nőnek.
  */
 class WireframeFaceTest {
 
@@ -15,6 +18,10 @@ class WireframeFaceTest {
     fun kikapcsolvaNincsDrotvazAdat() {
         assertTrue(WireframeFace.grid(false).isEmpty())
         assertTrue(WireframeFace.contours(false, 100f, 200f, 80f, 240f).isEmpty())
+        assertTrue(WireframeFace.face(false, WireframeFace.Pt(0f, 0f)).isEmpty())
+        assertTrue(WireframeFace.nodes(false, WireframeFace.Pt(0f, 0f)).isEmpty())
+        assertTrue(WireframeFace.mouthArcs(false, 100f, 300f, 90f, 0.5f).isEmpty())
+        assertEquals(null, WireframeFace.browArc(false, 100f, 200f, 80f, 240f))
     }
 
     @Test
@@ -53,5 +60,68 @@ class WireframeFaceTest {
         assertTrue(WireframeFace.alphaAt(0.5f) > WireframeFace.alphaAt(0.95f))
         assertEquals(0f, WireframeFace.alphaAt(0f), 0.001f)
         assertEquals(0f, WireframeFace.alphaAt(1f), 0.001f)
+    }
+
+    @Test
+    fun arcformaKorlatozottEsNormalizalt() {
+        val lines = WireframeFace.face(true, WireframeFace.Pt(0f, 0f))
+        assertTrue(lines.isNotEmpty())
+        assertTrue(lines.size <= 40)
+        for (poly in lines) {
+            assertTrue(poly.points.size >= 2)
+            assertTrue(poly.points.size <= 40)
+            assertTrue(poly.alpha in 0f..0.25f)
+            for (p in poly.points) {
+                assertTrue(p.x in -0.05f..1.05f)
+                assertTrue(p.y in -0.05f..1.05f)
+            }
+        }
+        assertTrue(WireframeFace.nodes(true, WireframeFace.Pt(0f, 0f)).isNotEmpty())
+    }
+
+    @Test
+    fun terbelElmozdulasIranytKovetEsKorlatozott() {
+        val right = WireframeFace.shift(1f, 0f, 1f, 0f)
+        val left = WireframeFace.shift(-1f, 0f, 1f, 0f)
+        assertTrue(right.x > 0f)
+        assertTrue(left.x < 0f)
+        assertTrue(right.x <= WireframeFace.MAX_SHIFT)
+        assertTrue(left.x >= -WireframeFace.MAX_SHIFT)
+        // Arckövetés nélkül a körbenézés finom része mozdít.
+        assertTrue(WireframeFace.shift(0f, 0f, 0f, 1f).x > 0f)
+        assertTrue(WireframeFace.shift(0f, 0f, 0f, 1f).x < right.x)
+        // Szélsőséges bemenet sem lép túl a korláton.
+        val extreme = WireframeFace.shift(5f, 5f, 1f, 5f)
+        assertTrue(extreme.x <= WireframeFace.MAX_SHIFT)
+        assertTrue(extreme.y <= WireframeFace.MAX_SHIFT)
+    }
+
+    @Test
+    fun arcformaAKovetesselMozdul() {
+        val still = WireframeFace.face(true, WireframeFace.Pt(0f, 0f))
+        val moved = WireframeFace.face(true, WireframeFace.shift(1f, 0f, 1f, 0f))
+        assertEquals(still.size, moved.size)
+        var anyMoved = false
+        for (i in still.indices) {
+            for (j in still[i].points.indices) {
+                if (moved[i].points[j].x > still[i].points[j].x) anyMoved = true
+            }
+        }
+        assertTrue(anyMoved)
+    }
+
+    @Test
+    fun szajIvekANyitottsaggalNonek() {
+        val closed = WireframeFace.mouthArcs(true, 100f, 300f, 90f, 0f)
+        val open = WireframeFace.mouthArcs(true, 100f, 300f, 90f, 1f)
+        assertEquals(3, closed.size)
+        assertEquals(3, open.size)
+        for (i in closed.indices) {
+            assertTrue(open[i].height > closed[i].height)
+            assertEquals(closed[i].width, open[i].width, 0.001f)
+        }
+        // A külső ív nagyobb és halványabb a belsőnél.
+        assertTrue(closed[2].width > closed[0].width)
+        assertTrue(closed[2].alpha < closed[0].alpha)
     }
 }
