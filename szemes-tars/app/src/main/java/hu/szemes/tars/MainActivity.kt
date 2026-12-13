@@ -375,18 +375,19 @@ class SpeechOutput(context: Context, private val settings: Settings) {
     }
 
     /** Felolvasás: Gemini hanggal, ha be van kapcsolva; hiba vagy lassúság esetén a rendszerhanggal. */
-    suspend fun speak(text: String, mode: VoiceMode = VoiceMode.JATEKOS) = speakLock.withLock { speakInner(text, mode) }
+    suspend fun speak(text: String, mode: VoiceMode = VoiceMode.JATEKOS, onAudioStart: () -> Unit = {}) =
+        speakLock.withLock { speakInner(text, mode, onAudioStart) }
 
     /** Gemini hanggal próbálkozik; true, ha sikerült a felolvasás. Hiba esetén false,
      *  és a hívó a rendszerhangra esik vissza. A Gemini-hívásba csak a felolvasandó
      *  szöveg kerül, stílusutasítás nélkül (a modell az utasítást is kimondaná). */
-    private suspend fun tryGemini(text: String): Boolean {
+    private suspend fun tryGemini(text: String, onAudioStart: () -> Unit = {}): Boolean {
         if (!settings.geminiTts || settings.apiKey.isBlank()) return false
         return try {
             _note.value = "Gemini hang kéri: ${settings.geminiVoice}…"
             val audio = withTimeout(20_000) { gemini.synth(text) }
             _note.value = "Gemini hang szól: ${settings.geminiVoice}"
-            gemini.play(audio)
+            gemini.play(audio, onAudioStart)
             true
         } catch (_: TimeoutCancellationException) {
             _note.value = "Gemini hang: időtúllépés, rendszerhang"
@@ -399,21 +400,21 @@ class SpeechOutput(context: Context, private val settings: Settings) {
         }
     }
 
-    private suspend fun speakInner(text: String, mode: VoiceMode) {
+    private suspend fun speakInner(text: String, mode: VoiceMode, onAudioStart: () -> Unit = {}) {
         if (settings.voiceStyles) {
             // Rövid válasz: Gemini-hang, stílusutasítás NÉLKÜL (az utasítást a modell
             // kimondaná a szöveg előtt). Hosszú válasz: a Gemini-hangot ki sem hívjuk,
             // a rendszerhang szól a mód paramétereivel (a szűk keret védelmében).
-            if (text.length <= VoiceStyle.GEMINI_MAX_CHARS && tryGemini(text)) return
-            speakSystem(text, mode)
+            if (text.length <= VoiceStyle.GEMINI_MAX_CHARS && tryGemini(text, onAudioStart)) return
+            speakSystem(text, mode, onAudioStart)
             return
         }
         // Hangkarakterek ki: a régi viselkedés, változatlanul (Gemini-hang, majd rendszerhang).
-        if (tryGemini(text)) return
-        speakSystem(text, mode)
+        if (tryGemini(text, onAudioStart)) return
+        speakSystem(text, mode, onAudioStart)
     }
 
-    private suspend fun speakSystem(text: String, mode: VoiceMode = VoiceMode.JATEKOS) = suspendCancellableCoroutine<Unit> { cont ->
+    private suspend fun speakSystem(text: String, mode: VoiceMode = VoiceMode.JATEKOS, onAudioStart: () -> Unit = {}) = suspendCancellableCoroutine<Unit> { cont ->
         val engine = tts
         if (!ready || engine == null) {
             cont.resume(Unit)
@@ -424,7 +425,10 @@ class SpeechOutput(context: Context, private val settings: Settings) {
         if (!_note.value.startsWith("Gemini hang:")) _note.value = "Rendszerhang szól: $used"
         val id = UUID.randomUUID().toString()
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
+            override fun onStart(utteranceId: String?) {
+                // A száj csak a tényleges hangindulástól mozog (száj-szinkron).
+                if (utteranceId == id) onAudioStart()
+            }
             override fun onDone(utteranceId: String?) {
                 if (utteranceId == id && cont.isActive) cont.resume(Unit)
             }
@@ -661,8 +665,15 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             delay(4000)
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         } else {
-            _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
-            speakInterruptible(text, voiceModeFor(text, emotion))
+            // A hang elkészültéig gondolkodó arc; a száj csak a tényleges
+            // hangindulástól mozog (Gemini hangnál korábban előbb mozgott).
+            _state.value = UiState(Mood.THINKING, text, brain.lastUsedOnline, continuous, emotion)
+            life.request(LifeEngine.State.THINKING, LifeEngine.Source.CONVERSATION)
+            speakInterruptible(text, voiceModeFor(text, emotion)) {
+                life.request(LifeEngine.State.SPEAKING, LifeEngine.Source.CONVERSATION)
+                _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
+            }
+            life.request(LifeEngine.State.IDLE, LifeEngine.Source.CONVERSATION)
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         }
     }
@@ -715,13 +726,13 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun speakInterruptible(text: String, mode: VoiceMode = VoiceMode.JATEKOS) {
+    private suspend fun speakInterruptible(text: String, mode: VoiceMode = VoiceMode.JATEKOS, onAudioStart: () -> Unit = {}) {
         if (!(settings.wakeWord && continuous)) {
-            output.speak(text, mode)
+            output.speak(text, mode, onAudioStart)
             return
         }
         coroutineScope {
-            val speaker = launch { output.speak(text, mode) }
+            val speaker = launch { output.speak(text, mode, onAudioStart) }
             val ears = launch {
                 while (isActive && speaker.isActive) {
                     val h = input.listenOnce(quiet = settings.muteBeep)
@@ -750,14 +761,24 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         if (job?.isActive == true || reactJob?.isActive == true || now - lastReact < minGapMs) return
         lastReact = now
         reactJob = viewModelScope.launch {
-            _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
-            output.speak(text, voiceModeFor(text, emotion))
+            _state.value = UiState(Mood.THINKING, text, brain.lastUsedOnline, continuous, emotion)
+            output.speak(text, voiceModeFor(text, emotion)) {
+                _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
+            }
             _state.value = UiState(online = brain.lastUsedOnline, continuous = continuous)
             if (openListening) openListeningAfterQuestion()
         }
     }
 
     private val engine = DecisionEngine()
+
+    /** Központi viselkedési állapotgép (Life Core): a három arcvezérlő
+     *  mechanizmus összehangolása, prioritással és PAUSE-zal. */
+    val life = LifeEngine()
+
+    fun pauseLife() = life.onBackground()
+
+    fun resumeLife() = life.onForeground()
 
     /** Csak arckifejezés (hang nélkül), rövid ideig. Nem szól bele a beszélgetésbe. */
     fun express(mood: Mood, ms: Long = 2500) {
@@ -998,8 +1019,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             if (rest.isBlank()) {
                 awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
                 if (!isNight()) {
-                    _state.value = UiState(Mood.SPEAKING, "Igen?", brain.lastUsedOnline, continuous, Mood.HAPPY)
-                    output.speak("Igen?")
+                    _state.value = UiState(Mood.NEUTRAL, "Igen?", brain.lastUsedOnline, continuous, Mood.HAPPY)
+                    output.speak("Igen?") {
+                        _state.value = UiState(Mood.SPEAKING, "Igen?", brain.lastUsedOnline, continuous, Mood.HAPPY)
+                    }
                 }
                 _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous)
                 return TurnResult.HEARD
@@ -2342,6 +2365,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        vm.resumeLife()
         startTracking()
         vm.applyWake(micGranted)
         vm.speakDueReminders()
@@ -2365,6 +2389,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        vm.pauseLife()
         tracker.stop()
         vm.onBackground()
         getSystemService(android.hardware.SensorManager::class.java).unregisterListener(shakeListener)
@@ -2401,7 +2426,7 @@ class MainActivity : ComponentActivity() {
             var sleepy by remember { mutableStateOf(false) }
             LaunchedEffect(ui.mood, gaze != null) {
                 sleepy = false
-                if (ui.mood == Mood.NEUTRAL && gaze == null) {
+                if (LifeEngine.sleepyAllowed(ui.mood, gaze != null)) {
                     delay(90_000)
                     sleepy = true
                     vm.onIdle()
@@ -2413,7 +2438,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(ui.mood, gaze != null, sleepy, alive) {
                 idleGaze = null
                 flash = null
-                if (!alive || ui.mood != Mood.NEUTRAL || gaze != null || sleepy) return@LaunchedEffect
+                if (!LifeEngine.idleAllowed(alive, ui.mood, gaze != null, sleepy)) return@LaunchedEffect
                 while (true) {
                     delay(Random.nextLong(2500, 6500))
                     idleGaze = Offset(Random.nextFloat() * 2f - 1f, Random.nextFloat() - 0.5f)
@@ -2436,13 +2461,7 @@ class MainActivity : ComponentActivity() {
                     lastFace = now
                 }
             }
-            val effMood = when {
-                ui.mood != Mood.NEUTRAL -> ui.mood
-                smiling -> Mood.HAPPY
-                flash != null -> flash!!
-                sleepy -> Mood.SLEEPY
-                else -> Mood.NEUTRAL
-            }
+            val effMood = LifeEngine.resolveFaceMood(ui.mood, smiling, flash, sleepy)
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             if (showSettings) {
                 SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }, vm.localModelState, vm.localDownloadedBytes, vm.localBytesToDownload, { vm.startLocalModelDownload() }) {
