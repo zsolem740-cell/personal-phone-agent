@@ -77,6 +77,14 @@ object Knowledge {
     var roleNotesError: Boolean = false
         private set
 
+    /** Feltérképezés állapota: függő javaslatok, elvetett ujjlenyomatok, utolsó elemzés napja. */
+    @Volatile
+    var roleMappingStore: RoleMapping.Store = RoleMapping.Store()
+        private set
+
+    @Volatile
+    var roleMappingEnabled: Boolean = false
+
     val speakers: List<Speaker>
         get() = if (privateEnabled && privateData.speakers.isNotEmpty()) privateData.speakers
             else listOf(Speaker.OWNER, Speaker.GUEST)
@@ -96,6 +104,8 @@ object Knowledge {
         reloadPrivate(app)
         roleNotesEnabled = Settings(app).roleNotes
         reloadRoleNotes(app)
+        roleMappingEnabled = Settings(app).roleMapping
+        reloadRoleMapping(app)
     }
 
     fun reloadPrivate(context: Context) {
@@ -176,6 +186,103 @@ object Knowledge {
             tmp.delete()
             "A szerep-jegyzet mentése nem sikerült."
         }
+    }
+
+    fun reloadRoleMapping(context: Context) {
+        val f = File(context.applicationContext.filesDir, RoleMapping.FILE)
+        roleMappingStore = if (f.exists()) {
+            try {
+                RoleMapping.parseStore(f.readText()).first
+            } catch (_: Exception) {
+                RoleMapping.Store()
+            }
+        } else RoleMapping.Store()
+        DiagLog.add("szerep-javaslatok: ${roleMappingStore.pending.size} beszélőhöz függőben")
+    }
+
+    /** Feltérképezés állapotának mentése atomi írással; naplóba csak darabszám. */
+    private fun saveRoleMappingStore(context: Context, store: RoleMapping.Store): Boolean {
+        val dir = context.applicationContext.filesDir
+        val tmp = File(dir, RoleMapping.FILE + ".tmp")
+        return try {
+            tmp.writeText(RoleMapping.serializeStore(store))
+            if (!tmp.renameTo(File(dir, RoleMapping.FILE))) {
+                tmp.delete()
+                false
+            } else {
+                roleMappingStore = store
+                DiagLog.add("szerep-javaslatok mentve: ${store.pending.size} beszélőhöz függőben")
+                true
+            }
+        } catch (_: Exception) {
+            tmp.delete()
+            false
+        }
+    }
+
+    /**
+     * Elemzés eredményének tárolása függő javaslatként, a napi korlát
+     * jelölésével. Jóváhagyás nélkül semmi nem íródik a jegyzetbe.
+     * Visszaadja a függő mezők számát (0 = nem volt erős jel).
+     */
+    fun storeRoleSuggestion(
+        context: Context,
+        speakerName: String,
+        suggestion: RoleMapping.Suggestion?,
+        today: String,
+    ): Int {
+        val key = RoleNotes.key(speakerName)
+        val store = roleMappingStore
+        val filtered = suggestion?.let {
+            RoleMapping.filtered(it, roleNotes[key], store.rejected[key].orEmpty())
+        }
+        val pending = LinkedHashMap(store.pending)
+        if (filtered != null) pending[key] = filtered
+        val updated = store.copy(
+            pending = pending,
+            lastDay = store.lastDay + (key to today),
+        )
+        return if (saveRoleMappingStore(context, updated)) filtered?.fields?.size ?: 0 else 0
+    }
+
+    /**
+     * Függő javaslat egy mezőjének elfogadása (szerkesztett értékkel is):
+     * beírja a jegyzetbe, a mező kikerül a függő javaslatból.
+     * Hibaüzenetet ad vissza, null = siker.
+     */
+    fun acceptRoleSuggestionField(
+        context: Context,
+        speakerName: String,
+        field: RoleMapping.Field,
+        value: String,
+    ): String? {
+        val key = RoleNotes.key(speakerName)
+        val note = RoleMapping.applyField(roleNotes[key], field, value)
+        val err = saveRoleNote(context, speakerName, note)
+        if (err != null) return err
+        val store = roleMappingStore
+        val pending = LinkedHashMap(store.pending)
+        val rest = pending[key]?.fields?.minus(field).orEmpty()
+        if (rest.isEmpty()) pending.remove(key) else pending[key] = RoleMapping.Suggestion(rest)
+        saveRoleMappingStore(context, store.copy(pending = pending))
+        return null
+    }
+
+    /** Függő javaslat egy mezőjének elvetése: ujjlenyomata megmarad, nem tér vissza. */
+    fun rejectRoleSuggestionField(
+        context: Context,
+        speakerName: String,
+        field: RoleMapping.Field,
+    ) {
+        val key = RoleNotes.key(speakerName)
+        val store = roleMappingStore
+        val value = store.pending[key]?.fields?.get(field) ?: return
+        val pending = LinkedHashMap(store.pending)
+        val rest = pending[key]?.fields?.minus(field).orEmpty()
+        if (rest.isEmpty()) pending.remove(key) else pending[key] = RoleMapping.Suggestion(rest)
+        val rejected = LinkedHashMap(store.rejected)
+        rejected[key] = rejected[key].orEmpty() + RoleMapping.fingerprint(field, value)
+        saveRoleMappingStore(context, store.copy(pending = pending, rejected = rejected))
     }
 
     /** A szerep-jegyzet mondata az aktuális beszélőhöz (főkapcsolóval). */
