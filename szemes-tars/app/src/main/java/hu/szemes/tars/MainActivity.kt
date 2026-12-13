@@ -1086,14 +1086,28 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 /* ===================== Szem ===================== */
 
 @Composable
-fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL) {
+fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL, blinkMode: MicroBehavior.BlinkMode = MicroBehavior.BlinkMode.NORMAL) {
     val look = if (mood == Mood.SPEAKING && emotion != Mood.NEUTRAL) emotion else mood
     val talking = mood == Mood.SPEAKING
     val gx by animateFloatAsState(gaze?.x ?: 0f, tween(250), label = "gx")
     val gy by animateFloatAsState(gaze?.y ?: 0f, tween(250), label = "gy")
     val track by animateFloatAsState(if (gaze != null) 1f else 0f, tween(400), label = "track")
     val blink = remember { Animatable(1f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(blinkMode) {
+        // Micro Life: dupla vagy lassú pislogás a meglévő animációval,
+        // utána a szokásos véletlen pislogás folytatódik.
+        when (blinkMode) {
+            MicroBehavior.BlinkMode.DOUBLE -> repeat(2) {
+                blink.animateTo(0.05f, tween(80))
+                blink.animateTo(1f, tween(120))
+                delay(90)
+            }
+            MicroBehavior.BlinkMode.SLOW -> {
+                blink.animateTo(0.05f, tween(300))
+                blink.animateTo(1f, tween(400))
+            }
+            MicroBehavior.BlinkMode.NORMAL -> {}
+        }
         while (true) {
             delay(Random.nextLong(2000, 5500))
             blink.animateTo(0.05f, tween(80))
@@ -1266,14 +1280,28 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
 /* ===================== Maci arc ===================== */
 
 @Composable
-fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL) {
+fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL, blinkMode: MicroBehavior.BlinkMode = MicroBehavior.BlinkMode.NORMAL) {
     val look = if (mood == Mood.SPEAKING && emotion != Mood.NEUTRAL) emotion else mood
     val talking = mood == Mood.SPEAKING
     val gx by animateFloatAsState(gaze?.x ?: 0f, tween(250), label = "gx")
     val gy by animateFloatAsState(gaze?.y ?: 0f, tween(250), label = "gy")
     val track by animateFloatAsState(if (gaze != null) 1f else 0f, tween(400), label = "track")
     val blink = remember { Animatable(1f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(blinkMode) {
+        // Micro Life: dupla vagy lassú pislogás a meglévő animációval,
+        // utána a szokásos véletlen pislogás folytatódik.
+        when (blinkMode) {
+            MicroBehavior.BlinkMode.DOUBLE -> repeat(2) {
+                blink.animateTo(0.05f, tween(80))
+                blink.animateTo(1f, tween(120))
+                delay(90)
+            }
+            MicroBehavior.BlinkMode.SLOW -> {
+                blink.animateTo(0.05f, tween(300))
+                blink.animateTo(1f, tween(400))
+            }
+            MicroBehavior.BlinkMode.NORMAL -> {}
+        }
         while (true) {
             delay(Random.nextLong(2000, 5500))
             blink.animateTo(0.05f, tween(80))
@@ -2435,20 +2463,44 @@ class MainActivity : ComponentActivity() {
             val alive = settings.alive
             var idleGaze by remember { mutableStateOf<Offset?>(null) }
             var flash by remember { mutableStateOf<Mood?>(null) }
+            var blinkMode by remember { mutableStateOf(MicroBehavior.BlinkMode.NORMAL) }
+            val micro = remember { MicroBehavior() }
+            // Micro Life ütemező: egyetlen sor, egyszerre csak egy mozgás.
+            // Beszélgetés, arc a kamera előtt vagy alive KI azonnal leállítja
+            // (a LaunchedEffect újraindul és törli a villanást); háttérben
+            // PAUSE miatt nem indul új mozgás. Álmosan csak lassú pislogás.
             LaunchedEffect(ui.mood, gaze != null, sleepy, alive) {
                 idleGaze = null
                 flash = null
-                if (!LifeEngine.idleAllowed(alive, ui.mood, gaze != null, sleepy)) return@LaunchedEffect
+                blinkMode = MicroBehavior.BlinkMode.NORMAL
+                if (!alive || ui.mood != Mood.NEUTRAL || gaze != null) return@LaunchedEffect
                 while (true) {
-                    delay(Random.nextLong(2500, 6500))
-                    idleGaze = Offset(Random.nextFloat() * 2f - 1f, Random.nextFloat() - 0.5f)
-                    if (Random.nextInt(4) == 0) {
-                        flash = listOf(Mood.SURPRISED, Mood.WINK, Mood.HAPPY, Mood.THINKING).random()
-                        delay(1600)
-                        flash = null
+                    val hour = java.util.Calendar.getInstance()
+                        .get(java.util.Calendar.HOUR_OF_DAY)
+                    val decision = micro.next(
+                        state = if (sleepy) LifeEngine.State.SLEEPY else LifeEngine.State.IDLE,
+                        alive = alive,
+                        paused = vm.life.paused,
+                        sleepy = sleepy,
+                        hour = hour,
+                    )
+                    if (decision == null) {
+                        delay(1000)
+                        continue
                     }
-                    delay(Random.nextLong(1200, 2500))
+                    delay(decision.waitMs)
+                    if (vm.life.paused) continue
+                    idleGaze = if (decision.gazeX != null && decision.gazeY != null) {
+                        Offset(decision.gazeX, decision.gazeY)
+                    } else {
+                        null
+                    }
+                    flash = decision.flashMood
+                    blinkMode = decision.blinkMode
+                    delay(decision.durationMs)
                     idleGaze = null
+                    flash = null
+                    blinkMode = MicroBehavior.BlinkMode.NORMAL
                 }
             }
             var lastFace by remember { mutableStateOf(0L) }
@@ -2480,7 +2532,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion)
+                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode)
                     // Ki beszél most: bal felső sarokban, koppintással váltható (a „beállítások”
                     // sor tükörképe, hogy ne takarja a hallgatás-jelzést felül középen).
                     BasicText(
