@@ -70,7 +70,7 @@ object Knowledge {
         private set
 
     @Volatile
-    var roleNotesEnabled: Boolean = true
+    var roleNotesEnabled: Boolean = Settings.DEFAULT_ROLE_NOTES
 
     /** Igaz, ha a jegyzetfájl sérült volt (tartalom nélkül jelezve a felületen). */
     @Volatile
