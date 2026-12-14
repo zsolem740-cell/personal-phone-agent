@@ -236,9 +236,9 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("private_knowledge", true)
         set(v) = prefs.edit().putBoolean("private_knowledge", v).apply()
 
-    /** Szerep-jegyzetek használata (emberenkénti hangnem, csak a telefonon kitöltve). Alapból be, üres jegyzetekkel hatástalan. */
+    /** Szerep-jegyzetek használata (emberenkénti hangnem, csak a telefonon kitöltve). Alapból KI: a jegyzet a felhős agyakhoz is eljut, ezért a gazda kapcsolja be tudatosan. */
     var roleNotes: Boolean
-        get() = prefs.getBoolean("role_notes", true)
+        get() = prefs.getBoolean("role_notes", DEFAULT_ROLE_NOTES)
         set(v) = prefs.edit().putBoolean("role_notes", v).apply()
 
     /** Feltérképezés beszélgetésből: javaslat a szerep-jegyzetre, csak kérésre és jóváhagyással. Alapból ki. */
@@ -252,6 +252,7 @@ class Settings(context: Context) {
 
     companion object {
         const val DEFAULT_BIG = "openrouter/free"
+        const val DEFAULT_ROLE_NOTES = false
         const val DEFAULT_GROQ = "openai/gpt-oss-120b"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"

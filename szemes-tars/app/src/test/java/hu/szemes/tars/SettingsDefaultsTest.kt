@@ -1,6 +1,7 @@
 package hu.szemes.tars
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,6 +16,12 @@ class SettingsDefaultsTest {
         // Nem a levezetett llama-modell (a Groq 2026-08-16-án kivezette).
         assertEquals("openai/gpt-oss-120b", Settings.DEFAULT_GROQ)
         assertEquals("openrouter/free", Settings.DEFAULT_BIG)
+    }
+
+    @Test
+    fun szerepJegyzetAlapbolKi() {
+        // A szerep-jegyzet a felhős agyakhoz is eljut, ezért alapból ki van kapcsolva.
+        assertFalse(Settings.DEFAULT_ROLE_NOTES)
     }
 
     @Test
