@@ -26,6 +26,7 @@ import unittest
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 POLICY_GUARD = os.path.join(TOOLS_DIR, "policy_guard.py")
+CODECHECK = os.path.join(TOOLS_DIR, "codecheck.py")
 
 # Szintetikus, kulcsra hasonlító minta darabokból, hogy ez a fájl
 # saját magát ne jelezze találatként. Nem valódi kulcs.
@@ -172,9 +173,50 @@ class TestPolicyGuardNegative(unittest.TestCase):
             self.assertIn("szűk lint-elnyomás", output)
 
 
+class TestCodecheckStrings(unittest.TestCase):
+    """A kódellenőr: URL idézőjelen belül tiszta, valódi törött string hiba."""
+
+    def run_codecheck(self, body):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "Minta.kt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(body)
+            return subprocess.run(
+                [sys.executable, CODECHECK, path],
+                capture_output=True, text=True,
+            )
+
+    def test_url_in_string_is_clean(self):
+        result = self.run_codecheck(
+            'fun a() {\n    val u = "https://pelda.hu/api"\n}\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("RENDBEN", result.stdout)
+
+    def test_url_then_trailing_comment_is_clean(self):
+        result = self.run_codecheck(
+            'fun a() {\n    val u = "https://pelda.hu" // megjegyzés\n}\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_broken_string_still_fails(self):
+        result = self.run_codecheck(
+            'fun a() {\n    val u = "https://pelda.hu\n}\n'
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("sortörés gyanúja", result.stdout + result.stderr)
+
+    def test_quote_inside_comment_is_ignored(self):
+        result = self.run_codecheck('fun a() {} // idézőjel " a kommentben\n')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(
         TestPolicyGuardNegative
+    )
+    suite.addTests(
+        unittest.defaultTestLoader.loadTestsFromTestCase(TestCodecheckStrings)
     )
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     if result.wasSuccessful():
