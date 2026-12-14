@@ -71,6 +71,27 @@ def strip_strings_and_comments(text):
     return "".join(result)
 
 
+def code_before_comment(line):
+    """A sor a sorvégi // kommentig; az idézőjelen belüli // (pl. https://) nem komment."""
+    in_string = False
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if in_string:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif line.startswith("//", i):
+            return line[:i]
+        i += 1
+    return line
+
+
 def check_file(path, findings):
     try:
         with open(path, "r", encoding="utf-8", errors="strict") as handle:
@@ -90,7 +111,7 @@ def check_file(path, findings):
                 )
         # Valódi sortörés string literálban: páratlan, nem escape-elt
         # idézőjel egy sorban (háromszoros idézőjel és komment kivétel).
-        code_part = line.split("//", 1)[0]
+        code_part = code_before_comment(line)
         if '"""' not in code_part:
             unescaped = re.sub(r"\\.", "", code_part)
             unescaped = re.sub(r"'.'", "", unescaped)
