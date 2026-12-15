@@ -1164,14 +1164,14 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 /* ===================== Szem ===================== */
 
 @Composable
-fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL, blinkMode: MicroBehavior.BlinkMode = MicroBehavior.BlinkMode.NORMAL, wireframe: Boolean = false) {
+fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL, blinkMode: MicroBehavior.BlinkMode = MicroBehavior.BlinkMode.NORMAL, wireframe: Boolean = false, waitingSignal: Boolean = true) {
     val look = if (mood == Mood.SPEAKING && emotion != Mood.NEUTRAL) emotion else mood
     val talking = mood == Mood.SPEAKING
     val gx by animateFloatAsState(gaze?.x ?: 0f, tween(250), label = "gx")
     val gy by animateFloatAsState(gaze?.y ?: 0f, tween(250), label = "gy")
     val track by animateFloatAsState(if (gaze != null) 1f else 0f, tween(400), label = "track")
     val blink = remember { Animatable(1f) }
-    LaunchedEffect(blinkMode) {
+    LaunchedEffect(blinkMode, mood, waitingSignal) {
         // Micro Life: dupla vagy lassú pislogás a meglévő animációval,
         // utána a szokásos véletlen pislogás folytatódik.
         when (blinkMode) {
@@ -1187,7 +1187,7 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
             MicroBehavior.BlinkMode.NORMAL -> {}
         }
         while (true) {
-            delay(Random.nextLong(2000, 5500))
+            delay(WaitingSignal.blinkGapMs(waitingSignal, mood == Mood.THINKING, Random.nextLong(2000, 5500)))
             blink.animateTo(0.05f, tween(80))
             blink.animateTo(1f, tween(120))
         }
@@ -1229,7 +1229,7 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
         Mood.SAD -> Color(0xFF9AA7FF)
         else -> Color(0xFF7CFFB2)
     }
-    val scale = if (mood == Mood.SPEAKING) pulse else 1f
+    val scale = if (mood == Mood.SPEAKING || WaitingSignal.active(waitingSignal, mood == Mood.THINKING)) pulse else 1f
     // Drótvázas arc 3. kör: színárnyalat a zöldön belül a
     // hangulathoz és az ötlet súlyához, éjszaka tompítva. Az
     // átmenet lassú (1,2 mp), villogás nincs; rázáskor a piros
@@ -1447,14 +1447,14 @@ fun EyesCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
 /* ===================== Maci arc ===================== */
 
 @Composable
-fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL, blinkMode: MicroBehavior.BlinkMode = MicroBehavior.BlinkMode.NORMAL) {
+fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, emotion: Mood = Mood.NEUTRAL, blinkMode: MicroBehavior.BlinkMode = MicroBehavior.BlinkMode.NORMAL, waitingSignal: Boolean = true) {
     val look = if (mood == Mood.SPEAKING && emotion != Mood.NEUTRAL) emotion else mood
     val talking = mood == Mood.SPEAKING
     val gx by animateFloatAsState(gaze?.x ?: 0f, tween(250), label = "gx")
     val gy by animateFloatAsState(gaze?.y ?: 0f, tween(250), label = "gy")
     val track by animateFloatAsState(if (gaze != null) 1f else 0f, tween(400), label = "track")
     val blink = remember { Animatable(1f) }
-    LaunchedEffect(blinkMode) {
+    LaunchedEffect(blinkMode, mood, waitingSignal) {
         // Micro Life: dupla vagy lassú pislogás a meglévő animációval,
         // utána a szokásos véletlen pislogás folytatódik.
         when (blinkMode) {
@@ -1470,7 +1470,7 @@ fun BearCanvas(mood: Mood, modifier: Modifier = Modifier, gaze: Offset? = null, 
             MicroBehavior.BlinkMode.NORMAL -> {}
         }
         while (true) {
-            delay(Random.nextLong(2000, 5500))
+            delay(WaitingSignal.blinkGapMs(waitingSignal, mood == Mood.THINKING, Random.nextLong(2000, 5500)))
             blink.animateTo(0.05f, tween(80))
             blink.animateTo(1f, tween(120))
         }
@@ -1715,6 +1715,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var showText by remember { mutableStateOf(settings.showText) }
     var faceTrack by remember { mutableStateOf(settings.faceTrack) }
     var alive by remember { mutableStateOf(settings.alive) }
+    var waitingSignal by remember { mutableStateOf(settings.waitingSignal) }
     var wireframe by remember { mutableStateOf(settings.wireframeFace) }
     var proactiveHello by remember { mutableStateOf(settings.proactiveHello) }
     var proactiveFace by remember { mutableStateOf(settings.proactiveFaceGreeting) }
@@ -1899,6 +1900,13 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 "Magától élő viselkedés (körbenézés, grimaszok, köszönés, rázásra reagál): " + if (alive) "BE" else "KI",
                 style = TextStyle(color = if (alive) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
                 modifier = Modifier.clickable { alive = !alive; settings.alive = alive }.padding(vertical = 6.dp),
+            )
+            }
+            if (rowMatch("várakozás jelzés gondolkodás válasz készül pulzálás pislogás")) {
+            BasicText(
+                "Várakozás-jelzés (amíg a válasz készül, pulzálás és gyakoribb pislogás): " + if (waitingSignal) "BE" else "KI",
+                style = TextStyle(color = if (waitingSignal) Color(0xFF7CFFB2) else Color.White, fontSize = 16.sp),
+                modifier = Modifier.clickable { waitingSignal = !waitingSignal; settings.waitingSignal = waitingSignal }.padding(vertical = 6.dp),
             )
             }
             if (rowMatch("beköszönés köszöntés arcos reggeli értesítés 07:30 feladatok említése csendes órák")) {
@@ -2806,7 +2814,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, wireframe = settings.wireframeFace)
+                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, waitingSignal = settings.waitingSignal) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, wireframe = settings.wireframeFace, waitingSignal = settings.waitingSignal)
                     // Ki beszél most: bal felső sarokban, koppintással váltható (a „beállítások”
                     // sor tükörképe, hogy ne takarja a hallgatás-jelzést felül középen).
                     BasicText(
