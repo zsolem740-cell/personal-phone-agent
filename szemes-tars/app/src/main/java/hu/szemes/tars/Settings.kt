@@ -133,6 +133,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("wireframe_face", false)
         set(v) = prefs.edit().putBoolean("wireframe_face", v).apply()
 
+    /** Várakozás-jelzés: amíg a válasz készül, pulzálás és gyakoribb pislogás jelzi, hogy a társ dolgozik. Alapból be. */
+    var waitingSignal: Boolean
+        get() = prefs.getBoolean("waiting_signal", DEFAULT_WAITING_SIGNAL)
+        set(v) = prefs.edit().putBoolean("waiting_signal", v).apply()
+
     /** Magától élő viselkedés: körbenézés, grimaszok, köszönés, rázásra reagálás. */
     var alive: Boolean
         get() = prefs.getBoolean("alive", true)
@@ -253,6 +258,7 @@ class Settings(context: Context) {
     companion object {
         const val DEFAULT_BIG = "openrouter/free"
         const val DEFAULT_ROLE_NOTES = false
+        const val DEFAULT_WAITING_SIGNAL = true
         const val DEFAULT_GROQ = "openai/gpt-oss-120b"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
