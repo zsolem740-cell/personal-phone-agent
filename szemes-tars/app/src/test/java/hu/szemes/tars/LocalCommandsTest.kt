@@ -164,8 +164,6 @@ class LocalCommandsTest {
 
     @Test
     fun ebresztoReggelHetre() {
-        // Megjegyzés: a „7-kor” alakot a jelenlegi parseTime nem ismeri fel
-        // (csak „7 órára” / „7-re” / „7:00” formát), ezért itt az órára alak szerepel.
         val r = commands.handle("Ébressz reggel 7 órára.")
         assertEquals(1, fake.calls.size)
         assertEquals("set_alarm", fake.calls[0].first)
@@ -181,6 +179,68 @@ class LocalCommandsTest {
         assertEquals("set_alarm", fake.calls[0].first)
         assertEquals(21, fake.calls[0].second.optInt("hour"))
         assertEquals(0, fake.calls[0].second.optInt("minute"))
+    }
+
+    @Test
+    fun ebresztoReggelHetkor() {
+        val r = commands.handle("Ébressz reggel 7-kor.")
+        assertEquals(1, fake.calls.size)
+        assertEquals("set_alarm", fake.calls[0].first)
+        assertEquals(7, fake.calls[0].second.optInt("hour"))
+        assertEquals(0, fake.calls[0].second.optInt("minute"))
+        assertNotNull(r)
+    }
+
+    @Test
+    fun ebresztoHetkor() {
+        commands.handle("Ébressz 7-kor.")
+        assertEquals(1, fake.calls.size)
+        assertEquals("set_alarm", fake.calls[0].first)
+        assertEquals(7, fake.calls[0].second.optInt("hour"))
+        assertEquals(0, fake.calls[0].second.optInt("minute"))
+    }
+
+    @Test
+    fun keltsFelReggelHatkor() {
+        val r = commands.handle("Kelts fel reggel 6-kor.")
+        assertEquals(1, fake.calls.size)
+        assertEquals("set_alarm", fake.calls[0].first)
+        assertEquals(6, fake.calls[0].second.optInt("hour"))
+        assertEquals(0, fake.calls[0].second.optInt("minute"))
+        assertNotNull(r)
+    }
+
+    @Test
+    fun ebresztoReggelHetkorSzoval() {
+        commands.handle("Ébressz reggel hétkor.")
+        assertEquals(1, fake.calls.size)
+        assertEquals("set_alarm", fake.calls[0].first)
+        assertEquals(7, fake.calls[0].second.optInt("hour"))
+        assertEquals(0, fake.calls[0].second.optInt("minute"))
+    }
+
+    @Test
+    fun ebresztoAmikorNemAllit() {
+        // Az „amikor” végén lévő „kor” nem időpont: nem állhat be ébresztő.
+        val r = commands.handle("Ébressz fel, amikor világos lesz.")
+        assertTrue(fake.calls.isEmpty())
+        assertNotNull(r)
+        assertTrue(r!!.contains("Hány órára"))
+    }
+
+    @Test
+    fun keltsAmikorNemAllit() {
+        val r = commands.handle("Kelts fel, amikor felébredsz.")
+        assertTrue(fake.calls.isEmpty())
+        assertNotNull(r)
+        assertTrue(r!!.contains("Hány órára"))
+    }
+
+    @Test
+    fun hetkorEbresztoIgeNelkulNemAllit() {
+        // Ébresztő ige nélkül a „7-kor” önmagában nem parancs.
+        assertNull(commands.handle("Holnap 7-kor indulunk."))
+        assertTrue(fake.calls.none { it.first == "set_alarm" })
     }
 
     @Test

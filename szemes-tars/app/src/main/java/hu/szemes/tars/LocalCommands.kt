@@ -27,7 +27,7 @@ class LocalCommands(
         speakerIntro(t)?.let { return it }
         return when {
             t.contains("időzít") || t.contains("visszaszámol") -> timer(t)
-            t.contains("ébressz") || t.contains("ébresztő") -> alarm(t)
+            t.contains("ébressz") || t.contains("ébresztő") || t.contains("kelts") -> alarm(t)
             t.contains("emlékeztess") -> remind(t)
             t.contains("feladataim közé") || t.startsWith("vedd fel") -> addTaskNoDue(t)
             t.contains("hány óra") || t.contains("mennyi az idő") || t.contains("mennyi idő van") -> time()
@@ -125,7 +125,8 @@ class LocalCommands(
         var m = 0
         val colon = Regex("(\\d{1,2})[:.](\\d{2})").find(t)
         val hourWord = Regex("(\\d{1,2})\\s*(?:órá?ra|órakor|óra)(?:\\s*(\\d{1,2})\\s*perc(?:re)?)?").find(t)
-        val suffix = Regex("(\\d{1,2})\\s*-?\\s*(?:re|ra)\\b").find(t)
+        val suffix = Regex("(\\d{1,2})\\s*-?\\s*(?:kor|re|ra)\\b").find(t)
+        val korWord = Regex("(egy|két|kettő|három|négy|öt|hat|hét|nyolc|kilenc|tíz|tizenegy|tizenkettő|tizenkét)\\s*-?\\s*kor\\b").find(t)
         val half = Regex("(háromnegyed|negyed|fél)\\s*(\\d{1,2})").find(t)
         when {
             half != null -> {
@@ -142,6 +143,7 @@ class LocalCommands(
                 m = hourWord.groupValues[2].toIntOrNull() ?: 0
             }
             suffix != null -> h = suffix.groupValues[1].toInt()
+            korWord != null -> h = number(korWord.groupValues[1]) ?: return null
             else -> return null
         }
         if ((t.contains("este") || t.contains("délután")) && h in 1..11) h += 12
