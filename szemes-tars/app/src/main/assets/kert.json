@@ -1,0 +1,57 @@
+{
+  "verzió": "V1-TERVEZET (2026-12-27, Zsolt jóváhagyására vár)",
+  "leiras": "Kertészeti modul a Szemes Társnak: vetési és ültetési naptár a körmendi klímára, gyakori növények gondozási lapjai, kerti problémák okkeresése és vezetett növényhatározás. Külön modul, csak kérésre töltődik be. A saját kert konkrét növényei nem részei ennek a fájlnak: azok Zsolt telefonján, diktálással és mezőnkénti jóváhagyással kerülnek be később, a feltérképezés rendje szerint.",
+  "klima": "Körmend és környéke (Vas megye): kontinentális klíma. Utolsó tavaszi fagy általában április közepén, az első őszi fagy október közepén-végén. A fagyérzékeny palánták (paradicsom, paprika, uborka, cukkini, bazsalikom) szabadföldbe május közepétől, a fagyosszentek után kerülnek.",
+  "naptar": [
+    {"honap": "február", "teendok": ["Paprika és zeller magvetése beltérben, meleg helyen (hosszú a tenyészidejük).", "Metszés: alma, körte, ribiszke, egres — még rügyfakadás előtt.", "Komposzt átforgatása, ágyások tervezése papíron."]},
+    {"honap": "március", "teendok": ["Paradicsom magvetése beltérben március közepétől.", "Szabadföldbe vethető: borsó, sárgarépa, petrezselyem, spenót, saláta, retek, vöröshagyma dughagymáról.", "Fokhagyma tavaszi ültetése a hónap elején, ha ősszel kimaradt."]},
+    {"honap": "április", "teendok": ["Burgonya ültetése április közepétől.", "Vetés szabadföldbe: cékla, mángold, kapor, korai bab a hónap végén, ha a talaj már meleg.", "Palánták szoktatása: nappalra ki, éjszakára be.", "Fűnyírás indul; a gyep szellőztetése és felülvetése jó időben."]},
+    {"honap": "május", "teendok": ["A fagyosszentek (május 12–14.) után kiültethető: paradicsom, paprika, uborka, cukkini, tök, bazsalikom.", "Bab, kukorica, uborka helybevetése is indulhat.", "Szamóca-ültetés és a termő ágyások mulcsozása."]},
+    {"honap": "június", "teendok": ["Rendszeres öntözés indul, reggel vagy este, a tőhöz.", "Paradicsom hónaljhajtásainak kicsípése, karózás, kötözés.", "Másodvetés: saláta, retek, zöldbab szakaszosan.", "Levéltetvek figyelése: erős vízsugár vagy csalánlé az első válasz."]},
+    {"honap": "július", "teendok": ["Betakarítás: cukkini fiatalon, uborka gyakran, bab folyamatosan.", "Szárazságban mélyöntözés ritkábban, de alaposan; mulcs pótlása.", "Őszi vetések előkészítése: káposztafélék palántázása."]},
+    {"honap": "augusztus", "teendok": ["Vetés őszre: spenót, saláta, retek, téli retek.", "Paradicsom- és paprikatermés folyamatos szedése; a túlérett termés visszaveszi a növény erejét.", "Magfogás a legszebb termésekről a jövő évre."]},
+    {"honap": "szeptember", "teendok": ["Fokhagyma ültetése szeptember végétől október közepéig.", "Áttelelő saláta és spenót vetése.", "Zöldtrágya vetése az üres ágyásokba (pl. mustár, facélia).", "Komposztba kerül a kerti zöldhulladék (beteg növényi rész nem)."]},
+    {"honap": "október", "teendok": ["Az első fagy előtt betakarítani a fagyérzékenyeket (paprika, paradicsom zölden is beérik bent).", "Dughagyma és tulipán, nárcisz ültetése.", "Fák, cserjék ültetésének fő időszaka.", "A fagyérzékeny cserepes növények behordása."]},
+    {"honap": "november", "teendok": ["Ágyások takarása mulccsal vagy lombbal.", "Szerszámok tisztítása, olajozása, elrakása.", "A vízvezeték és a kerti csap téliesítése, leeresztése."]},
+    {"honap": "december", "teendok": ["Pihenőidőszak: magkatalógusok, jövő évi terv.", "A tárolt zöldség és gyümölcs átválogatása, a romlók kidobása.", "Madáretetés: etető kihelyezése, folyamatos töltése."]},
+    {"honap": "január", "teendok": ["Magok rendelése, a meglévő magkészlet csírázási próbája (10 magból nedves papíron).", "Gyümölcsfák metszése fagymentes napokon folytatható.", "A beltéri növények kevesebb vizet kérnek, több fényt."]}
+  ],
+  "gondozas": [
+    {"noveny": "Paradicsom", "fény": "Teljes napfény", "viz": "Rendszeres, egyenletes öntözés a tőhöz; a levelet ne érje víz. Egyenetlen öntözéstől reped a termés és csúcsrothadás léphet fel.", "tapanyag": "Ültetéskor komposzt; terméskötéskor káliumban gazdagabb táplálás (pl. csalánlé hígítva vagy paradicsomtáp).", "megjegyzes": "Hónaljhajtások kicsípése (a kacsozás) a bokros fajtáknál nem kell, a futóknál igen. Karózás vagy spirál támasz."},
+    {"noveny": "Paprika", "fény": "Teljes napfény, meleg fekvés", "viz": "Egyenletes vízellátás; szárazságban virágot és termést dob le.", "tapanyag": "Komposztos alaptrágyázás, virágzáskor kiegészítés.", "megjegyzes": "Lassan indul, türelmet kér. A palánta május közepe előtt nem kerül ki."},
+    {"noveny": "Uborka", "fény": "Napfény, félárnyékot is tűr", "viz": "Sok vizet kér, langyos vízzel, a tőhöz; a levél nedvesítése a lisztharmatot segíti.", "tapanyag": "Tápanyagigényes: komposzt és rendszeres híg trágyalé.", "megjegyzes": "Szedni gyakran kell, a túlérett termés megállítja az újabb kötést. Rácsra futtatva kevesebb helyet foglal."},
+    {"noveny": "Cukkini", "fény": "Teljes napfény", "viz": "Bőséges öntözés a tőhöz.", "tapanyag": "Komposztbőséges ágyásban érzi jól magát.", "megjegyzes": "Fiatalon, 15–20 cm-esen szedve a legfinomabb, és a növény tovább terem."},
+    {"noveny": "Saláta", "fény": "Napfény, nyáron félárnyék jobb", "viz": "Folyamatosan nedves talaj; szárazságban keserű és magszárba megy.", "tapanyag": "Szerény igényű, komposztos ágyás elég.", "megjegyzes": "Szakaszos vetéssel (2–3 hetente) egész szezonban szedhető."},
+    {"noveny": "Sárgarépa", "fény": "Teljes napfény", "viz": "Csírázásig folyamatosan nedvesen tartani a felszínt; később mérsékelt öntözés.", "tapanyag": "Friss trágyát nem kaphat (elágazó gyökér); az elővetemény trágyázása elég.", "megjegyzes": "Laza, kövesedésmentes talajt szeret. Ritkítás nélkül apró marad."},
+    {"noveny": "Szamóca", "fény": "Teljes napfény", "viz": "Virágzás és termésérés idején rendszeres öntözés.", "tapanyag": "Betakarítás után kapja a fő táplálást, akkor készül a jövő évi termésre.", "megjegyzes": "Az indákról szaporítható; 3–4 évente érdemes az ágyást megújítani. Mulcs vagy szalma alatt tisztább a termés."},
+    {"noveny": "Fűszerek: bazsalikom, petrezselyem, kapor", "fény": "Bazsalikom napfény és meleg; petrezselyem félárnyékot is tűr; kapor napfény", "viz": "Bazsalikom rendszeres, a levelet ne érje víz; petrezselyem egyenletes nedvesség.", "tapanyag": "Szerény; komposzt elég.", "megjegyzes": "A bazsalikom fagyérzékeny, csak május közepétől kerül ki. A petrezselyem kétéves, az első évben ad levelet bőven. A kapor magától is újravet."}
+  ],
+  "problemak": [
+    {"tunet": "Sárgulnak a levelek", "okok": ["Nitrogénhiány (az alsó, idősebb levelek sárgulnak először)", "Túlöntözés vagy pangó víz", "Vashiány (a fiatal levelek sárgulnak, az erek zöldek maradnak) — meszes talajon gyakori"], "elso_lepes": "Ellenőrizd a talaj nedvességét ujjal: ha vizes, az öntözés a baj. Ha száraz és az alsó levelek sárgulnak, híg csalánlé vagy komposzttea segít."},
+    {"tunet": "Levéltetvek jelentek meg", "okok": ["Tavaszi-nyári természetes felszaporodás", "Túl sok nitrogén: lágy, hajtásos növekedés"], "elso_lepes": "Erős vízsugárral mosd le őket, néhány naponta ismételve. Erősebb fertőzésnél csalánlé vagy káliszappanos permetezés. A katicák és fátyolkák a szövetségesek: a vegyszer őket is öli."},
+    {"tunet": "Fehér, lisztes bevonat a leveleken (lisztharmat)", "okok": ["Gombabetegség: meleg nappal, hűvös éjszaka, rossz szellőzés segíti", "Uborkán, cukkinin, szőlőn gyakori"], "elso_lepes": "A beteg leveleket szedd le és dobd ki (komposztba ne). Tejes permet (1 rész tej, 9 rész víz) korai szakaszban segít. Öntözés csak a tőhöz."},
+    {"tunet": "A paradicsom termésének alja barnul, rothad (csúcsrothadás)", "okok": ["Kalciumhiány a termésben — legtöbbször egyenetlen vízellátás miatt, nem a talaj kalciumhiánya"], "elso_lepes": "Egyenletes öntözés és mulcsozás; a beteg termést szedd le. Meszes pótlás csak talajvizsgálat alapján érdemes."},
+    {"tunet": "Kidőlnek a palánták, a szár töve elvékonyodik (palántadőlés)", "okok": ["Gombás betegség: túl nedves, hideg, rosszul szellőző közeg"], "elso_lepes": "A beteg palánta nem menthető. Megelőzés: ne vesd túl sűrűn, szellőztess, és csak mértékkel öntözz."},
+    {"tunet": "Lyukasra rágott levelek", "okok": ["Csigák (éjszaka járnak, nyálkacsíkot hagynak)", "Káposztalepke hernyója a káposztaféléken", "Földibolha apró lyukai a retek- és káposztaleveleken"], "elso_lepes": "Nézd meg a levél fonákját és járj ki alkonyatkor zseblámpával: a tettes megmondja a választ. Csiga ellen sörcsapda és kézi szedés; hernyó ellen fátyolfólia a megelőzés."},
+    {"tunet": "Nem csírázik a vetés", "okok": ["Túl hideg talaj vagy túl mélyre vetett mag", "Kiszáradt a magágy a csírázás alatt", "Öreg, csíraképtelen mag"], "elso_lepes": "Várj türelemmel a fajra jellemző időt (a petrezselyem 3–4 hét is lehet). Ha semmi, csírázási próba nedves papíron a maradék magból."}
+  ],
+  "hatarozo": {
+    "leiras": "Vezetett határozás: a társ kérdéseket tesz fel, és a válaszok alapján szűkít. Csak gyakori kerti növényekre és dísznövényekre ad jelöltet, mindig bizonytalansági jelzéssel; a végleges azonosításhoz a növény virágát-termését is érdemes megvárni. Fotós azonosítás az online aggyal pontosabb — a határozókulcs offline mankó.",
+    "kerdesek": [
+      "Fa, cserje, vagy lágy szárú növény?",
+      "A levél egyszerű vagy összetett (több levélke egy nyélen)?",
+      "A levelek átellenesen vagy váltakozva állnak a száron?",
+      "Van virága most? Milyen színű és hány szirma van?",
+      "Van termése vagy illata a megdörzsölt levélnek?",
+      "Mekkora a növény, és hol nő (ágyásban, magról kelt, fű között)?"
+    ],
+    "szabaly": "A határozás eredménye mindig javaslat, nem bizonyosság. Ha a növény ehetősége vagy mérgező volta a kérdés, a határozókulcs nem dönthet — lásd az ÁLLJ-szabályokat."
+  },
+  "allj": [
+    "Ismeretlen növény, gomba vagy bogyó ehetőségéről a társ sosem mond igent: amit nem ismer biztosan, azt nem esszük meg. Gyerek vagy állat evett ismeretlen bogyóból: azonnal orvos vagy állatorvos, illetve toxikológia — nem a társ a következő lépés.",
+    "A kertészeti modul nem ad gombahatározást: a gombák külön modulhoz tartoznak, saját, szigorúbb szabályokkal.",
+    "Vegyszeres növényvédelemnél a társ csak a csomagolási utasítás betartására figyelmeztet (védőfelszerelés, élelmezés-egészségügyi várakozási idő, méhek védelme virágzásban) — konkrét vegyszert és adagot nem ajánl.",
+    "Fakivágás, nagy fa metszése, láncfűrészes munka: nem vezet végig rajta, szakembert javasol.",
+    "Betegségre utaló, gyorsan terjedő tüneteknél (pl. tűzelhalás gyanúja gyümölcsfán) növényorvos vagy a hatósági bejelentés a helyes út, nem a házi próba."
+  ]
+}
