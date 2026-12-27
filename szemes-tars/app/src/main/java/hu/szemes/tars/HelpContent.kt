@@ -84,6 +84,15 @@ object HelpContent {
                 HelpItem("Mikor kell szakember", "Veszélyes munkánál — főkapcsolón túli áram, gáz, teherhordó szerkezet — nem vezet végig, hanem megállít és szakembert javasol.", "„Kicserélhetem magam a konnektort?”", false),
             ),
         ),
+        HelpGroup(
+            "Kert",
+            listOf(
+                HelpItem("Vetési naptár", "Megmondja, mit érdemes vetni és ültetni az adott hónapban, a környék klímájához igazítva.", "„Mit vessek márciusban?”", false),
+                HelpItem("Növénygondozás", "Gyakori kerti növények gondozását mondja el: fény, öntözés, tápanyag.", "„Hogyan gondozzam a paradicsomot?”", false),
+                HelpItem("Kerti problémák", "Kerti bajoknál — sárguló levél, levéltetű, lisztharmat — megmondja a valószínű okokat és az első biztonságos lépést.", "„Sárgulnak a levelek, mi lehet a baj?”", false),
+                HelpItem("Növényhatározás", "Kérdésekkel segít behatárolni, milyen növény lehet; ismeretlen növény vagy bogyó ehetőségéről sosem mond igent.", "„Milyen növény ez?”", false),
+            ),
+        ),
     )
 
     /** Hogyan kell beszélni hozzá (a képernyős súgó külön fejezete). */
@@ -107,7 +116,7 @@ object HelpContent {
     /** A „Mit tudsz?” kérdésre kimondott rövid válasz (helyi, offline is működik). */
     val spokenAnswer: String =
         "Tudok időt és időjárást mondani, időzítőt és ébresztőt beállítani, appokat megnyitni és névjegyeket keresni, " +
-            "naptárat nézni, feladatokat felvenni és emlékeztetni, jegyzeteket megjegyezni, háztartási hibáknál okot keresni és biztonságos kis munkákban segíteni, és megmondani, ki írt neked. " +
+            "naptárat nézni, feladatokat felvenni és emlékeztetni, jegyzeteket megjegyezni, háztartási hibáknál okot keresni és biztonságos kis munkákban segíteni, kerti kérdésekben — vetés, gondozás, problémák — is segíteni, és megmondani, ki írt neked. " +
             "Ha nincs internet, csak az időt, az időzítőt, az ébresztőt és az appnyitást tudom. " +
             "Részletesebben a Beállításokban, a Súgóban találod, példamondatokkal."
 }
