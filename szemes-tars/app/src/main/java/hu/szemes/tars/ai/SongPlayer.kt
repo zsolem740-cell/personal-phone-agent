@@ -12,8 +12,42 @@ import kotlin.math.sin
  * felfutású, lecsengő burkológörbe). A [play] blokkol, háttérszálon hívandó;
  * a [stop] azonnal leállítja — új parancs vagy beszéd esetén a MainActivity
  * hívja. Lejátszási hiba sosem akaszthatja meg a beszélgetést.
+ *
+ * KÜLÖN KÍSÉRLET: ez az osztály a mesevilág-modultól (TaleWorld) független.
+ * A mesék és a TTS-es dalbetétek nélküle is működnek; a kísérlet eltávolítása
+ * ennek a fájlnak és a MainActivity dal-ágának törlésével megtehető.
  */
 class SongPlayer {
+
+    /** Lejátszható hang: frekvencia (Hz) és hossz (ms). */
+    data class Tone(val freqHz: Double, val durationMs: Long)
+
+    companion object {
+        /** A dallam alaphangja (egyvonalas c, Hz). */
+        const val BASE_FREQ = 261.63
+
+        /** Dúr hangsor: hangfok -> félhang-távolság az alaphangtól. */
+        private val SCALE_SEMITONES = intArrayOf(0, 2, 4, 5, 7, 9, 11)
+
+        /**
+         * A dal hangjai lejátszható formában: hangfok -> frekvencia a dúr
+         * hangsor szerint, ütem -> milliszekundum a dal tempójából.
+         */
+        fun tones(song: TaleWorld.Song, baseFreq: Double = BASE_FREQ): List<Tone> {
+            val beatMs = 60000.0 / song.tempo.coerceIn(40, 200)
+            return song.dallam.mapNotNull { note ->
+                val degree = note.degree.firstOrNull()?.digitToIntOrNull() ?: return@mapNotNull null
+                if (degree !in 1..7) return@mapNotNull null
+                val octave = when {
+                    note.degree.endsWith("'") -> 12
+                    note.degree.endsWith("_") -> -12
+                    else -> 0
+                }
+                val freq = baseFreq * Math.pow(2.0, (SCALE_SEMITONES[degree - 1] + octave) / 12.0)
+                Tone(freq, (note.beats * beatMs).toLong().coerceAtLeast(80))
+            }
+        }
+    }
     @Volatile
     private var playing = false
 
@@ -32,7 +66,7 @@ class SongPlayer {
     }
 
     /** A hangok lejátszása egymás után, rövid tagolással. Blokkoló hívás. */
-    fun play(tones: List<TaleWorld.Tone>) {
+    fun play(tones: List<Tone>) {
         if (tones.isEmpty()) return
         stop()
         val sampleRate = 22050
@@ -83,7 +117,7 @@ class SongPlayer {
         }
     }
 
-    private fun writeTone(at: AudioTrack, tone: TaleWorld.Tone, sampleRate: Int) {
+    private fun writeTone(at: AudioTrack, tone: Tone, sampleRate: Int) {
         val total = (tone.durationMs * sampleRate / 1000).toInt().coerceAtLeast(1)
         val buf = ShortArray(minOf(total, sampleRate / 4))
         val durationSec = maxOf(tone.durationMs / 1000.0, 0.05)

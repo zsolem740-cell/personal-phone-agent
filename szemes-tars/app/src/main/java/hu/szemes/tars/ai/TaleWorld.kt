@@ -12,19 +12,14 @@ import kotlin.random.Random
  * csak arra az egy válaszra kerül be a promptba, amelyben a felhasználó mesét
  * kért (lásd [promptAddition] és a [pendingTale] mezőt). A knowledge.json
  * meglévő 20 történetét nem érinti.
- * A dalokat nem a modell adja elő: a dallamot a SongPlayer szintetizálja,
- * a szöveget a meglévő beszédút mondja soronként (lásd MainActivity.singSong).
- * Hibás vagy hiányzó fájlnál üres mesevilág él, az app nem akad el.
+ * A dalok elsődleges előadása a mese-dalbetét: a meséhez párosított dal első
+ * sorait a társ ritmusosan, a meglévő TTS-hangján mondja el a mese végén.
+ * A dallamlejátszó szintetizátor (SongPlayer) külön kísérlet, ettől a modultól
+ * független. Hibás vagy hiányzó fájlnál üres mesevilág él, az app nem akad el.
  */
 object TaleWorld {
     private const val TALES_FILE = "mesek.json"
     private const val SONGS_FILE = "dalok.json"
-
-    /** A dallam alaphangja (egyvonalas c, Hz). */
-    const val BASE_FREQ = 261.63
-
-    /** Dúr hangsor: hangfok -> félhang-távolság az alaphangtól. */
-    private val SCALE_SEMITONES = intArrayOf(0, 2, 4, 5, 7, 9, 11)
 
     /** Mesekérés kulcsszavai ékezet nélkül, kisbetűvel ("mesél", "mesét" alakok). */
     private val TALE_KEYWORDS = listOf("mesel", "meset")
@@ -50,9 +45,6 @@ object TaleWorld {
         val tempo: Int,
         val mod: String,
     )
-
-    /** Lejátszható hang: frekvencia (Hz) és hossz (ms). */
-    data class Tone(val freqHz: Double, val durationMs: Long)
 
     @Volatile
     var tales: List<Tale> = emptyList()
@@ -236,21 +228,26 @@ object TaleWorld {
             (if (tale.tanulsag.isNotBlank()) " Tanulság: ${tale.tanulsag}" else "")
 
     /**
-     * A dal hangjai lejátszható formában: hangfok -> frekvencia a dúr hangsor
-     * szerint, ütem -> milliszekundum a dal tempójából.
+     * Mese -> dalbetét párosítás (egyszerű megfeleltetés a mese hangulata alapján):
+     * komoly, esti meséhez a Kis kece lányom, játékos meséhez a Bújj, bújj, zöld ág.
+     * Más hangulathoz nincs betét. A betét a mese végén hangzik el, ritmusosan,
+     * a társ meglévő TTS-hangján — ez az elsődleges „éneklés”.
      */
-    internal fun tones(song: Song, baseFreq: Double = BASE_FREQ): List<Tone> {
-        val beatMs = 60000.0 / song.tempo.coerceIn(40, 200)
-        return song.dallam.mapNotNull { note ->
-            val degree = note.degree.firstOrNull()?.digitToIntOrNull() ?: return@mapNotNull null
-            if (degree !in 1..7) return@mapNotNull null
-            val octave = when {
-                note.degree.endsWith("'") -> 12
-                note.degree.endsWith("_") -> -12
-                else -> 0
-            }
-            val freq = baseFreq * Math.pow(2.0, (SCALE_SEMITONES[degree - 1] + octave) / 12.0)
-            Tone(freq, (note.beats * beatMs).toLong().coerceAtLeast(80))
-        }
+    private val TALE_SONG_TITLES = mapOf(
+        "komoly" to "Kis kece lányom",
+        "jatekos" to "Bújj, bújj, zöld ág",
+    )
+
+    /** A meséhez párosított dal a dalbankból; null, ha a meséhez nem tartozik betét. */
+    fun songForTale(tale: Tale): Song? = songForTale(songs, tale)
+
+    /** Paraméteres változat (tesztelhető, globális állapot nélkül). */
+    internal fun songForTale(songList: List<Song>, tale: Tale): Song? {
+        val title = TALE_SONG_TITLES[tale.mod] ?: return null
+        return songList.firstOrNull { it.cim == title }
     }
+
+    /** A dalbetét sorai: a dal első [count] nem üres sora, ritmusos elmondásra. */
+    internal fun interludeLines(song: Song, count: Int = 2): List<String> =
+        song.szoveg.lines().map { it.trim() }.filter { it.isNotBlank() }.take(count)
 }

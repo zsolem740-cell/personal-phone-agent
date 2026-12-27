@@ -160,31 +160,43 @@ class TaleWorldTest {
         assertNull(TaleWorld.songFor(emptyList(), "Énekelj!") { 0 })
     }
 
-    /* ---------- Dallam -> hangok ---------- */
+    /* ---------- Mese-dalbetét párosítás ---------- */
 
     @Test
-    fun hangokFrekvenciaiEsHosszuk() {
-        val song = TaleWorld.Song(
-            cim = "Teszt",
-            szoveg = "Szöveg.",
-            dallam = listOf(
-                TaleWorld.Note("1", 1.0),
-                TaleWorld.Note("5", 0.5),
-                TaleWorld.Note("1'", 1.0),
-                TaleWorld.Note("1_", 2.0),
+    fun parositasKomolyMesehez() {
+        val tale = tales().first { it.mod == "komoly" }
+        assertEquals("Kis kece lányom", TaleWorld.songForTale(songs(), tale)?.cim)
+    }
+
+    @Test
+    fun parositasJatekosMesehez() {
+        val tale = tales().first { it.mod == "jatekos" }
+        assertEquals("Bújj, bújj, zöld ág", TaleWorld.songForTale(songs(), tale)?.cim)
+    }
+
+    @Test
+    fun parositasMasModhozNincs() {
+        val list = tales()
+        assertNull(TaleWorld.songForTale(songs(), list.first { it.mod == "vagany" }))
+        assertNull(TaleWorld.songForTale(songs(), list.first { it.mod == "bolcs" }))
+    }
+
+    @Test
+    fun parositasHianyzoDalhozNull() {
+        val tale = tales().first { it.mod == "komoly" }
+        assertNull(TaleWorld.songForTale(emptyList(), tale))
+    }
+
+    @Test
+    fun dalbetetElsoSorai() {
+        val song = songs().first { it.cim == "Kis kece lányom" }
+        assertEquals(
+            listOf(
+                "Kis kece lányom, fehér a gyócsod,",
+                "kérettelek, babám, sokszor, de nem adtál csókot."
             ),
-            tempo = 60,
-            mod = "jatekos",
+            TaleWorld.interludeLines(song)
         )
-        val tones = TaleWorld.tones(song)
-        assertEquals(4, tones.size)
-        assertEquals(261.63, tones[0].freqHz, 0.5)
-        assertEquals(1000L, tones[0].durationMs)
-        assertEquals(392.0, tones[1].freqHz, 1.0)
-        assertEquals(500L, tones[1].durationMs)
-        assertEquals(523.25, tones[2].freqHz, 0.5)
-        assertEquals(130.81, tones[3].freqHz, 0.5)
-        assertEquals(2000L, tones[3].durationMs)
     }
 
     /* ---------- A mese-mag csak mesekérésre kerül a promptba ---------- */

@@ -763,7 +763,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             else VoiceStyle.fromStoryMod(song.mod) ?: VoiceMode.JATEKOS
         _state.value = UiState(Mood.SPEAKING, song.szoveg, brain.lastUsedOnline, continuous, Mood.HAPPY)
         life.request(LifeEngine.State.SPEAKING, LifeEngine.Source.CONVERSATION)
-        val melody = viewModelScope.launch(Dispatchers.Default) { songPlayer.play(TaleWorld.tones(song)) }
+        val melody = viewModelScope.launch(Dispatchers.Default) { songPlayer.play(SongPlayer.tones(song)) }
         try {
             speakInterruptible("Eléneklem: ${song.cim}.", mode)
             for (line in song.szoveg.lines()) {
@@ -777,6 +777,22 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             life.request(LifeEngine.State.IDLE, LifeEngine.Source.CONVERSATION)
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         }
+    }
+
+    /**
+     * Mesevégi dalbetét: a meséhez párosított dal első sorai ritmusosan, a társ
+     * meglévő TTS-hangján (speakInterruptible, így megszakítható) — ez az
+     * elsődleges „éneklés”, szintetizátor nélkül. Éjszaka néma, mint minden hang.
+     */
+    private suspend fun singInterlude(song: TaleWorld.Song) {
+        if (isNight()) return
+        val mode = if (song.mod == "komoly") VoiceMode.BOLCS
+            else VoiceStyle.fromStoryMod(song.mod) ?: VoiceMode.JATEKOS
+        _state.value = UiState(Mood.SPEAKING, song.szoveg, brain.lastUsedOnline, continuous, Mood.HAPPY)
+        for (line in TaleWorld.interludeLines(song)) {
+            speakInterruptible(line, mode)
+        }
+        _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
     }
 
     /** Az app 90 másodperce tétlen (elálmosodott): az ülés véget ért. */
@@ -1208,6 +1224,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         if (history.size >= 20) maybeSummarizeSession()
 
         speakReply(answer, emotion)
+        // Mese dalbetéte: ha a meséhez dal tartozik a dalbankból, a társ a dal
+        // első sorait ritmusosan, a saját TTS-hangján mondja el a mese végén.
+        if (tale != null) {
+            TaleWorld.songForTale(tale)?.let { song -> singInterlude(song) }
+        }
         awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
         return TurnResult.HEARD
     }
