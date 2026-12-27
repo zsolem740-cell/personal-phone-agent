@@ -208,7 +208,7 @@ var currentSpeaker = Speaker.OWNER
 fun speakerSentence(): String = speakerSentence(currentSpeaker)
 
 /** A teljes rendszerüzenet: állandó személyiség + tudásbázis + eszközszabályok (minden AI-szolgáltató ezt kapja). */
-val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText() + TaleWorld.promptAddition() + speakerSentence() + Knowledge.rolePrompt(currentSpeaker)
+val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText() + TaleWorld.promptAddition() + TradeWorld.promptAddition() + speakerSentence() + Knowledge.rolePrompt(currentSpeaker)
 
 /* ===================== Hang ===================== */
 
@@ -1210,10 +1210,22 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             TaleWorld.pendingTale = tale
             DiagLog.add("mese a promptban ehhez a válaszhoz: ${tale.cim}")
         }
+        // Szakma-doboz: ha a kérdés háztartási javításra illik, a doboz teljes
+        // tartalma (az ÁLLJ-határral együtt) csak erre az egy válaszra kerül be
+        // a promptba, a mese mintájára. Ha mese és szakma egyszerre illene,
+        // a mese élvez elsőbbséget.
+        if (tale == null) {
+            val box = TradeWorld.boxFor(heard)
+            if (box != null) {
+                TradeWorld.pendingBox = box
+                DiagLog.add("szakma-doboz a promptban ehhez a válaszhoz: ${box.cim}")
+            }
+        }
         val answerRaw = try {
             brain.reply(history, heard)
         } finally {
             TaleWorld.pendingTale = null
+            TradeWorld.pendingBox = null
         }
         val (emotion, answer) = parseEmotion(answerRaw)
         _reason.value = brain.lastError

@@ -76,6 +76,14 @@ object HelpContent {
                 HelpItem("Beszélgetés-összefoglalók", "Az ülés végén összefoglalja a beszélgetést, és később visszautal rá.", "„Emlékszel, miről beszélgettünk tegnap?”", false),
             ),
         ),
+        HelpGroup(
+            "Háztartási javítás",
+            listOf(
+                HelpItem("Hibakeresés otthon", "Háztartási hibáknál (víz, áram, fa, fal) megmondja a valószínű okokat és a biztonságos ellenőrzés módját.", "„Csöpög a csap, mi lehet a baj?”", false),
+                HelpItem("Biztonságos kis munkák", "Lépésről lépésre végigvezet a biztonságos otthoni munkákon, szerszám- és anyaglistával.", "„Hogyan tisztítsam ki a szifont?”", false),
+                HelpItem("Mikor kell szakember", "Veszélyes munkánál — főkapcsolón túli áram, gáz, teherhordó szerkezet — nem vezet végig, hanem megállít és szakembert javasol.", "„Kicserélhetem magam a konnektort?”", false),
+            ),
+        ),
     )
 
     /** Hogyan kell beszélni hozzá (a képernyős súgó külön fejezete). */
@@ -99,7 +107,7 @@ object HelpContent {
     /** A „Mit tudsz?” kérdésre kimondott rövid válasz (helyi, offline is működik). */
     val spokenAnswer: String =
         "Tudok időt és időjárást mondani, időzítőt és ébresztőt beállítani, appokat megnyitni és névjegyeket keresni, " +
-            "naptárat nézni, feladatokat felvenni és emlékeztetni, jegyzeteket megjegyezni, és megmondani, ki írt neked. " +
+            "naptárat nézni, feladatokat felvenni és emlékeztetni, jegyzeteket megjegyezni, háztartási hibáknál okot keresni és biztonságos kis munkákban segíteni, és megmondani, ki írt neked. " +
             "Ha nincs internet, csak az időt, az időzítőt, az ébresztőt és az appnyitást tudom. " +
             "Részletesebben a Beállításokban, a Súgóban találod, példamondatokkal."
 }

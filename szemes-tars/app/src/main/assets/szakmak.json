@@ -1,0 +1,231 @@
+{
+  "verzió": "V1-TERVEZET (2026-12-27, Zsolt jóváhagyására vár)",
+  "leiras": "Szakma-dobozok a Szemes Társnak: háztartási hibakeresés és biztonságos kis munkák. Külön modul, csak kérésre töltődik be. Minden doboz kötelező része az 'allj' lista: ilyen esetben a társ nem vezet végig a munkán, hanem megállít és szakembert javasol.",
+  "szakmak": [
+    {
+      "szakma": "vizvezetek",
+      "cim": "Vízvezeték-szerelő",
+      "kulcsszavak": ["csap", "csöpög", "lefolyó", "szifon", "wc", "tartály", "víz", "cső", "zuhany"],
+      "hibak": [
+        {
+          "tunet": "Csöpög a csap",
+          "okok": ["Elkopott tömítés vagy kerámiabetét a csapban", "Vízköves, nem záró szelep"],
+          "ellenorzes": "Zárd el a csap alatti sarokszelepet, és nézd meg: a csöpögés megszűnik-e. Egykaros csapnál betétcsere, hagyományosnál tömítéscsere a megoldás."
+        },
+        {
+          "tunet": "Folyik a WC-tartály, nem áll el a víz",
+          "okok": ["Elvízkövesedett vagy elkopott leeresztő tömítés", "Rosszul beállított vagy akadó úszó"],
+          "ellenorzes": "Vedd le a tartály fedelét, és nézd meg, az úszó szabadon mozog-e, és a leeresztő gumija ép-e. A legtöbb hiba vízkő vagy a tömítés cseréje."
+        },
+        {
+          "tunet": "Lassan folyik le a víz a mosdóban vagy a kádban",
+          "okok": ["Haj és szappanlerakódás a szifonban", "Zsíros lerakódás a lefolyó első szakaszán"],
+          "ellenorzes": "A szifon szétszedése és kitisztítása az első lépés — ez biztonságos, kézzel is megy. Vegyszeres lefolyótisztító csak utána, és sosem savval keverve."
+        },
+        {
+          "tunet": "Csöpög a szifon alatt",
+          "okok": ["Kilazult hollandi anya", "Elöregedett lapos tömítés"],
+          "ellenorzes": "Tegyél alá száraz papírt, és figyeld, honnan indul a víz. A hollandit kézzel, óvatosan utána lehet húzni; ha a tömítés repedt, csere kell."
+        },
+        {
+          "tunet": "Gyenge a vízsugár egy csapnál",
+          "okok": ["Vízköves perlátor (a csap végén lévő szűrő)"],
+          "ellenorzes": "Csavard le a perlátort, áztasd ecetbe egy órára, és öblítsd át. Ha a többi csapnál jó a nyomás, szinte biztosan ez a baj."
+        }
+      ],
+      "munkak": [
+        {
+          "nev": "Perlátor tisztítása vagy cseréje",
+          "lepesek": ["Csavard le a csap végén lévő perlátort (ha szorul, rongyon át fogóval, hogy ne karcolódjon).", "Áztasd háztartási ecetbe 1 órát.", "Öblítsd át, és csavard vissza kézzel, tömítéssel együtt."],
+          "szerszamok": ["rongy", "kis tál ecethez"],
+          "anyagok": ["szükség esetén új perlátor és tömítés"]
+        },
+        {
+          "nev": "Szifon tisztítása",
+          "lepesek": ["Tegyél egy vödröt a szifon alá.", "Csavard le kézzel a szifon alsó részét és a könyököt; ha szorul, várj, ne erőltesd fémfogóval a műanyagot.", "Tisztítsd ki a lerakódást, öblítsd át az alkatrészeket.", "Rakd vissza a tömítésekkel együtt, kézzel húzd meg.", "Engedj rá vizet, és száraz papírral ellenőrizd, nem szivárog-e."],
+          "szerszamok": ["vödör", "gumikesztyű", "papírtörlő"],
+          "anyagok": ["szükség esetén szifontömítés-készlet"]
+        },
+        {
+          "nev": "Csaptömítés vagy csapbetét cseréje",
+          "lepesek": ["Zárd el a víz főelzáróját vagy az adott csap sarokszelepét.", "Nyisd ki a csapot, hogy a maradék víz kifolyjon.", "Szedd szét a csapot a típusának megfelelően, és cseréld a tömítést vagy a betétet azonos méretűre.", "Rakd össze, nyisd vissza a vizet lassan, és ellenőrizd a zárást és a szivárgást."],
+          "szerszamok": ["csavarhúzó", "villáskulcs vagy franciakulcs"],
+          "anyagok": ["azonos méretű tömítés vagy kerámiabetét (a régit vidd mintának a boltba)"]
+        }
+      ],
+      "allj": [
+        "Falban vagy padlóban futó cső sérülése, csőtörés: főelzáró elzárása, utána szakember.",
+        "Gázos vízmelegítő vagy bojler belseje: tilos hozzányúlni, csak szakember.",
+        "Szennyvíz-fővezeték dugulása (több lefolyó egyszerre dugul, vagy visszafolyik): szakember.",
+        "Fagyott csövet nyílt lánggal olvasztani tilos és életveszélyes.",
+        "Ha a főelzáró sem zár rendesen, az már szerelői munka."
+      ]
+    },
+    {
+      "szakma": "villanyszerelo",
+      "cim": "Villanyszerelő",
+      "kulcsszavak": ["biztosíték", "kismegszakító", "konnektor", "kapcsoló", "áram", "lámpa", "égő", "zárlat", "lecsap"],
+      "hibak": [
+        {
+          "tunet": "Lecsap a kismegszakító",
+          "okok": ["Túlterhelés: túl sok nagy fogyasztó egy körön (pl. hősugárzó + mosógép)", "Zárlatos készülék"],
+          "ellenorzes": "Húzd ki az adott kör minden készülékét, kapcsold vissza a megszakítót, és egyesével dugd vissza őket. Amelyiknél újra lecsap, az a hibás készülék — azt ne használd tovább."
+        },
+        {
+          "tunet": "Nem működik egy konnektor",
+          "okok": ["Lecsapott kismegszakító", "Kilazult vagy meghibásodott konnektor"],
+          "ellenorzes": "Először a biztosítéktáblát nézd meg. Ha minden kapcsoló fönt van, és a konnektor mégsem ad áramot, a javítása már szerelői munka — belül nem nyúlunk bele."
+        },
+        {
+          "tunet": "Serceg, melegszik vagy égett szagú egy konnektor/kapcsoló",
+          "okok": ["Kilazult kötés, ívkisülés veszélye"],
+          "ellenorzes": "Ez azonnali veszélyjel: ne használd, kapcsold le a kör kismegszakítóját, és hívj szerelőt. Itt nincs otthoni javítás."
+        },
+        {
+          "tunet": "Villog vagy gyakran kiég a lámpa",
+          "okok": ["Rossz minőségű vagy nem megfelelő fényforrás", "Laza foglalat-érintkező", "Fényerőszabályzó és LED összeférhetetlensége"],
+          "ellenorzes": "Próbáld ki a fényforrást egy másik lámpában. Ha ott jó, a foglalat a gyanús — áramtalanítva, szemmel ellenőrizhető, de a javítása szerelői, ha a foglalat sérült."
+        }
+      ],
+      "munkak": [
+        {
+          "nev": "Fényforrás (égő) cseréje",
+          "lepesek": ["Kapcsold le a lámpa kapcsolóját, és várd meg, amíg a régi égő kihűl.", "Csavard ki, és csavard be az újat azonos foglalattal és teljesítményhatárral.", "Kapcsold vissza, és próbáld ki."],
+          "szerszamok": [],
+          "anyagok": ["azonos foglalatú (pl. E27, E14) fényforrás"]
+        },
+        {
+          "nev": "Kismegszakító visszakapcsolása okkereséssel",
+          "lepesek": ["Nézd meg, melyik kör csapott le, és húzd ki az azon lévő nagyobb fogyasztókat.", "Kapcsold vissza a megszakítót.", "Egyesével dugd vissza a készülékeket; ha egyiknél újra lecsap, azt a készüléket vond ki a használatból.", "Ha üres körön is azonnal lecsap, ne próbálkozz tovább — szerelő kell."],
+          "szerszamok": [],
+          "anyagok": []
+        },
+        {
+          "nev": "Hosszabbító és elosztó biztonságos használata",
+          "lepesek": ["Nagy fogyasztót (hősugárzó, olajradiátor, vízforraló) sose hosszabbítóról használj.", "A feltekert hosszabbítót nagy terhelésnél mindig tekerd le teljesen, különben túlmelegszik.", "Egy elosztóba csak egy nagy fogyasztó kerüljön."],
+          "szerszamok": [],
+          "anyagok": []
+        }
+      ],
+      "allj": [
+        "A főkapcsolón túli minden munka szakemberé: biztosítéktábla belseje, új áramkör, vezetékezés.",
+        "Konnektor, kapcsoló, lámpatest szerelése, cseréje: szakember (laikusként csak a fényforrás cseréje biztonságos).",
+        "Égett szag, olvadt vagy szikrázó alkatrész: áramtalanítás és szerelő, nincs otthoni próba.",
+        "Vizes helyiségben (fürdő) jelentkező áramütés-érzés, bizsergés: azonnal szakember, a kör használata tilos.",
+        "Ismeretlen eredetű, visszatérő lecsapás: szerelő derítse ki az okát."
+      ]
+    },
+    {
+      "szakma": "asztalos",
+      "cim": "Asztalos",
+      "kulcsszavak": ["ajtó", "fiók", "szék", "asztal", "zsanér", "nyikorog", "fa", "polc", "bútor"],
+      "hibak": [
+        {
+          "tunet": "Nyikorog vagy akad az ajtó",
+          "okok": ["Száraz vagy koszos zsanér", "Megereszkedett ajtólap, a zsanércsavarok kilazultak"],
+          "ellenorzes": "Nyisd-csukd lassan, és figyeld, melyik zsanérnál szól. Egy csepp olaj a zsanérra sokszor elég; ha az ajtó a tokhoz ér, a csavarok utánhúzása a következő lépés."
+        },
+        {
+          "tunet": "Lötyög a szék vagy az asztal",
+          "okok": ["Kiszáradt ragasztás a csapolásoknál", "Kilazult csavarok"],
+          "ellenorzes": "Óvatosan mozgasd meg minden irányba, és keresd meg, melyik kötés enged. Csavarosnál utánhúzás, ragasztottnál újraragasztás segít."
+        },
+        {
+          "tunet": "Beragad vagy nehezen jár a fiók",
+          "okok": ["Megdagadt fa a párától", "Elkopott csúszóléc", "Ferde terhelés"],
+          "ellenorzes": "Vedd ki a fiókot, és nézd meg a csúszófelületeket. Gyertyaviasz vagy szappan a csúszólécen gyakran megoldja; a dagadásnál a hátoldalból lehet finoman lefaragni."
+        },
+        {
+          "tunet": "Letört vagy sérült bútorél, sarok",
+          "okok": ["Ütődés, mechanikai sérülés"],
+          "ellenorzes": "Kisebb sérülés javítóviasszal vagy élfóliával javítható; ha a hordozó lemez (forgácslap) szétmállott, a tartós javítás asztalosi feladat."
+        }
+      ],
+      "munkak": [
+        {
+          "nev": "Zsanér olajozása és ajtócsavarok utánhúzása",
+          "lepesek": ["Nyisd ki teljesen az ajtót, és támaszd ki, hogy ne mozduljon.", "A zsanérokhoz cseppents kevés varrógép- vagy műszerolajat, és mozgasd meg néhányszor az ajtót.", "Húzd utána a zsanércsavarokat — csak addig, amíg feszül, ne tépd túl a menetet a fában."],
+          "szerszamok": ["csavarhúzó", "olajozó"],
+          "anyagok": ["műszerolaj; ha a csavar forog a lyukban: gyufaszál és faragasztó a lyukba, száradás után visszacsavarozni"]
+        },
+        {
+          "nev": "Lötyögő szék újraragasztása",
+          "lepesek": ["Szedd szét óvatosan a laza kötést, és tisztítsd le a régi ragasztót.", "Kenj vékonyan faragasztót a csapra és a lyukba.", "Illeszd össze, és szorítóval vagy kötéllel rögzítve hagyd száradni egy éjszakát.", "A kifolyt ragasztót nedves ronggyal töröld le még frissen."],
+          "szerszamok": ["szorító vagy kötél", "nedves rongy"],
+          "anyagok": ["faragasztó"]
+        },
+        {
+          "nev": "Kép vagy könnyű polc felfúrása",
+          "lepesek": ["Keresd meg a helyet: a fúrási pont alatt és fölött ne fusson vezeték — a konnektorok és kapcsolók függőleges vonalában tilos fúrni.", "Jelöld be, vízmértékkel ellenőrizd.", "Fúrj a fal anyagának megfelelő fúróval, és tegyél bele a tehernek megfelelő tiplit.", "Csavarozd be, és kézzel próbáld meg, biztosan tart-e."],
+          "szerszamok": ["fúró", "vízmérték", "ceruza"],
+          "anyagok": ["falanyaghoz való tipli és csavar"]
+        }
+      ],
+      "allj": [
+        "Teherhordó fa szerkezet (gerenda, födém, tartóoszlop) sérülése, rothadása: szakember.",
+        "Lépcső szerkezeti javítása: szakember.",
+        "Gáz- vagy vízvezeték közelében fúrás vezetékkereső nélkül: tilos.",
+        "Nagy értékű vagy antik bútor restaurálása: szakember."
+      ]
+    },
+    {
+      "szakma": "komuves",
+      "cim": "Kőműves",
+      "kulcsszavak": ["fal", "vakolat", "repedés", "fuga", "csempe", "penész", "tégla", "beton"],
+      "hibak": [
+        {
+          "tunet": "Hajszálrepedés a vakolaton",
+          "okok": ["A vakolat természetes zsugorodása, hőmozgás"],
+          "ellenorzes": "Jelöld be ceruzával a repedés végét, és írd mellé a dátumot. Ha hetek alatt nem nő, csak vakolati repedés — otthon javítható."
+        },
+        {
+          "tunet": "Szélesedő vagy átlós repedés a falon",
+          "okok": ["Szerkezeti mozgás, alapozási probléma"],
+          "ellenorzes": "Ez nem vakolatügy: ha a repedés nő, átlósan fut, vagy az ajtók/ablakok is szorulni kezdtek, építész vagy kőműves szakember kell, mielőtt bárki hozzányúl."
+        },
+        {
+          "tunet": "Leverődött, leváló vakolat",
+          "okok": ["Nedvesség a falban", "Elöregedett, laza vakolatréteg"],
+          "ellenorzes": "Kopogtasd meg: ahol kongó a hang, ott elvált a vakolat. Ha a fal alulról nedvesedik vagy salétromos, az okot kell megszüntetni először — a foltozás önmagában nem elég."
+        },
+        {
+          "tunet": "Penész a falon vagy a sarokban",
+          "okok": ["Páralecsapódás hideg felületen, kevés szellőztetés", "Beázás vagy felszálló nedvesség"],
+          "ellenorzes": "Ha csak a hideg sarkokban, ablak körül jelentkezik, többnyire páraügy: szellőztetés és fűtés segít. Ha foltban, csíkban terjed és a fal tapintásra nedves, beázás áll mögötte — annak a forrása szerelői/kőműves feladat."
+        },
+        {
+          "tunet": "Kihulló fuga a csempék között",
+          "okok": ["Elöregedett fugázóanyag", "Mozgó aljzat"],
+          "ellenorzes": "Kisebb szakaszon otthon pótolható. Ha a csempe is mozog vagy kong, az aljzat a hibás — az már burkolói munka."
+        }
+      ],
+      "munkak": [
+        {
+          "nev": "Hajszálrepedés javítása",
+          "lepesek": ["Kapard ki óvatosan a repedést V alakban, és portalanítsd.", "Nedvesítsd be a felületet permetezővel.", "Nyomj bele glettanyagot spaklival, húzd simára.", "Száradás után csiszold át finoman, és fesd le."],
+          "szerszamok": ["spakli", "csiszolópapír", "permetező"],
+          "anyagok": ["glettanyag"]
+        },
+        {
+          "nev": "Kis vakolatfolt javítása",
+          "lepesek": ["Ütögesd le a laza, kongó részeket az ép vakolatig.", "Portalanítsd és nedvesítsd be a foltot.", "Hordj fel javítóhabarcsot rétegesen, a szintig simítva.", "Kötése után a felület glettelhető és festhető."],
+          "szerszamok": ["kalapács", "spakli", "kőműveskanál"],
+          "anyagok": ["javítóhabarcs vagy kész vakolatkeverék"]
+        },
+        {
+          "nev": "Fuga pótlása csempék között",
+          "lepesek": ["Kapard ki a laza fugát a javítandó szakaszon.", "Portalanítsd a hézagot.", "Keverj be kevés fugázót, és gumis simítóval nyomd a hézagokba átlós irányban.", "Negyed óra múlva nedves szivaccsal töröld át a felületet, száradás után száraz ronggyal fényesítsd."],
+          "szerszamok": ["fugakaparó", "gumis simító", "szivacs"],
+          "anyagok": ["a meglévővel azonos színű fugázóanyag"]
+        }
+      ],
+      "allj": [
+        "Teherhordó fal bontása, áttörése, nyílás vágása: statikus szakember és engedély kérdése is — tilos otthon.",
+        "Növekvő, átlós vagy lépcsős repedés: szerkezeti vizsgálat kell.",
+        "Alap- és lábazati nedvesedés, felszálló víz: az ok megszüntetése szakember feladata.",
+        "Kémény javítása: szakember.",
+        "Nagy felületű vakolatcsere vagy hőszigetelés: szakember."
+      ]
+    }
+  ]
+}
