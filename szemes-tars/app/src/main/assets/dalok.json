@@ -1,0 +1,41 @@
+{
+  "dalbank_version": "1",
+  "_megjegyzes": "A társ dalbankja: közkincs magyar népdalok. A dallam hangfok-formátumban (1 = alaphang, dúr hangsor, ' = oktávval feljebb, _ = oktávval lejjebb), ütemenként, hangjegyenként [hangfok, hossz ütemben]. V1-TERVEZET: a dallamok emlékezetből rögzítettek, a telefonos próba (a gazda füle) igazolja vagy javítja őket. A társ a dallamot lágy, zenedoboz-jellegű hangon dúdolja, a szöveget soronként mondja.",
+  "dalok": [
+    {
+      "cim": "Tavaszi szél vizet áraszt",
+      "szoveg": "Tavaszi szél vizet áraszt, virágom, virágom.\nTavaszi szél vizet áraszt, virágom, virágom.\nMinden madár társat választ, virágom, virágom.\nMinden madár társat választ, virágom, virágom.",
+      "dallam_tervezet": [[5,1],[6,1],[1,1],[6,1],[5,1],[3,1],[2,1],[1,2]],
+      "tempo": 92,
+      "mod": "jatekos"
+    },
+    {
+      "cim": "A csitári hegyek alatt",
+      "szoveg": "A csitári hegyek alatt régen leesett a hó.\nAzt hallottam, kisangyalom, véled esett el a ló.\nKitörted a kezedet, mivel ölelsz engemet?\nÍgy hát, kedves kisangyalom, nem lehetek a tied.",
+      "dallam_tervezet": [[1,1],[2,1],[3,1],[5,1],[5,1],[3,1],[2,1],[1,2]],
+      "tempo": 84,
+      "mod": "komoly"
+    },
+    {
+      "cim": "Erdő, erdő, erdő",
+      "szoveg": "Erdő, erdő, erdő, marosszéki kerek erdő.\nMadár lakik benne, madár lakik tizenkettő.\nCukrot adnék annak a madárnak, dalolja ki nevét a babámnak.\nCsárdás kis angyalom, érted fáj a szívem nagyon.",
+      "dallam_tervezet": [[3,1],[3,1],[4,1],[5,1],[5,1],[4,1],[3,1],[2,1],[1,2]],
+      "tempo": 96,
+      "mod": "jatekos"
+    },
+    {
+      "cim": "Kis kece lányom",
+      "szoveg": "Kis kece lányom, fehér a gyócsod,\nkérettelek, babám, sokszor, de nem adtál csókot.\nAdjál csókot utoljára, ölelj meg a búcsúzásra,\nkis kece lányom.",
+      "dallam_tervezet": [[5,1],[5,1],[6,1],[5,1],[3,1],[2,1],[3,1],[1,2]],
+      "tempo": 72,
+      "mod": "komoly"
+    },
+    {
+      "cim": "Bújj, bújj, zöld ág",
+      "szoveg": "Bújj, bújj, zöld ág, zöld levelecske,\nnyitva van az aranykapu, csak bújjatok rajta.\nNyisd ki, rózsám, kapudat, kapudat,\nengedj be a házadba, házadba.",
+      "dallam_tervezet": [[5,1],[5,1],[3,1],[5,1],[6,1],[5,1],[3,1],[2,1],[1,2]],
+      "tempo": 100,
+      "mod": "jatekos"
+    }
+  ]
+}
