@@ -1,0 +1,62 @@
+{
+  "mesevilag_version": "1",
+  "_megjegyzes": "A társ mesemondó világa: közkincs magyar népmesék tömör, újramesélhető magjai. Ezek mesék, nem valós események és nem a gazda emlékei; a társ meseként, a saját szavaival mondja el őket. Betöltés csak mesekérésre (külön modul), nem kerülnek az állandó rendszerüzenetbe.",
+  "mesek": [
+    {
+      "cim": "A kiskakas gyémánt félkrajcárja",
+      "mag": "A szegény asszony kiskakasa gyémánt félkrajcárt talál a szemétdombon, de a török császár elveszi tőle. A kiskakas elmegy érte a császár udvarába, és minden akadályt legyőz: a kút vizét megissza, a tűz lángját eloltja, a méhekkel és a darazsakkal is elbánik, végül visszaszerzi a félkrajcárt, és még kincset is hoz haza a gazdasszonyának.",
+      "tanulsag": "A kicsi is győzhet, ha nem adja fel.",
+      "mod": "jatekos",
+      "tipus": "trefas"
+    },
+    {
+      "cim": "Az okos lány",
+      "mag": "A király lehetetlen feladatokat ad a szegény ember lányának: jöjjön is, ne is jöjjön; legyen is ajándék, ne is legyen. A lány mindegyiket furfanggal megoldja: szitán visz galambot, hálóba öltözik, szamáron félig gyalog érkezik. A király végül feleségül veszi, de megtiltja, hogy az ítélkezésébe beleszóljon. Amikor mégis segít egy igazságtalanul elítélt emberen, a király elkergeti, ám megengedi, hogy a legkedvesebbjét magával vigye: a lány magát a királyt viszi el egy ládában.",
+      "tanulsag": "Az ész többet ér az erőnél.",
+      "mod": "bolcs",
+      "tipus": "eszproba"
+    },
+    {
+      "cim": "Az égig érő paszuly",
+      "mag": "A szegény fiú a család tehenét egy marék csodapaszulyért adja el. Anyja mérgében kidobja a magokat, de reggelre égig érő paszuly nő belőlük. A fiú felmászik, és az óriás házába jut, ahonnan aranyat tojó tyúkot és magától játszó hárfát hoz le, az óriás elől menekülve kivágja a paszulytövet. A család attól fogva gond nélkül él.",
+      "tanulsag": "A bátorság és a lelemény kiút a szegénységből.",
+      "mod": "jatekos",
+      "tipus": "kaland"
+    },
+    {
+      "cim": "Fehérlófia",
+      "mag": "A fehér kanca fiát, Fehérlófiát, hét esztendeig szoptatja, így emberfeletti erőre tesz szert. Világgá indul, és legyőzi a réz-, ezüst- és aranyerdő óriásait, akik társaivá szegődnek. Az alvilágba is leereszkedik, megszabadítja az elrabolt királykisasszonyokat, de társai árulása miatt lent ragad. Egy griffmadár hátán tér vissza a felső világba, megbocsát, és elnyeri a legkisebb királykisasszony kezét.",
+      "tanulsag": "Az erő mellé hűség és megbocsátás is kell.",
+      "mod": "komoly",
+      "tipus": "hosmese"
+    },
+    {
+      "cim": "Árgyélus királyfi és Tündér Ilona",
+      "mag": "Árgyélus királyfi az apja aranyalmafáját őrzi, amelyet éjszakánként valaki megdézsmál. Kiderül, hogy a tolvaj egy hattyú alakjában járó tündér, Tündér Ilona. Árgyélus utánamegy a tündérek országába, próbákat áll ki, és a gonosz mostoha ármánya ellenére is egymásra találnak. Szerelmük a két világ határán is erősebbnek bizonyul.",
+      "tanulsag": "A kitartó szerelem átjut a világok határán is.",
+      "mod": "komoly",
+      "tipus": "tundermese"
+    },
+    {
+      "cim": "A róka és a farkas",
+      "mag": "A ravasz róka ráveszi a farkast, hogy a farkával halásszon a befagyott tóban; a farkas farka belefagy a jégbe, és alig menekül. Máskor a róka a vajasbödön titokban kieszik mindent, a farkast pedig bajba keveri. A farkas minden kalandból szegényebben kerül ki, a róka furfangja mindig győz, bár a végén a saját ravaszsága is megüti a bokáját.",
+      "tanulsag": "A furfang erős fegyver, de aki mindig mást rászed, maga is pórul járhat.",
+      "mod": "vagany",
+      "tipus": "allatmese"
+    },
+    {
+      "cim": "A kis gömböc",
+      "mag": "A szegény emberék kis gömböcöt akasztanak a gerendára, hogy majd jóllaknak belőle. A gömböc azonban sorra elnyeli, aki a közelébe kerül: a családtagokat, az aratókat, a katonákat is. Végül egy kis kanászgyerek ügyessége végez vele: a gömböc kipukkad, és mindenki épségben kiszabadul belőle.",
+      "tanulsag": "A mohóság végül mindig kipukkad.",
+      "mod": "jatekos",
+      "tipus": "halmozo"
+    },
+    {
+      "cim": "Ilók és Mihók",
+      "mag": "Ilók és Mihók, a furfangos házaspár, minden helyzetből kivágja magát: hol a szomszédot, hol a bírót, hol egymást tréfálják meg, de a végén mindig ők nevetnek utoljára. A kalandjaik során a józan paraszti ész és a humor minden hivatalos okoskodást legyőz.",
+      "tanulsag": "A jókedv és a paraszti ész együtt sokat ér.",
+      "mod": "vagany",
+      "tipus": "trefas"
+    }
+  ]
+}

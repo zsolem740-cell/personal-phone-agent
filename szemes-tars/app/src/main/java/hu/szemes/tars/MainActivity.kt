@@ -208,7 +208,7 @@ var currentSpeaker = Speaker.OWNER
 fun speakerSentence(): String = speakerSentence(currentSpeaker)
 
 /** A teljes rendszerüzenet: állandó személyiség + tudásbázis + eszközszabályok (minden AI-szolgáltató ezt kapja). */
-val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText() + speakerSentence() + Knowledge.rolePrompt(currentSpeaker)
+val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText() + TaleWorld.promptAddition() + speakerSentence() + Knowledge.rolePrompt(currentSpeaker)
 
 /* ===================== Hang ===================== */
 
@@ -457,6 +457,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val output = SpeechOutput(app, settings)
     private val tools = Tools(app)
     private val commands = LocalCommands(tools::execute, { speaker -> setSpeaker(speaker) }, { Knowledge.speakers })
+    private val songPlayer = SongPlayer()
     private val cloud = CloudBrain(settings, tools)
     private val localBrain = LocalBrain { tools.memoryText() }
     private val brain = HybridBrain(app, cloud, localBrain, OpenAiBrain(settings, tools), settings, OpenRouterBrain(settings, tools))
@@ -653,6 +654,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onBackground() {
         maybeSummarizeSession()
+        songPlayer.stop()
         if (wakeStarted || talkMode == TalkMode.CONTINUOUS || talkMode == TalkMode.WAKE) {
             wakeStarted = false
             continuous = false
@@ -675,6 +677,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopTalk(message: String) {
         continuous = false
         talkMode = TalkMode.IDLE
+        songPlayer.stop()
         job?.cancel()
         DiagLog.add("beszélgetés leállt: $message")
         _state.value = UiState(online = brain.lastUsedOnline)
@@ -718,7 +721,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     /** A felolvasás hangkaraktere a válaszhoz: rossz hangulatnál mindig bölcs, történetnél
      *  a történet módja, különben a válasz hangulata dönti el (lásd VoiceStyle.resolve). */
     private fun voiceModeFor(text: String, emotion: Mood): VoiceMode =
-        VoiceStyle.resolve(emotion, tools.currentMoodLabel(), Knowledge.storyModFor(text))
+        VoiceStyle.resolve(emotion, tools.currentMoodLabel(), Knowledge.storyModFor(text) ?: TaleWorld.taleModFor(text))
 
     /**
      * Válasz kimondása; éjszaka (23:00–05:00) hang nélkül, csak szöveggel jelenik meg.
@@ -738,6 +741,39 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 life.request(LifeEngine.State.SPEAKING, LifeEngine.Source.CONVERSATION)
                 _state.value = UiState(Mood.SPEAKING, text, brain.lastUsedOnline, continuous, emotion)
             }
+            life.request(LifeEngine.State.IDLE, LifeEngine.Source.CONVERSATION)
+            _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
+        }
+    }
+
+    /**
+     * Dal előadása a dalbankból: a dallam a SongPlayerből szól, a szöveg soronként
+     * a meglévő beszédúton (speakInterruptible, így az „állj” és az ébresztő szó
+     * ezt is megszakítja). Éjszaka semmi nem szólal meg: a dalszöveg csak
+     * szövegként jelenik meg, a speakReply éjszakai ágának mintájára.
+     */
+    private suspend fun singSong(song: TaleWorld.Song) {
+        if (isNight()) {
+            _state.value = UiState(Mood.NEUTRAL, song.szoveg, brain.lastUsedOnline, continuous)
+            delay(6000)
+            _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
+            return
+        }
+        val mode = if (song.mod == "komoly") VoiceMode.BOLCS
+            else VoiceStyle.fromStoryMod(song.mod) ?: VoiceMode.JATEKOS
+        _state.value = UiState(Mood.SPEAKING, song.szoveg, brain.lastUsedOnline, continuous, Mood.HAPPY)
+        life.request(LifeEngine.State.SPEAKING, LifeEngine.Source.CONVERSATION)
+        val melody = viewModelScope.launch(Dispatchers.Default) { songPlayer.play(TaleWorld.tones(song)) }
+        try {
+            speakInterruptible("Eléneklem: ${song.cim}.", mode)
+            for (line in song.szoveg.lines()) {
+                val l = line.trim()
+                if (l.isBlank()) continue
+                speakInterruptible(l, mode)
+            }
+        } finally {
+            songPlayer.stop()
+            melody.cancel()
             life.request(LifeEngine.State.IDLE, LifeEngine.Source.CONVERSATION)
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         }
@@ -1099,6 +1135,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             stopTalk("Rendben, abbahagyom.")
             return TurnResult.HEARD
         }
+        // Új beszéd érkezett: ha dal szólt, az leáll.
+        songPlayer.stop()
         // A felhasználó hangulatának érzékelése magyar kulcsszavakból (offline, sosem omolhat össze).
         try {
             detectUserMood(heard)?.let { tools.noteMood(it, heard.trim().take(100)) }
@@ -1134,9 +1172,33 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
             return TurnResult.HEARD
         }
+        // Dal kérésre: a dallamot a SongPlayer játssza, a szöveget soronként mondja
+        // a társ — modell és internet nélkül, a dalbankból.
+        TaleWorld.songFor(heard)?.let { song ->
+            _timing.value = "dalbank, modell nélkül"
+            _reason.value = ""
+            history += Message(true, heard)
+            history += Message(false, "Eléneklem: ${song.cim}.")
+            while (history.size > 40) history.removeAt(0)
+            singSong(song)
+            awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
+            return TurnResult.HEARD
+        }
         _state.value = UiState(Mood.THINKING, heard, brain.lastUsedOnline, continuous)
         val tBrain = System.currentTimeMillis()
-        val answerRaw = brain.reply(history, heard)
+        // Mesekérésnél a választott mese teljes magja csak erre az egy válaszra
+        // kerül be a promptba (a SYSTEM_PROMPT a TaleWorld.pendingTale-ból olvassa);
+        // a válasz után azonnal törlődik, az állandó rendszerüzenetbe nem kerül be.
+        val tale = TaleWorld.taleFor(heard)
+        if (tale != null) {
+            TaleWorld.pendingTale = tale
+            DiagLog.add("mese a promptban ehhez a válaszhoz: ${tale.cim}")
+        }
+        val answerRaw = try {
+            brain.reply(history, heard)
+        } finally {
+            TaleWorld.pendingTale = null
+        }
         val (emotion, answer) = parseEmotion(answerRaw)
         _reason.value = brain.lastError
         _timing.value = "agy összesen: %.1f s · %s".format((System.currentTimeMillis() - tBrain) / 1000.0, CloudBrain.lastTrace)

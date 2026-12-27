@@ -26,6 +26,7 @@ class HybridBrain(
         DiagLog.init(context)
         Personality.init(context)
         Knowledge.init(context)
+        TaleWorld.init(context)
     }
 
     @Volatile
