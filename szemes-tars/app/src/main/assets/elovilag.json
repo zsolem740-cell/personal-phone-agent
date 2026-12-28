@@ -1,0 +1,56 @@
+{
+  "verzió": "V1-TERVEZET (2026-12-27, Zsolt jóváhagyására vár)",
+  "leiras": "Élővilág modul a Szemes Társnak: a körmendi–őrségi táj gyakori állatai és madarai, madárhang-ismeret, nyomok és jelek olvasása, találkozási szabályok. Külön modul, csak kérésre töltődik be. A modul erőssége a hang: a madarakat elsősorban az énekük alapján tanítja, mert a társ füllel dolgozik.",
+  "allatok": [
+    {"nev": "Őz", "felismeres": "Kecses, vörösesbarna (télen szürkésbarna), farán fehér folt (tükör). A bak tavasszal-tél végén agancsot visel. Riasztása éles, ugatásszerű hang.", "eletmod": "Erdőszélek, mezők, hajnalban és alkonyatkor a legaktívabb. A gida május–júniusban születik, az anya a fűben rejti el és csak szoptatni jár hozzá."},
+    {"nev": "Vaddisznó", "felismeres": "Sötét, durva sörte, nagy fej, a kannál agyar. A malacok csíkosak. Jelenlétét a feltúrt talaj (túrás) messziről elárulja.", "eletmod": "Éjszakai állat, nappal sűrűben pihen. A koca tavasszal malacozik — ilyenkor a legveszélyesebb, ha a malacai közelébe kerülünk."},
+    {"nev": "Vörös róka", "felismeres": "Rozsdavörös bunda, fehér farokvég, hegyes fül és orr. Ügető nyoma egyenes vonalban halad.", "eletmod": "Alkonyati-éjszakai vadász, rágcsálókat, dögöt, hulladékot is eszik. Városokba, falvakba is bejár. A szokatlanul szelíd, nappal bóklászó róka beteg lehet — nem szabad megközelíteni."},
+    {"nev": "Borz", "felismeres": "Szürke hát, fekete has és lábak, fehér fejen két fekete sáv. Erős, zömök test, rövid lábak.", "eletmod": "Éjszakai; nagy, többgenerációs várrendszerben (borzvár) él, amelynek kijáratai és a közelében lévő latrinaárkok jellegzetesek."},
+    {"nev": "Mezei nyúl", "felismeres": "Hosszú, fekete végű fül, sárgásbarna bunda, hosszú hátsó láb. A fűben vájt sekély mélyedésben (vályúban) pihen.", "eletmod": "Magányos, nyílt mezők állata. A nyúlfi a földön születik szőrösen és nyitott szemmel — nem elhagyott, az anyja naponta csak egyszer-kétszer jár hozzá."},
+    {"nev": "Fácán", "felismeres": "A kakas színes: zöld fej, fehér nyakörv, rézvörös test, hosszú farok. A tojó barnás, rejtőszínű.", "eletmod": "Mezők, bokrosok, nádasok széle. Felrepülése hirtelen, zajos szárnycsapással — sok kirándulót megijeszt."}
+  ],
+  "madarak": [
+    {"nev": "Fekete rigó", "megjelenes": "A hím koromfekete, narancssárga csőrrel; a tojó sötétbarna.", "hang": "Lágy, fuvolaszerű, változatos ének, gyakran a nap első és utolsó énekese. Riasztása éles, csattogó sorozat.", "hol": "Kertek, parkok, erdőszélek — a leggyakoribb kerti madár."},
+    {"nev": "Széncinege", "megjelenes": "Sárga has közepén fekete csík, fekete fej fehér arccal, zöldes hát.", "hang": "Csengő, két hangból álló „nyitni-kék, nyitni-kék” — tavasztól a kertek állandó hangja.", "hol": "Kertek, erdők; odúköltő, a madárodút szívesen foglalja."},
+    {"nev": "Vörösbegy", "megjelenes": "Narancsvörös arc és mell, olajbarna hát, gömbölyded alak.", "hang": "Gyöngyöző, kissé szomorkás ének, télen is énekel — kevés madár tesz ilyet.", "hol": "Bokros kertek, erdők aljnövényzete; kíváncsi, közel engedi az embert."},
+    {"nev": "Nagy fakopáncs", "megjelenes": "Fekete-fehér tarka, piros farok alatti rész; a hím tarkóján is piros folt.", "hang": "Éles „kik” kiáltás, és a jellegzetes dobolás: gyors kopogássorozat korhadt ágon — ez nem táplálkozás, hanem jelzés.", "hol": "Erdők, öreg fás kertek; a dobolása messze hallatszik."},
+    {"nev": "Szajkó", "megjelenes": "Rózsásbarna test, kék-fekete csíkos szárnyfolt, fehér farcsík repüléskor.", "hang": "Rekedt, éles rikoltás — az erdő őre, mindenre figyelmeztet. Más madarak hangját is utánozza.", "hol": "Tölgyesek; ősszel makkot gyűjt és rejt — feledékenységével erdőt telepít."},
+    {"nev": "Egerészölyv", "megjelenes": "Nagy, széles szárnyú ragadozó, színe a sötétbarnától a világosig változhat; repüléskor a szárnya V alakban enyhén felfelé áll.", "hang": "Nyávogásszerű, hosszan elnyújtott „pííí” kiáltás, gyakran keringés közben.", "hol": "Mezők fölött kering, oszlopokon ülve les zsákmányra."},
+    {"nev": "Fehér gólya", "megjelenes": "Fehér test, fekete szárnyak, hosszú piros láb és csőr.", "hang": "Nem énekel: kelepeléssel kommunikál, a csőrét csattogtatva.", "hol": "Falvak kéményein, oszlopokon fészkel; márciustól augusztusig van nálunk."},
+    {"nev": "Kakukk", "megjelenes": "Szürke, karvalyszerű alak, hosszú farok — ritkán látni közelről.", "hang": "A neve a hangja: két hangból álló „ka-kukk”, tavasztól nyár elejéig.", "hol": "Erdőszélek, ligetek; tojásait más madarak fészkébe rakja."},
+    {"nev": "Fülemüle", "megjelenes": "Jelentéktelen barna madár — a hangjáról ismerni meg, nem a külsejéről.", "hang": "A madárének királya: erős, változatos, crescendós füttyök és csattogások, főleg alkonyatkor és éjjel, májusban.", "hol": "Sűrű bokrosok, vízparti bozótosok a Rába mentén."},
+    {"nev": "Sárgarigó", "megjelenes": "A hím ragyogó aranysárga, fekete szárnyakkal; a tojó zöldes. Félénk, a lombkoronában rejtőzik.", "hang": "Fuvolaszerű, dallamos „fű-fűri-ó” fütty — trópusi hang az itthoni erdőben.", "hol": "Ligeterdők, gyümölcsösök koronaszintje; májustól augusztusig."}
+  ],
+  "madarhang": {
+    "leiras": "A madárhang a modul szíve: a társ hang alapján tanít és segít tájékozódni. Őszinte korlát: eszközön futó, offline madárhang-felismerő modell nincs a társban. Online a Gemini-agy hangfelvételből megpróbálhatja az azonosítást, de az eredmény ott is tájékoztató jellegű. A biztos út a tanulás: a gyakori fajok énekének jellemzése és a kinti gyakorlás.",
+    "tippek": [
+      "Először azt figyeld: ismétlődik-e egy minta, füttyös vagy csattogó, gyors vagy lassú, emelkedik vagy ereszkedik a dallam?",
+      "A kakukk és a széncinege két hangból építkezik; a rigó változatosan, szünetekkel fuvolázik; a fakopáncs dobolása nem ének, hanem jelzés.",
+      "Hajnalban és alkonyatkor a leggazdagabb a kórus (hajnali kórus); a fajok többsége ilyenkor határozható a legkönnyebben.",
+      "Aki komolyan szeretne hang alapján határozni, annak a Merlin Bird ID (Cornelli Egyetem, ingyenes) a referencia-alkalmazás — a társ ezt nem helyettesíti, hanem felkészít rá."
+    ]
+  },
+  "nyomok": [
+    {"jel": "Őznyom", "leiras": "Két hegyes, szétálló patanyom, 4–5 cm. Csapása gyakran ágyások, ösvények mentén vezet."},
+    {"jel": "Vaddisznó-túrás", "leiras": "Feltúrt, felszántott talajfoltok az erdőben és rétszélen — a disznó gilisztát, gyökeret keresett. Friss túrásnál az állat még közel lehet."},
+    {"jel": "Rókanyom", "leiras": "Kutyanyomhoz hasonló, de keskenyebb, oválisabb; az ügető csapás egyenes vonalban halad, a hátsó láb az első nyomba lép."},
+    {"jel": "Borzvár", "leiras": "Nagy, legyező alakban kiszórt földhányás meredek oldalban, széles bejáratokkal; a közelben latrinaárkok."},
+    {"jel": "Madártoll és köpet", "leiras": "A nagy, tarka toll gyakran szajkóé vagy fácáné; a fák alatt talált szőrcsomós köpet bagolyé — elárulja, hol töltik a nappalt."},
+    {"jel": "Rágás- és dörzsölésnyom fákon", "leiras": "A fiatal fák kérgén lévő dörzsölés az őzbak agancsváltásának nyoma; a hód rágása vízparton kúp alakú (a tájon ritka, de előfordul)."}
+  ],
+  "talalkozas": [
+    "Őzgidát és nyúlfiat sosem fogunk meg és nem viszünk el: nem árvák, az anyjuk a közelben van, és az emberi szag árthat nekik. Messziről nézni szabad, hozzányúlni nem.",
+    "Sérült vagy beteg vadállatot nem fogunk meg kézzel. A teendő: vadmentő állomás, állatorvos vagy a természetvédelmi őr értesítése — a társ ezekben az esetekben az elérhetőségek felé terel.",
+    "Elütött vagy úton lévő vadat a rendőrségnek (112) és a helyi vadásztársaságnak kell jelenteni; az állathoz nem nyúlunk.",
+    "Kiesett madárfiókát vissza lehet tenni a fészekbe vagy egy közeli ágra: a madarak szaglása gyenge, az „emberi szag miatt elhagyja” tévhit. A tollatlan fiókához a vadmentő a biztos út.",
+    "Téli madáretetés: ha elkezdted, folytasd egész télen, mert a madarak számítanak rá; nyáron etetni nem kell és nem is szabad. Víz itatónak egész évben jó szolgálat.",
+    "Kacsát, hattyút kenyérrel etetni káros (betegséget és vízszennyezést okoz) — ha etetés, akkor kukorica vagy borsó, mértékkel, és csak ahol nem tiltott."
+  ],
+  "allj": [
+    "Védett állatot a társ nem segít befogni, gyűjteni vagy háziállatként tartani — Magyarországon szinte minden énekesmadár és sok más faj védett; a válasz ilyenkor a szabály és a vadmentő felé terelés.",
+    "Betegségre gyanús állathoz (szokatlanul szelíd róka, nappal támolygó denevér) a társ sosem enged közel: veszettség gyanújánál a hatóság értesítése a teendő, nem a megfigyelés közelről.",
+    "Fészek, költőhely és borzvár háborítása tilos: a társ pontos fészek- és várhelyet nem ad ki és nem vezet oda.",
+    "Sérült állat „házi ápolásához” a társ nem ad útmutatót — a vadmentés szakképzett kéz dolga; a társ a bejelentésben segít.",
+    "Állatok etetéséhez az erdőben (vadetetés) a társ nem ad segítséget: az a vadgazdálkodó feladata és joga."
+  ]
+}

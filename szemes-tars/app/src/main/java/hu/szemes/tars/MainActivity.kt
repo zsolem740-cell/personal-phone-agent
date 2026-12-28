@@ -208,7 +208,7 @@ var currentSpeaker = Speaker.OWNER
 fun speakerSentence(): String = speakerSentence(currentSpeaker)
 
 /** A teljes rendszerüzenet: állandó személyiség + tudásbázis + eszközszabályok (minden AI-szolgáltató ezt kapja). */
-val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText() + TaleWorld.promptAddition() + TradeWorld.promptAddition() + GardenWorld.promptAddition() + ForestWorld.promptAddition() + speakerSentence() + Knowledge.rolePrompt(currentSpeaker)
+val SYSTEM_PROMPT: String get() = Personality.prompt() + Knowledge.promptText() + TaleWorld.promptAddition() + TradeWorld.promptAddition() + GardenWorld.promptAddition() + ForestWorld.promptAddition() + WildlifeWorld.promptAddition() + speakerSentence() + Knowledge.rolePrompt(currentSpeaker)
 
 /* ===================== Hang ===================== */
 
@@ -1239,11 +1239,24 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         // vagy viselkedési szabályok) az ÁLLJ-határral együtt csak erre az egy
         // válaszra kerül be a promptba. Az elsőbbségi sorrend: mese, szakma,
         // kert, és csak utána erdő.
+        var forestMatch: ForestWorld.Selection? = null
         if (tale == null && tradeBox == null && gardenMatch == null) {
-            val forestMatch = ForestWorld.matchFor(heard)
+            forestMatch = ForestWorld.matchFor(heard)
             if (forestMatch != null) {
                 ForestWorld.pendingSelection = forestMatch
                 DiagLog.add("erdő-doboz a promptban ehhez a válaszhoz")
+            }
+        }
+        // Élővilág-doboz: ha a kérdés állatokról vagy madarakról szól, az
+        // élővilág-doboz illeszkedő része (állat vagy madár lapja,
+        // madárhang-szakasz, nyom vagy találkozási szabályok) az ÁLLJ-határral
+        // együtt csak erre az egy válaszra kerül be a promptba. Az elsőbbségi
+        // sorrend: mese, szakma, kert, erdő, és csak utána élővilág.
+        if (tale == null && tradeBox == null && gardenMatch == null && forestMatch == null) {
+            val wildlifeMatch = WildlifeWorld.matchFor(heard)
+            if (wildlifeMatch != null) {
+                WildlifeWorld.pendingSelection = wildlifeMatch
+                DiagLog.add("élővilág-doboz a promptban ehhez a válaszhoz")
             }
         }
         val answerRaw = try {
@@ -1253,6 +1266,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             TradeWorld.pendingBox = null
             GardenWorld.pendingSelection = null
             ForestWorld.pendingSelection = null
+            WildlifeWorld.pendingSelection = null
         }
         val (emotion, answer) = parseEmotion(answerRaw)
         _reason.value = brain.lastError

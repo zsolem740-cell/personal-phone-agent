@@ -102,6 +102,16 @@ object HelpContent {
                 HelpItem("Gombaismeret", "Tanít a gombákról és a veszélyes fajokról, de ehetőségről sosem ad ítéletet — ahhoz mindig gombaszakértőhöz irányít.", "„Ehető ez a gomba?”", false),
             ),
         ),
+        HelpGroup(
+            "Élővilág",
+            listOf(
+                HelpItem("Állatok a tájon", "Elmondja a környék állatainak felismerési jegyeit és életmódját: őz, vaddisznó, róka, borz, nyúl, fácán.", "„Hogy ismerem fel a borzot?”", false),
+                HelpItem("Madarak és énekük", "A gyakori madarakat a megjelenésük és főleg az énekük alapján mutatja be.", "„Milyen hangja van a széncinegének?”", false),
+                HelpItem("Madárhang-tanulás", "Megtanítja, hogyan érdemes a madárhangokat figyelni és megkülönböztetni; a biztos határozáshoz a Merlin Bird ID alkalmazást ajánlja.", "„Melyik madár énekel ilyen szépen?”", false),
+                HelpItem("Nyomok és jelek", "Segít olvasni a nyomokat: őznyom, vaddisznó-túrás, borzvár, tollak és köpetek.", "„Mi ez a túrás az erdőben?”", false),
+                HelpItem("Találkozás vadállattal", "Megmondja, mi a teendő talált gidánál, fiókánál vagy sérült állatnál — és mikor kell vadmentőt hívni.", "„Találtam egy őzgidát, mit tegyek?”", false),
+            ),
+        ),
     )
 
     /** Hogyan kell beszélni hozzá (a képernyős súgó külön fejezete). */
