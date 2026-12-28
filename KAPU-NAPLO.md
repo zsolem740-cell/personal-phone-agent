@@ -82,3 +82,10 @@
 - Ok elutasításnál: –
 - Futtatta: Muse (szimuláció + kód)
 - Visszadobás sorszáma ezen a kapun: –
+
+## 0.3 terv A lépés: Jegyzetek — ismétlés és ellentmondás (Claude Opus patch-e: a-pont-ismetles-ellentmondas.patch, SHA-256 2250271f…, a távoli main 56d97c7 kódjára, minden hunk igazítás nélkül alkalmazva; TERV-0.3 1. pont A része: ismétlés csak egész szavas egyezésnél, azonos tagadással — FactRules.containsNote mindkét irányban, a részszöveg-egyezés megszűnt —; ellentmondáshoz közös tárgy is kell — sameObject —: a szám- (mérték-szavas) és a tagadás-ellentmondás, valamint a kedvelés-antonimák (szeretem->utálom, szeretek->utálok is a listában) csak közös tárgynál jeleznek; ha két jegyzet csak a tagadásban tér el, az mindig ellentmondás; bukás-előbb bizonyítás Python-tükörrel: 14 eset — a régi logika mindegyikben hibázott (pl. „Nem szeretem a kávét” -> „Szeretem a kávét” régivel ismétlésként elveszett, újjal rákérdez; „Péter szereti a kávét” -> „nem szereti a halat” régivel téves ellentmondás, újjal mindkettő marad; „Naponta 16 órát dolgozom” -> „6 órát dolgozom” régivel a „16” részszövege miatt ismert, újjal új jegyzet), az új logika mindegyikben helyes; a meglévő FactRules-készlet tükre 40/40 változatlan, régi teszt nem változott és nem törlődött, a patch tisztán beszúrás a tesztfájlba: 4 új teszt; tesztszám 274 -> 278, a mérvadó Kotlin-tesztfutás a CI. Claude két ismert korlátja igazolva, javítás nélkül: a kedvenc szín váltását az új logika sem jelzi, mindkettő megmarad; a „Szeretem a régi autókat” -> „Nem szeretem a régi filmeket” párra a közös „régi” szó miatt fölöslegesen rákérdez, adat nem vész el. Jegyzet: a telefonos próba nem ebben a körben jön, hanem az első telepítéskor, az 1–7. lépés után)
+- Dátum: 2026-12-28 17:24
+- Verdikt: RENDBEN
+- Ok elutasításnál: –
+- Futtatta: Muse (szimuláció + kód)
+- Visszadobás sorszáma ezen a kapun: –

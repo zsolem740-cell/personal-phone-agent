@@ -112,6 +112,51 @@ class FactRulesTest {
         ).forEach { assertEquals(it, null, FactRules.explicitNote(it)) }
     }
 
+    // ---------- A pont: a kijavított jegyzet nem veszhet el ----------
+
+    @Test
+    fun visszavontAllitasNemIsmetles() {
+        assertEquals(FactRules.DedupDecision.NEW, FactRules.dedupDecision("Nem szeretem a kávét.", "Szeretem a kávét."))
+        assertEquals(FactRules.DedupDecision.NEW, FactRules.dedupDecision("Szeretem a kávét.", "Nem szeretem a kávét."))
+        assertTrue(conflicts("Nem szeretem a kávét.", "Szeretem a kávét."))
+        assertTrue(conflicts("Szeretem a kávét.", "Nem szeretem a kávét."))
+        assertTrue(conflicts("Este nem kérek emlékeztetőt.", "Este kérek emlékeztetőt."))
+        assertEquals(
+            FactRules.DedupDecision.NEW,
+            FactRules.dedupDecision("Ne kérdezz vissza minden mondatnál.", "Kérdezz vissza minden mondatnál.")
+        )
+        assertTrue(conflicts("Röviden válaszolj munka után.", "Ne válaszolj röviden munka után."))
+    }
+
+    @Test
+    fun szamReszletNemIsmetles() {
+        assertEquals(FactRules.DedupDecision.NEW, FactRules.dedupDecision("Naponta 16 órát dolgozom.", "6 órát dolgozom."))
+        assertTrue(conflicts("Naponta 8 órát dolgozom.", "Naponta 10 órát dolgozom."))
+    }
+
+    // ---------- A pont: két külön dolog nem ellentmondás ----------
+
+    @Test
+    fun kulonDolgokNemEllentmondas() {
+        assertFalse(conflicts("Péter szereti a kávét.", "Péter nem szereti a halat."))
+        assertFalse(conflicts("Péter szereti a kávét.", "Péter utálja a halat."))
+        assertFalse(conflicts("A felhasználó szereti a kávét.", "A felhasználó nem szereti a halat."))
+        assertFalse(conflicts("Péter 30 éve az autóiparban dolgozik.", "Péter 3 éve gitározik."))
+        assertFalse(conflicts("Naponta 8 órát dolgozom.", "Naponta 2 órát edzek."))
+        // Két különböző ember véleménye nem ellentmondás.
+        assertFalse(conflicts("János szereti a halat.", "Péter utálja a halat."))
+        // A bővítés sem az.
+        assertFalse(conflicts("Szeretem a kávét.", "Szeretem a kávét, de cukor nélkül."))
+    }
+
+    @Test
+    fun ugyanazADologTovabbraIsEllentmondas() {
+        assertTrue(conflicts("Péter szereti a kávét.", "Péter nem szereti a kávét."))
+        assertTrue(conflicts("Péter szereti a kávét.", "Péter utálja a kávét."))
+        assertTrue(conflicts("Szeretem a halat.", "Utálom a halat."))
+        assertTrue(conflicts("Péter dohányzik.", "Péter nem dohányzik."))
+    }
+
     // ---------- dedup-döntés ----------
 
     @Test
