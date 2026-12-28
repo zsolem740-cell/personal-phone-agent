@@ -30,6 +30,7 @@ object FactRules {
     private val ANTONYMS = listOf(
         "dolgozik" to "nyugdíjas", "fiú" to "lány", "férfi" to "nő", "kutya" to "macska",
         "egyedülálló" to "házas", "szereti" to "utálja", "szeret" to "utál",
+        "szeretem" to "utálom", "szeretek" to "utálok",
         "rendőr" to "katona", "tanár" to "diák", "orvos" to "beteg",
         "dohányzik" to "nemdohányzik", "iszik" to "nemiszik"
     )
@@ -44,8 +45,71 @@ object FactRules {
     /** Igék, amelyeknél az állítás/tagadás ellentmondás (pl. szereti vs nem szereti). */
     private val VERB_STEMS = listOf(
         "szereti", "szeret", "dohányzik", "iszik", "eszik", "dolgozik", "tud", "lakik",
-        "jár", "játszik", "olvas", "főz", "vezet", "tanul", "alszik", "fut", "úszik"
+        "jár", "játszik", "olvas", "főz", "vezet", "tanul", "alszik", "fut", "úszik",
+        "szeretem", "szeretek", "dohányzom", "iszom", "eszem", "dolgozom", "tudok", "lakom",
+        "járok", "játszom", "olvasok", "főzök", "vezetek", "tanulok", "alszom", "futok", "úszom"
     )
+
+    /** Tagadószavak: ha két jegyzet csak ezekben tér el, az ellentmondás, nem ismétlés. */
+    private val NEGATIONS = setOf("nem", "ne", "soha", "sosem", "nincs")
+
+    /** Kedvelést kifejező szavak: ezeknél a tárgy dönti el, hogy ugyanarról van-e szó. */
+    private val LIKE_WORDS = setOf("szereti", "szeret", "szeretem", "szeretek", "utálja", "utál", "utálom", "utálok")
+
+    /** Mértékszavak: két külön dologról is mondhatunk „3 éve” és „30 éve” adatot. */
+    private val MEASURE_WORDS = setOf(
+        "éve", "évig", "évet", "hónapja", "hónapig", "hónapot", "hete", "hétig", "hetet", "napja", "napig", "napot", "nap",
+        "óra", "órát", "órája", "órakor", "perc", "percet", "perce", "kilométer", "kilométert", "forint", "forintot"
+    )
+
+    /** Személyt vagy gyakoriságot jelölő szavak: ezek közössége még nem jelent azonos tárgyat. */
+    private val NEUTRAL_WORDS = setOf(
+        "felhasználó", "felhasználónak", "gazda", "gazdának", "naponta", "hetente", "havonta", "évente"
+    )
+
+    private fun wordList(text: String): List<String> =
+        norm(text).split(Regex("[^0-9a-záéíóöőúüű]+")).filter { it.isNotBlank() }
+
+    private fun negationCount(text: String): Int = wordList(text).count { it in NEGATIONS }
+
+    /** A jegyzet szavai tagadás nélkül, rendezve: a szórend nem számít („ne válaszolj röviden”). */
+    private fun withoutNegation(text: String): List<String> = wordList(text).filter { it !in NEGATIONS }.sorted()
+
+    /**
+     * Egész szavas tartalmazás, azonos tagadással. A „nem szeretem a kávét” nem
+     * tartalmazza a „szeretem a kávét” állítást, a „16 órát” pedig a „6 órát”-ot.
+     */
+    private fun containsNote(longer: String, shorter: String): Boolean {
+        if (negationCount(longer) != negationCount(shorter)) return false
+        val l = " " + wordList(longer).joinToString(" ") + " "
+        val s = " " + wordList(shorter).joinToString(" ") + " "
+        return l.contains(s)
+    }
+
+    /** Azonos szótő ékezet nélkül: az egyik a másik eleje, vagy legalább 5 közös kezdőbetű. */
+    private fun sameStem(a: String, b: String): Boolean {
+        val x = TaleWorld.fold(a)
+        val y = TaleWorld.fold(b)
+        return x.startsWith(y) || y.startsWith(x) || x.commonPrefixWith(y).length >= 5
+    }
+
+    /**
+     * Ugyanarra a dologra vonatkozik-e két állítás a személyen túl: „Péter szereti a
+     * kávét” és „Péter nem szereti a halat” nem ellentmondás. Ha valamelyikben nincs
+     * tárgy („Péter dohányzik”), az azonos ige dönt. [verbsCount] esetén az ige is
+     * tárgynak számít (mértékeknél: „8 órát dolgozom” és „2 órát edzek” külön dolog).
+     */
+    private fun sameObject(a: String, b: String, knownNames: List<String>, verbsCount: Boolean): Boolean {
+        val names = knownNames.flatMap { wordList(it) }.filter { it.length >= 3 }
+        fun objects(text: String) = contentWords(text).filter { w ->
+            w !in NEUTRAL_WORDS && w !in MEASURE_WORDS && w !in NEGATIONS &&
+                (verbsCount || (w !in VERB_STEMS && w !in LIKE_WORDS)) && names.none { w.startsWith(it) }
+        }
+        val oa = objects(a)
+        val ob = objects(b)
+        if (oa.isEmpty() || ob.isEmpty()) return true
+        return oa.any { x -> ob.any { y -> sameStem(x, y) } }
+    }
 
     private val EXPLICIT_NOTE = Regex(
         "^(?:kérlek,?\\s+)?jegyezd\\s+(?:meg|fel)(?:\\s+kérlek)?\\s*[,:]?\\s*(?:azt\\s*,?\\s*)?(?:hogy\\s+)?(.{4,})$",
@@ -94,13 +158,27 @@ object FactRules {
         return newAge < oldAge
     }
 
+    /**
+     * Két első személyű kedvelés-jegyzet („szeretem a halat” és „utálom a halat”): itt a
+     * beszélő azonos, ezért a közös tárgy önmagában is elég, nem kell két közös szó.
+     */
+    private fun firstPersonLikes(a: String, b: String): Boolean {
+        val firstPerson = setOf("szeretem", "szeretek", "utálom", "utálok")
+        val wa = contentWords(a)
+        val wb = contentWords(b)
+        return wa.any { it in firstPerson } && wb.any { it in firstPerson } &&
+            (wa - firstPerson).any { x -> (wb - firstPerson).any { y -> sameStem(x, y) } }
+    }
+
     /** Két jegyzet ellentmond-e egymásnak (csak egyértelmű, szabályalapú esetekben jelez). */
     fun conflictsWith(oldText: String, newText: String, knownNames: List<String> = emptyList()): Boolean {
-        if (!sameSubject(oldText, newText, knownNames)) return false
+        if (!sameSubject(oldText, newText, knownNames) && !firstPersonLikes(oldText, newText)) return false
         val oldN = norm(oldText)
         val newN = norm(newText)
         // A dedup-szabályok alá eső esetek nem ellentmondások.
-        if (oldN == newN || (newN.length >= 8 && oldN.contains(newN)) || (oldN.length >= 8 && newN.contains(oldN))) return false
+        if (oldN == newN || (newN.length >= 8 && containsNote(oldN, newN)) || (oldN.length >= 8 && containsNote(newN, oldN))) return false
+        // Ugyanaz a mondat, csak az egyik tagadva: mindig ellentmondás.
+        if (negationCount(oldN) != negationCount(newN) && withoutNegation(oldN) == withoutNegation(newN)) return true
         // Életkor: külön szabály (kisebb = ellentmondás, nagyobb = csendes frissítés).
         ageConflict(oldText, newText)?.let { return it }
         // Szám-ellentmondás ugyanannál a szónál (pl. "2 kutyája" vs "1 kutyája").
@@ -108,16 +186,19 @@ object FactRules {
         val newNums = numberPairs(newText)
         for ((n1, w1) in oldNums) {
             for ((n2, w2) in newNums) {
-                if (w1 == w2 && n1 != n2) return true
+                if (w1 == w2 && n1 != n2 &&
+                    (w1 !in MEASURE_WORDS || sameObject(oldText, newText, knownNames, verbsCount = true))
+                ) return true
             }
         }
-        // Tagadás: ugyanaz az ige egyszer állítva, egyszer tagadva.
+        // Tagadás: ugyanaz az ige egyszer állítva, egyszer tagadva, ugyanarról a dologról.
+        val sameObject = sameObject(oldText, newText, knownNames, verbsCount = false)
         for (stem in VERB_STEMS) {
             val oldNeg = oldN.contains("nem $stem") || oldN.contains("soha $stem") || oldN.contains("nincs $stem")
             val newNeg = newN.contains("nem $stem") || newN.contains("soha $stem") || newN.contains("nincs $stem")
             val oldPos = Regex("(^|[^a-záéíóöőúüű])$stem([^a-záéíóöőúüű]|$)").containsMatchIn(oldN) && !oldNeg
             val newPos = Regex("(^|[^a-záéíóöőúüű])$stem([^a-záéíóöőúüű]|$)").containsMatchIn(newN) && !newNeg
-            if ((oldNeg && newPos) || (oldPos && newNeg)) return true
+            if (sameObject && ((oldNeg && newPos) || (oldPos && newNeg))) return true
         }
         if ((oldN.contains("nincs") && newN.contains(" van ")) || (newN.contains("nincs") && oldN.contains(" van "))) {
             if (contentWords(oldText).intersect(contentWords(newText)).size >= 2) return true
@@ -126,6 +207,7 @@ object FactRules {
         val oldWords = contentWords(oldText)
         val newWords = contentWords(newText)
         for ((w1, w2) in ANTONYMS) {
+            if (w1 in LIKE_WORDS && !sameObject) continue
             if ((w1 in oldWords && w2 in newWords) || (w2 in oldWords && w1 in newWords)) return true
         }
         // Állatfajta: ugyanaz az állat, két különböző fajta.
@@ -152,8 +234,8 @@ object FactRules {
     fun dedupDecision(existing: String, newFact: String): DedupDecision {
         val e = norm(existing)
         val n = norm(newFact)
-        if (e == n || (n.length >= 8 && e.contains(n))) return DedupDecision.KNOWN
-        if (e.length >= 8 && n.contains(e)) return DedupDecision.MERGE
+        if (e == n || (n.length >= 8 && containsNote(e, n))) return DedupDecision.KNOWN
+        if (e.length >= 8 && containsNote(n, e)) return DedupDecision.MERGE
         return DedupDecision.NEW
     }
 }
