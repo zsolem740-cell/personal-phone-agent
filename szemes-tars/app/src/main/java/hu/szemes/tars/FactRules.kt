@@ -126,6 +126,34 @@ object FactRules {
         return EXPLICIT_NOTE.find(t)?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', ' ')?.takeIf { it.length >= 4 }
     }
 
+    /* ---------- a mentési biztosíték döntései (D lépés, PR #57 javítókör) ---------- */
+
+    /**
+     * A biztosíték által mentett jegyzet szövege: nem-gazda beszélőnél a
+     * jegyzet elé a beszélő neve kerül („Anna mondta: …”), ahogy az agy is
+     * menti más szavait — különben a más jegyzete a gazdáé lenne. A gazda
+     * jegyzete előtag nélkül marad (Claude PR #57-es átnézése, 1. pont).
+     */
+    fun notedFactText(note: String, speakerName: String, speakerIsOwner: Boolean): String =
+        if (speakerIsOwner) note else "$speakerName mondta: $note"
+
+    /**
+     * Egy eszközhívás eredménye mentésnek számít-e a biztosíték
+     * számlálójában. Az add_task csak „Felvettem” kezdetű eredménynél mentett
+     * tényleg: a „feladatkövetés ki van kapcsolva” és a „Nem tudtam
+     * értelmezni a határidőt” válasz nem „Hiba”-kezdetű, mégis kudarc — a
+     * régi szabály ezeket is mentésnek számolta, így a biztosíték tévesen
+     * hallgatott (Claude PR #57-es átnézése, 4. pont).
+     */
+    fun countsAsSave(tool: String, result: String): Boolean {
+        if (result.startsWith("Hiba")) return false
+        return when (tool) {
+            "remember_fact", "add_event" -> true
+            "add_task" -> result.startsWith("Felvettem")
+            else -> false
+        }
+    }
+
     /** Egy jegyzet tartalmi szavai (kisbetűsítve, stopszó-szűrve, min. 3 betű). */
     fun contentWords(text: String): Set<String> =
         norm(text).split(Regex("[^a-záéíóöőúüű]+")).filter { it.length >= 3 && it !in STOPWORDS }.toSet()
@@ -170,6 +198,24 @@ object FactRules {
         val wa = pickWords(a)
         val wb = pickWords(b)
         return wa.any { x -> wb.any { y -> pickWordMatches(x, y) || pickWordMatches(y, x) } }
+    }
+
+    /**
+     * Két kérés szigorúan ugyanarra a témára vonatkozik-e: minden használható
+     * szavuknak meg kell egyeznie, legfeljebb ragban térhetnek el
+     * ([TopicMatch.matchesWordFamily]). A „kávéfőző” nem a „kávé” ragos
+     * alakja, és a „reggeli kávé” sem csak a „kávé”: a „mindet” kapu ezekre
+     * nem nyílik, a „kávét” viszont igen. A laza [samePickTopic] szóeleji
+     * egyezése itt túl engedékeny volt (Claude PR #57-es átnézése, 2. pont).
+     */
+    fun samePickTopicStrict(a: String, b: String): Boolean {
+        val wa = pickWords(a)
+        val wb = pickWords(b)
+        if (wa.isEmpty() || wb.isEmpty()) return false
+        fun family(x: String, y: String) =
+            TopicMatch.matchesWordFamily(x, y) || TopicMatch.matchesWordFamily(y, x)
+        return wa.all { x -> wb.any { y -> family(x, y) } } &&
+            wb.all { y -> wa.any { x -> family(x, y) } }
     }
 
     /**
@@ -384,7 +430,9 @@ class ForgetAllGate {
      * kérés sosem lehet az elfogadás alapja — „felejts el mindent” így nem
      * törölhető egyszerre —, a felhasználó „mindet” válasza viszont éppen az
      * általános szóval érkezik, ezért az elfogadható; más témájú kérésre a
-     * kapu nem nyílik.
+     * kapu nem nyílik. A témát a szigorú [FactRules.samePickTopicStrict]
+     * dönti el: a visszautasított „kávé” után a „kávéfőző” vagy a „reggeli
+     * kávé” nem nyitja a kaput, csak a „kávé” szócsaládja (pl. „kávét”).
      */
     fun acceptedKeyword(requestedAbout: String): String? {
         val about = refusedAbout ?: return null
@@ -392,7 +440,7 @@ class ForgetAllGate {
         if (refusedTurn == turn) return null
         if (turn - refusedTurn > 2) return null
         if (FactRules.isTooGeneral(requestedAbout)) return about
-        return if (FactRules.samePickTopic(requestedAbout, about)) about else null
+        return if (FactRules.samePickTopicStrict(requestedAbout, about)) about else null
     }
 
     /** Sikeres „mindet”-törlés után az elutasítás elhasználódott. */

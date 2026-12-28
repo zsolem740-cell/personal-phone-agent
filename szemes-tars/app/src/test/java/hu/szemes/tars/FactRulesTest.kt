@@ -332,4 +332,54 @@ class FactRulesTest {
         gate.startTurn()
         assertEquals(null, gate.acceptedKeyword("mindent"))
     }
+
+    // ---------- PR #57 javítókör: a „mindet” kapu szigorítása (2. pont) ----------
+
+    @Test
+    fun mindetKaveRagosAlakraNyilik() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        gate.recordRefusal("kávé")
+        gate.startTurn()
+        assertEquals("kávé", gate.acceptedKeyword("kávét"))
+    }
+
+    @Test
+    fun mindetKavefozoEsReggeliKaveNemNyilik() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        gate.recordRefusal("kávé")
+        gate.startTurn()
+        // A „kávéfőző” nem a „kávé” ragos alakja, csak szóeleji egyezés lenne.
+        assertEquals(null, gate.acceptedKeyword("kávéfőző"))
+        // A „reggeli kávé” sem csak a „kávé”: a plusz szó más témát jelöl.
+        assertEquals(null, gate.acceptedKeyword("reggeli kávé"))
+    }
+
+    // ---------- PR #57 javítókör: a biztosíték döntései (1. és 4. pont) ----------
+
+    @Test
+    fun biztositekJegyzetNemGazdanalBeszeloElotagotKap() {
+        assertEquals(
+            "Anna mondta: szeretem a kávét",
+            FactRules.notedFactText("szeretem a kávét", "Anna", speakerIsOwner = false)
+        )
+        assertEquals(
+            "szeretem a kávét",
+            FactRules.notedFactText("szeretem a kávét", "Gazda", speakerIsOwner = true)
+        )
+    }
+
+    @Test
+    fun addTaskCsakFelvettemEredmenynelSzamitMentesnek() {
+        assertTrue(FactRules.countsAsSave("add_task", "Felvettem: tej (holnap 08:00-kor szólok)."))
+        assertTrue(FactRules.countsAsSave("add_task", "Felvettem a feladataid közé: tej."))
+        // Nem „Hiba”-kezdetű, mégis kudarc: a régi szabály mentésnek számolta.
+        assertFalse(FactRules.countsAsSave("add_task", "A feladatkövetés ki van kapcsolva. Kapcsold be a Beállításokban."))
+        assertFalse(FactRules.countsAsSave("add_task", "Nem tudtam értelmezni a határidőt: holnapután. Mondd el másképp."))
+        assertFalse(FactRules.countsAsSave("add_task", "Hiba: nincs megadva a feladat szövege."))
+        assertTrue(FactRules.countsAsSave("remember_fact", "Megjegyeztem: szeretem a kávét."))
+        assertFalse(FactRules.countsAsSave("remember_fact", "Hiba: valami nem sikerült."))
+        assertFalse(FactRules.countsAsSave("get_time", "2026. 12. 28., hétfő, 18:00"))
+    }
 }

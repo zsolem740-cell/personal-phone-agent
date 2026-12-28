@@ -99,3 +99,8 @@
 - Dátum: 2026-12-28 18:09
 - Verdikt: RENDBEN
 - Futtatta: Muse (szimuláció + kód)
+
+## 0.3 terv C+D lépés: javítókör a PR #57 Claude-átnézésére (Claude verdiktje a #57 első változatára: JAVÍTANDÓ, négy pont: 1. a biztosíték mentése nem-gazda beszélőnél „<név> mondta: ” előtagot kap — FactRules.notedFactText döntés, Tools.ensureNoted használja —, különben a más jegyzete a gazdáé lenne; 2. a „mindet” kapu szigorítva: FactRules.samePickTopicStrict — minden használható szónak egyeznie kell, legfeljebb ragban térhet el (TopicMatch.matchesWordFamily): a visszautasított „kávé” után a „kávét” nyit, a „kávéfőző” és a „reggeli kávé” nem; 3. zárt kapunál az all=1 nem zsákutca: a szokásos forgetText út fut — 3 találatig töröl, felette visszakérdez és feljegyzi az elutasítást; 4. az add_task csak „Felvettem” kezdetű eredménynél számít mentésnek — FactRules.countsAsSave döntés —, a „feladatkövetés ki van kapcsolva” és a „határidőt nem tudtam értelmezni” kudarc nem „Hiba”-kezdetű, mégis az; továbbá Claude nem-akadály kérései: versionName 0.2 -> 0.3 (versionCode marad 2), és ha csak beszélgetés-emlékből van sok találat, a válasz végén utalás a Beállítások Korábbi beszélgetések listájára; bukás-előbb Python-tükör csak az új viselkedésre: a régi logika a kapu-esetekben és a számlálásban kimutathatóan hibázott, az új minden esetben helyes; 4 új teszt, tesztszám 295 -> 299, régi teszt nem változott, a mérvadó Kotlin-tesztfutás a CI)
+- Dátum: 2026-12-28 18:53
+- Verdikt: JAVÍTVA — Claude különbözet-átnézésére vár
+- Futtatta: Muse (szimuláció + kód)

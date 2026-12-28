@@ -171,7 +171,8 @@ class Tools(private val ctx: Context) {
                 if (eps.items.isEmpty()) facts else "$facts Emellett ${eps.items.size} beszélgetés-emlék is törölve."
             is FactRules.Pick.TooMany ->
                 if (force) "$facts Emellett ${eps.items.size} beszélgetés-emlék is törölve."
-                else "$facts Beszélgetés-emlék is több illik erre (${eps.items.size}), azokból egyet sem töröltem."
+                else "$facts Beszélgetés-emlék is több illik erre (${eps.items.size}), azokból egyet sem töröltem. " +
+                    "A beszélgetés-emlékeket a Beállításokban, a Korábbi beszélgetések listájában tudod egyenként törölni."
             is FactRules.Pick.TooGeneral -> facts
         }
     }
@@ -254,8 +255,11 @@ class Tools(private val ctx: Context) {
     fun ensureNoted(heard: String): NoteResult {
         val note = FactRules.explicitNote(heard) ?: return NoteResult.None
         if (savesThisTurn > 0) return NoteResult.None
+        // Nem-gazda beszélőnél a jegyzet a beszélő nevével mentődik, ahogy az
+        // agy is menti más szavait — különben a más jegyzete a gazdáé lenne.
+        val fact = FactRules.notedFactText(note, currentSpeaker.name, currentSpeaker.owner)
         return try {
-            when (val r = rememberFactResult(note)) {
+            when (val r = rememberFactResult(fact)) {
                 is Memory.AddResult.Saved -> {
                     DiagLog.add("jegyzet mentése biztosítékból")
                     NoteResult.Saved
@@ -498,7 +502,7 @@ class Tools(private val ctx: Context) {
     /** Végrehajt egy műveletet, és rövid szöveges eredményt ad vissza a modellnek. */
     fun execute(name: String, a: JSONObject): String {
         val r = doExecute(name, a)
-        if ((name == "remember_fact" || name == "add_task" || name == "add_event") && !r.startsWith("Hiba")) savesThisTurn++
+        if (FactRules.countsAsSave(name, r)) savesThisTurn++
         try { logEvent(name, a, r) } catch (_: Exception) {}
         return r
     }
@@ -564,7 +568,10 @@ class Tools(private val ctx: Context) {
                         forgetGate.consume()
                         forgetText(keyword, force = true)
                     } else {
-                        "Ezt így egyszerre nem tudom törölni. Kérdezd meg a felhasználót, pontosan melyik jegyzetet felejtsd el."
+                        // Zárt kapunál nincs zsákutca: a szokásos út fut —
+                        // 3 találatig töröl, felette visszakérdez, és az
+                        // elutasítást feljegyzi a kapuba (PR #57, 3. pont).
+                        forgetText(about)
                     }
                 } else forgetText(about)
             }
