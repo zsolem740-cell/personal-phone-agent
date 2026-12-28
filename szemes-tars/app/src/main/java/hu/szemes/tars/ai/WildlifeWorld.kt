@@ -241,14 +241,37 @@ object WildlifeWorld {
      * sportolok” és a „Mit tegyek, ha szomorú vagyok?” nem élővilág-kérdés.
      * A témaszó összetett szó belsejében is állhat (őzgidát, kisnyulat),
      * ezért részletszóként keressük — de nem magában a kapuzott szóban
-     * (a „találkozom” „oz” részlete nem őz).
+     * (a „találkozom” „oz” részlete nem őz). A „gida” tő a „Brigida”
+     * névben nem állat: az ilyen szó nem ad kontextust.
      */
     private val ANIMAL_CONTEXT = listOf(
-        "allat", "madar", "oz", "gida", "fioka", "nyul", "roka", "borz",
+        "allat", "madar", "gida", "fioka", "nyul", "roka",
         "facan", "szarvas", "vaddiszno", "rigo", "cinege", "fakopancs",
         "szajko", "golya", "kakukk", "fulemule", "sargarigo", "vorosbegy",
-        "egereszolyv",
+        "egereszolyv", "suni", "sundiszno", "denever", "kigyo", "kutya",
+        "macska", "mokus", "galamb", "bagoly", "nyest",
     )
+
+    /**
+     * Szigorú állat-kontextus tövek: részletszóként veszélyesek lennének —
+     * az „oz” a „dolgozom” szóban is benne van, a „borz” a „borzasztó”-ban,
+     * a „sun” a „sunyi”-ban —, ezért ezek csak a [TopicMatch] rövidkulcs-
+     * szabályával (teljes szó, ragos alak, felsorolt összetétel, hasonult
+     * -val/-vel) találnak kontextusként.
+     */
+    private val ANIMAL_CONTEXT_STRICT = listOf("oz", "borz", "sun")
+
+    /** Igaz, ha a szó állatra utaló kontextust ad (lásd [ANIMAL_CONTEXT]). */
+    private fun isAnimalContextWord(word: String): Boolean {
+        if (ANIMAL_CONTEXT_STRICT.any { TopicMatch.matchesShortKey(word, it) }) return true
+        return ANIMAL_CONTEXT.any { stem ->
+            if (stem == "gida") {
+                word.contains("gida") && !word.contains("brigida")
+            } else {
+                word.contains(stem)
+            }
+        }
+    }
 
     /** Általános élővilág-kérdés tövei: ilyenkor a találkozási szabályok jönnek. */
     private val GENERIC_STEMS = listOf(
@@ -261,18 +284,23 @@ object WildlifeWorld {
      * gyengülhet); a „mit tegyek”, „találkoz-” és „megfog-” csak állatra
      * utaló témaszóval együtt. A [TopicMatch.select] biztonsági elsőbbsége
      * ezt használja: a konkrét találkozás minden más doboz elé kerül.
+     * A „gida” szó belsejében is talál (őzgidát), mert az összetett szó
+     * elején az „őz” áll; kivétel a „Brigida” név, amely nem állat.
      */
     internal fun isEncounter(w: Wildlife, text: String): Boolean {
         val folded = TaleWorld.fold(text)
         val words = TopicMatch.words(text)
         if (words.isEmpty()) return false
         fun hasStem(stem: String) = TopicMatch.hasKey(words, stem)
+        // A gida összetett szó belsejében is találkozás (őzgidát) — a
+        // rövidkulcs-szabály az „őzlábgombát” típusú szókezdet miatt nem
+        // találna rá. A „Brigida” név kivétel: nem állatról van szó.
+        val hasGida = words.any { it.contains("gida") && !it.contains("brigida") }
+        if (hasGida) return true
         val contextWords = words.filter {
             !it.startsWith("talalkoz") && !it.startsWith("megfog")
         }
-        val hasAnimalContext = contextWords.any { word ->
-            ANIMAL_CONTEXT.any { stem -> word.contains(stem) }
-        }
+        val hasAnimalContext = contextWords.any { isAnimalContextWord(it) }
         val gatedEncounter = folded.contains("mit tegyek") || hasStem("talalkoz") || hasStem("megfog")
         return ENCOUNTER_STEMS.any { hasStem(it) } || (gatedEncounter && hasAnimalContext)
     }

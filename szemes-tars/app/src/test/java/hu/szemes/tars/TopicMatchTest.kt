@@ -279,4 +279,46 @@ class TopicMatchTest {
         assertTrue(select("Mondj egy mesét!") is TopicMatch.Selection.Tale)
         assertNotNull(TaleWorld.songFor(songs(), "Énekelj valamit!") { 0 })
     }
+
+    /* ---------- Claude PR #54-es átnézése: a hat javítási pont ---------- */
+
+    @Test
+    fun claudeAtnézesHatPont() {
+        fun cim(mondat: String) = (select(mondat) as? TopicMatch.Selection.Trade)?.box?.cim
+        // 1. Az „áram” szóeleji egyezése: a biztonsági téma felismerése
+        // nem gyengülhet — az áramütés és az áramszünet is villany-kérdés.
+        assertEquals("Villanyszerelő", cim("Áramütés ért."))
+        assertEquals("Villanyszerelő", cim("Áramszünet van."))
+        assertEquals("Villanyszerelő", cim("Mi a teendő árammal?"))
+        // Kivétel: az áramlás nem villany-téma.
+        assertNull(select("A folyó áramlását nézem."))
+        // 2. Összetételek (csőrep-, vízcsap) és hasonult -val/-vel alakok.
+        assertEquals("Vízvezeték-szerelő", cim("Csőrepedés van a falban."))
+        assertEquals("Vízvezeték-szerelő", cim("Nem jó a vízcsap."))
+        assertEquals("Vízvezeték-szerelő", cim("Csappal van gond."))
+        // Az erős összetétel a kapu nélkül is talál: a mondatban nincs
+        // javításra utaló szó, a vízóra mégis szakma-szó.
+        assertEquals("Vízvezeték-szerelő", cim("A vízóra a pincében van."))
+        // A primitív szintjén is: a hasonult alak talál, a „borzalom” nem.
+        assertTrue(TopicMatch.matchesShortKey("csappal", "csap"))
+        assertTrue(TopicMatch.matchesShortKey("fallal", "fal"))
+        assertTrue(TopicMatch.matchesShortKey("borzzal", "borz"))
+        assertFalse(TopicMatch.matchesShortKey("borzalom", "borz"))
+        // 3. Állatszavak bővítése: a denevér és a süni is találkozási
+        // kontextus a „megfog-” kapu mellett.
+        val denever = select("Megfogott a gyerek egy denevért.") as? TopicMatch.Selection.Wildlife
+        assertTrue(denever?.selection?.talalkozas == true)
+        val suni = select("Megfoghatom a sünit?") as? TopicMatch.Selection.Wildlife
+        assertTrue(suni?.selection?.talalkozas == true)
+        // 4. Az „oz” részletszó szigorítása: a „dolgozom” nem őz.
+        assertNull(select("Mit tegyek, ha sokat dolgozom?"))
+        // 5. Az őzgida a szó belseji „gida”-val is találkozás; a Brigida
+        // név viszont nem állat, találkozóval sem hoz találkozást.
+        val gida = select("Találtam egy őzgidát az erdőben") as? TopicMatch.Selection.Wildlife
+        assertTrue(gida?.selection?.talalkozas == true)
+        assertNull(select("Találkoztam Brigidával a boltban."))
+        // 6. A gömböcös mese: a cím-töredék a „mese” főnévvel is talál.
+        val gomboc = select("Mondd el a gömböcös mesét!") as? TopicMatch.Selection.Tale
+        assertEquals("A kis gömböc", gomboc?.tale?.cim)
+    }
 }

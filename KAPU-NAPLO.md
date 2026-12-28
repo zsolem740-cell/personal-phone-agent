@@ -68,3 +68,10 @@
 - Ok elutasításnál: –
 - Futtatta: Muse (szimuláció + kód)
 - Visszadobás sorszáma ezen a kapun: –
+
+## Témafelismerő javítása – PR #54 átnézési kör (Claude kódátnézési verdiktje a #54-re: MEGÁLLNI — a biztonsági témák felismerése a mainhez képest romlott; hat javítási pont: 1. „áram” szóeleji egyezés, kivétel csak áramlás/áramlat/áramvonal; 2. összetételek — csőrep-, vízcsap, vízóra, vízszerel- — és hasonult -val/-vel alakok: csappal, fallal, borzzal; 3. állatszavak bővítése a találkozás-kontextusban: sün, süni, sündisznó, denevér, kígyó, kutya, macska, mókus, galamb, bagoly, nyest; 4. az „oz” részletszó szigorítása — őz/borz/sün kontextusként csak rövidkulcs-egyezéssel, a „dolgozom” nem őz; 5. őzgida: szó belseji „gida” is találkozás, „Brigida” kivétellel; 6. mesénél a cím-töredékhez a „mese/mesét” főnév is elég, „mesélsz” vissza; bukás-előbb bizonyítás Python-tükörrel: a hat pont mind a 12 célmondata a javítás előtt bukott, a javítás után a teljes készlet zöld: hat pont 13/13 + mese-esetek 3/3, próbák 5/5, Claude korrekciós mondatai 5/5, továbbra-is-működik 5/5, A) 28/28, B) 22/22, meglévő felismerési esetek tükre 76/76, TaleWorld mese/dal egység-esetek 16/16; tesztszám 268 -> 271, a mérvadó Kotlin-tesztfutás a CI)
+- Dátum: 2026-12-28 15:55
+- Verdikt: RENDBEN
+- Ok elutasításnál: –
+- Futtatta: Muse (szimuláció + kód)
+- Visszadobás sorszáma ezen a kapun: 1

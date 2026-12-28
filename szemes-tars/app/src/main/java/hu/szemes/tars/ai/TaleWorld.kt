@@ -23,10 +23,10 @@ object TaleWorld {
 
     /**
      * Mesekérés kérő alakjai ékezet nélkül, kisbetűvel (mesélj, meséld,
-     * mesélnél), szó elején. Az „elmeselem” szó belseji részlete nem
-     * kérés: elmesélni bármit lehet, nem csak mesét.
+     * mesélnél, mesélsz), szó elején. Az „elmeselem” szó belseji részlete
+     * nem kérés: elmesélni bármit lehet, nem csak mesét.
      */
-    private val TALE_REQUEST_STEMS = listOf("meselj", "meseld", "meselnel")
+    private val TALE_REQUEST_STEMS = listOf("meselj", "meseld", "meselnel", "meselsz")
 
     /**
      * A „mese” főnév alakjai: teljes szó vagy ragos alak (mese, mesét,
@@ -59,19 +59,20 @@ object TaleWorld {
      * meséjét hozza, lásd [taleFor].)
      */
     internal fun isTaleRequest(words: List<String>): Boolean {
-        val hasNoun = words.any { word ->
-            TALE_NOUN_FORMS.any { TopicMatch.matchesWordFamily(word, it) }
-        }
-        if (hasNoun) return true
-        val hasStem = words.any { word ->
-            TALE_REQUEST_STEMS.any { word.startsWith(it) }
-        }
-        if (!hasStem) return false
+        if (hasTaleNoun(words)) return true
+        if (!hasTaleStem(words)) return false
         val rest = words.filter { word ->
             TALE_REQUEST_STEMS.none { word.startsWith(it) } && word !in TALE_FILLER_WORDS
         }
         return rest.isEmpty()
     }
+
+    /** Igaz, ha a mondatban a „mese” főnév szerepel teljes szóként vagy
+     *  ragos alakban (mese, mesét, mesék, mesében...). */
+    internal fun hasTaleNoun(words: List<String>): Boolean =
+        words.any { word ->
+            TALE_NOUN_FORMS.any { TopicMatch.matchesWordFamily(word, it) }
+        }
 
     /** Igaz, ha a mondatban mesekérő tő szerepel szó elején (a töredék-kapuhoz). */
     internal fun hasTaleStem(words: List<String>): Boolean =
@@ -234,15 +235,16 @@ object TaleWorld {
     /**
      * Paraméteres változat (tesztelhető: a véletlen választás kívülről adható).
      * A teljes cím önmagában is találat; a jellegzetes cím-töredékhez kérő
-     * tő kell („Mesélj a kiskakasról”); véletlen mese csak valódi
-     * mesekérésre indul ([isTaleRequest]) — az „Elmesélem, mi történt ma”
-     * és a „Mesélj a munkádról” nem indít mesét.
+     * tő vagy a „mese” főnév kell („Mesélj a kiskakasról”, „Mondd el a
+     * gömböcös mesét!”); véletlen mese csak valódi mesekérésre indul
+     * ([isTaleRequest]) — az „Elmesélem, mi történt ma” és a „Mesélj a
+     * munkádról” nem indít mesét.
      */
     internal fun taleFor(list: List<Tale>, text: String, pick: (Int) -> Int): Tale? {
         if (list.isEmpty()) return null
         val folded = fold(text)
         val words = TopicMatch.words(text)
-        matchByTitle(list, { it.cim }, folded, hasTaleStem(words))?.let { return it }
+        matchByTitle(list, { it.cim }, folded, hasTaleStem(words) || hasTaleNoun(words))?.let { return it }
         if (isTaleRequest(words)) return list[pick(list.size).coerceIn(0, list.size - 1)]
         return null
     }

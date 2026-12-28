@@ -37,6 +37,15 @@ import kotlin.random.Random
  * - A „nyom” és a „természet” szócsalád-egyezéssel talál ([matchesWordFamily]):
  *   a kulcs csak szóhatáron, ragos alakban szerepelhet, szó belsejében nem
  *   (nyomtató, nyomás, vérnyomás, természetesen kizárva).
+ * - Kivételek (Claude PR #54-es átnézése, 2026-12-28): az „áram” kulcs
+ *   szóeleji egyezéssel talál ([PREFIX_KEYS]), mert a rövidkulcs-szabály a
+ *   biztonsági témát gyengítette („Áramütés ért” nem hozott villanyt);
+ *   kivétel csak az áramlás/áramlat/áramvonal, amelyek nem villany-témák.
+ *   A rövid kulcs hasonult -val/-vel alakja is talál (csappal, fallal,
+ *   borzzal: a rag első betűje a tő utolsó betűjéhez hasonul). A „víz”
+ *   felsorolt erős összetételei (vízvezeték, vízcsap, vízóra, vízszerelő,
+ *   vízszivárgás) önmagukban is szakma-szavak, ezért a kétértelmű kapun
+ *   kívül találnak ([hasStrongCompound]).
  */
 object TopicMatch {
 
@@ -54,11 +63,32 @@ object TopicMatch {
 
     /** Rövid kulcsok felsorolt összetételei: az összetétel szóeleji egyezéssel talál. */
     private val COMPOUNDS = mapOf(
-        "cso" to listOf("csotores", "csovezetek", "csovek"),
+        "cso" to listOf("csotores", "csovezetek", "csovek", "csorep"),
         "viz" to listOf("vizvezetek", "vizszivargas", "vizes", "vizet"),
         "csap" to listOf("csaptelep"),
         "fal" to listOf("falap"),
         "fa" to listOf("faanyag"),
+    )
+
+    /**
+     * Erős összetételek: önmagukban is egyértelmű szakma-szavak, ezért a
+     * kétértelmű kulcs kapuja (javításra utaló szó) nélkül is találnak —
+     * a „Nem jó a vízcsap” vízvezeték-kérdés javítási tő nélkül is.
+     * A hétköznapi alakok (vizes, vizet) szándékosan nem szerepelnek itt:
+     * azok továbbra is csak a kapuval találnak.
+     */
+    private val STRONG_COMPOUNDS = mapOf(
+        "viz" to listOf("vizvezetek", "vizcsap", "vizora", "vizszerel", "vizszivargas"),
+    )
+
+    /**
+     * Szóeleji egyezésű kulcsok és kivételeik: az „áram” a rövidkulcs-szabály
+     * szerint nem találna az „áramütés” és „áramszünet” szavakra, pedig
+     * biztonsági téma — a felismerése nem gyengülhet. Kivétel csak az
+     * áramlás, áramlat és áramvonal: ezek nem a villany-doboz témái.
+     */
+    private val PREFIX_KEYS = mapOf(
+        "aram" to listOf("aramlas", "aramlat", "aramvonal"),
     )
 
     /**
@@ -110,10 +140,16 @@ object TopicMatch {
 
     /**
      * Egy szó és egy kulcs egyezése: hosszú kulcsnál szóeleji egyezés,
-     * rövid kulcsnál a szigorú szabály ([matchesShortKey]).
+     * rövid kulcsnál a szigorú szabály ([matchesShortKey]); a [PREFIX_KEYS]
+     * kulcsainál szóeleji egyezés a felsorolt kivételek nélkül.
      */
-    fun matchesKey(word: String, key: String): Boolean =
-        if (key.length >= 5) word.startsWith(key) else matchesShortKey(word, key)
+    fun matchesKey(word: String, key: String): Boolean {
+        val exceptions = PREFIX_KEYS[key]
+        if (exceptions != null) {
+            return word.startsWith(key) && exceptions.none { word.startsWith(it) }
+        }
+        return if (key.length >= 5) word.startsWith(key) else matchesShortKey(word, key)
+    }
 
     /** Igaz, ha a mondat bármely szava talál a kulcsra. */
     fun hasKey(words: List<String>, key: String): Boolean =
@@ -142,9 +178,25 @@ object TopicMatch {
         if (word == key) return true
         if (COMPOUNDS[key]?.any { word.startsWith(it) } == true) return true
         if (EXTRA_FORMS[key]?.contains(word) == true) return true
+        // Hasonult -val/-vel: a rag első betűje a tő utolsó betűjéhez
+        // hasonul (csap+val = csappal, fal+val = fallal, borz+val =
+        // borzzal, szék+vel = székkel). Pontos egyezés, nem szókezdet:
+        // a „borzalom” ezért nem talál a „borz”-ra.
+        val last = key.lastOrNull()
+        if (last != null && (word == key + last + "al" || word == key + last + "el")) return true
         if (!word.startsWith(key)) return false
         return word.substring(key.length) in RAGS
     }
+
+    /**
+     * Igaz, ha a mondat valamely szava a kulcs erős összetételével kezdődik
+     * (lásd [STRONG_COMPOUNDS]): az ilyen összetétel önmagában szakma-szó,
+     * ezért a kétértelmű kulcs kapuja nélkül is talál.
+     */
+    fun hasStrongCompound(words: List<String>, key: String): Boolean =
+        STRONG_COMPOUNDS[key]?.any { compound ->
+            words.any { it.startsWith(compound) }
+        } == true
 
     /**
      * Szócsalád-egyezés bármely hosszra: a kulcs csak teljes szóként vagy

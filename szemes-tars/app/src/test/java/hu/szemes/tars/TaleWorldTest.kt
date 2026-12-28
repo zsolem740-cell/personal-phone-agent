@@ -2,6 +2,7 @@ package hu.szemes.tars
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -112,6 +113,23 @@ class TaleWorldTest {
     fun meseToredekreKulcsszoval() {
         val tale = TaleWorld.taleFor(tales(), "Mesélj a kiskakasról!") { 0 }
         assertEquals("A kiskakas gyémánt félkrajcárja", tale?.cim)
+    }
+
+    /** Claude PR #54-es átnézése: a cím-töredékhez a „mese” főnév is elég
+     *  kulcsszónak — a „Mondd el a gömböcös mesét!” a gömböc meséjét hozza,
+     *  nem véletlen mesét. */
+    @Test
+    fun meseToredekreFonevvel() {
+        val tale = TaleWorld.taleFor(tales(), "Mondd el a gömböcös mesét!") { 0 }
+        assertEquals("A kis gömböc", tale?.cim)
+    }
+
+    /** Claude PR #54-es átnézése: a „mesélsz” kérő alak visszakerült —
+     *  megnevezett téma nélkül mesét indít, más témával nem. */
+    @Test
+    fun meseMeselszKeroAlakra() {
+        assertNotNull(TaleWorld.taleFor(tales(), "Mesélsz nekem?") { 0 })
+        assertNull(TaleWorld.taleFor(tales(), "Mesélsz a munkádról?") { 0 })
     }
 
     @Test

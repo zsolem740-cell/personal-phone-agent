@@ -161,7 +161,10 @@ object TradeWorld {
      * fiók, bútor, lámpa, wc) csak javításra utaló szóval együtt találnak
      * ([TopicMatch.hasAmbiguousKey]): a „pohár vizet” és az „asztalnál
      * vacsoráztunk” nem szakma-kérdés, a „Billeg az asztal” és a „Nincs
-     * víz” viszont az. A doboz címének teljes előfordulása is találat.
+     * víz” viszont az. Kivétel az erős összetétel: a vízvezeték, vízcsap,
+     * vízóra, vízszerelő, vízszivárgás önmagában is szakma-szó, kapu nélkül
+     * talál ([TopicMatch.hasStrongCompound]). A doboz címének teljes
+     * előfordulása is találat.
      */
     fun boxFor(text: String): Box? = boxFor(boxes, text)
 
@@ -184,7 +187,8 @@ object TradeWorld {
             .sortedByDescending { it.second.length }
         for ((box, key) in ordered) {
             val hit = if (key in TopicMatch.AMBIGUOUS_KEYS) {
-                TopicMatch.hasAmbiguousKey(words, key)
+                TopicMatch.hasAmbiguousKey(words, key) ||
+                    TopicMatch.hasStrongCompound(words, key)
             } else {
                 TopicMatch.hasKey(words, key)
             }
