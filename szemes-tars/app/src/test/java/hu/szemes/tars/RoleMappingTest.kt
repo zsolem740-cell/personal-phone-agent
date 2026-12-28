@@ -92,7 +92,7 @@ class RoleMappingTest {
 
     @Test
     fun hangosKeresFelismerese() {
-        assertTrue(RoleMapping.isRequest("Mit jegyeztél meg rólam?"))
+        assertFalse(RoleMapping.isRequest("Mit jegyeztél meg rólam?"))
         assertTrue(RoleMapping.isRequest("térképezz fel"))
         assertFalse(RoleMapping.isRequest("mesélj egy történetet"))
     }

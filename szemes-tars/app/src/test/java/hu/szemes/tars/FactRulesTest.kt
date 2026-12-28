@@ -99,6 +99,19 @@ class FactRulesTest {
         assertFalse(conflicts("Péter rendőr.", "Péter rendőr."))
     }
 
+    // ---------- kimondott jegyzetkérés ----------
+
+    @Test
+    fun jegyzetkeresTartalma() {
+        assertEquals("munka után röviden válaszolj", FactRules.explicitNote("Jegyezd meg, hogy munka után röviden válaszolj."))
+        assertEquals("Anna kedvenc étele a dödöle", FactRules.explicitNote("Jegyezd meg: Anna kedvenc étele a dödöle."))
+        assertEquals("szeretem a kávét", FactRules.explicitNote("Kérlek, jegyezd meg, hogy szeretem a kávét"))
+        listOf(
+            "Mit jegyeztél meg rólam?", "Ezt jól megjegyezted.", "Jegyezd meg!",
+            "Jegyezd fel a feladataim közé, hogy tejet venni.",
+        ).forEach { assertEquals(it, null, FactRules.explicitNote(it)) }
+    }
+
     // ---------- dedup-döntés ----------
 
     @Test

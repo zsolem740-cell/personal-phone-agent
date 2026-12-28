@@ -39,11 +39,11 @@ object RoleMapping {
         val lastDay: Map<String, String> = emptyMap(),
     )
 
-    /** Hangos kérés-e a feltérképezésre? Csak kérésre indul elemzés. */
+    /** Hangos kérés-e a feltérképezésre? Csak kérésre indul elemzés.
+     *  A „Mit jegyeztél meg rólam?” nem ez: arra az agy a jegyzetekből válaszol. */
     fun isRequest(text: String): Boolean {
         val t = RoleNotes.key(text)
-        return t.contains("mit jegyeztel meg rolam") ||
-            t.contains("terkepezz fel") ||
+        return t.contains("terkepezz fel") ||
             t.contains("feltérképezés") ||
             t.contains("felterkepezes")
     }

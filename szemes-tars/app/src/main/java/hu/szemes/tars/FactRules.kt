@@ -47,6 +47,21 @@ object FactRules {
         "jár", "játszik", "olvas", "főz", "vezet", "tanul", "alszik", "fut", "úszik"
     )
 
+    private val EXPLICIT_NOTE = Regex(
+        "^(?:kérlek,?\\s+)?jegyezd\\s+(?:meg|fel)(?:\\s+kérlek)?\\s*[,:]?\\s*(?:azt\\s*,?\\s*)?(?:hogy\\s+)?(.{4,})$",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * A kimondott „jegyezd meg, hogy …” kérés tartalma, vagy null, ha a mondat nem
+     * ilyen kérés. A „jegyezd fel a feladataim közé …” feladatfelvétel, nem jegyzet.
+     */
+    fun explicitNote(text: String): String? {
+        val t = text.trim()
+        if (t.endsWith("?") || t.lowercase(Locale.forLanguageTag("hu-HU")).contains("feladataim közé")) return null
+        return EXPLICIT_NOTE.find(t)?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', ' ')?.takeIf { it.length >= 4 }
+    }
+
     /** Egy jegyzet tartalmi szavai (kisbetűsítve, stopszó-szűrve, min. 3 betű). */
     fun contentWords(text: String): Set<String> =
         norm(text).split(Regex("[^a-záéíóöőúüű]+")).filter { it.length >= 3 && it !in STOPWORDS }.toSet()

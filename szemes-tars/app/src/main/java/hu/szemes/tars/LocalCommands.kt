@@ -21,8 +21,18 @@ class LocalCommands(
 
     private val hu = Locale.forLanguageTag("hu-HU")
 
+    /** „Hány óra (van)”: a „hány órakor kelek” és a „hány óra alatt érek oda” nem időkérdés. */
+    private fun asksTime(t: String): Boolean =
+        Regex("hány óra(?!\\p{L})(?!\\s+(?:alatt|múlva))").containsMatchIn(t)
+
+    /** Van-e a kérdésnek saját témája („rólam”, „a munkámról”, „erről”). */
+    private fun hasTopic(t: String): Boolean =
+        t.split(' ').any { it.startsWith("rólam") || it.startsWith("rólunk") || it.endsWith("ról") || it.endsWith("ről") }
+
     fun handle(raw: String): String? {
         val t = raw.lowercase(hu).trim().trimEnd('.', '!', '?', ' ')
+        // Tanítás: a jegyzet szövegében lévő szó („ébresztő”, „segítség”) nem indíthat parancsot.
+        if (FactRules.explicitNote(raw) != null) return null
         if (t.isBlank() || t.split(' ').size > 14) return null
         speakerIntro(t)?.let { return it }
         return when {
@@ -30,11 +40,13 @@ class LocalCommands(
             t.contains("ébressz") || t.contains("ébresztő") || t.contains("kelts") -> alarm(t)
             t.contains("emlékeztess") -> remind(t)
             t.contains("feladataim közé") || t.startsWith("vedd fel") -> addTaskNoDue(t)
-            t.contains("hány óra") || t.contains("mennyi az idő") || t.contains("mennyi idő van") -> time()
+            asksTime(t) || t.contains("mennyi az idő") || t.contains("mennyi idő van") -> time()
             t.contains("hányadika") || t.contains("milyen nap van") || t.contains("melyik nap van") ||
                 t.contains("mai dátum") -> date()
+            // „Mit tudsz rólam?”, „Mit tudsz a gombákról?”: tartalmi kérdés, az agyé, nem a súgóé.
+            t.contains("mit tudsz") && hasTopic(t) -> null
             t.contains("mit tudsz") || t.contains("mire vagy képes") || t.contains("mire képes") ||
-                t.contains("mit tud a társ") || t.contains("segítség") || t.contains("súgó") ||
+                t.contains("mit tud a társ") || (t.contains("segítség") && t.split(' ').size <= 3) || t.contains("súgó") ||
                 t.contains("sugo") -> HelpContent.spokenAnswer
             else -> openApp(t)
         }
