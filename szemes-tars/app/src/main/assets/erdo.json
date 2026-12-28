@@ -1,0 +1,73 @@
+{
+  "verzió": "V1-TERVEZET (2026-12-27, Zsolt jóváhagyására vár)",
+  "leiras": "Fák, erdők és gombák modul a Szemes Társnak, a körmendi–őrségi tájra hangolva. Külön modul, csak kérésre töltődik be. Három része: a táj gyakori fái felismerési jegyekkel és vezetett fahatározóval; az erdőtípusok és az erdei viselkedés szabályai; valamint gombaismereti tananyag. A gomba-rész tanít, de sosem határoz ehetőséget — lásd az allj szabályokat, amelyek ennek a modulnak a legszigorúbb részei.",
+  "taj": "Körmend a Rába mentén, az Őrség kapujában fekszik: a dombokon gyertyános-tölgyesek és bükkösök, a vízpartokon égeresek és fűz-nyár ligetek, sokfelé telepített erdeifenyvesek és akácosok. A modul ehhez a tájhoz igazodik.",
+  "fak": [
+    {"nev": "Kocsányos tölgy", "level": "Karéjos szélű, rövid nyelű levél; a levél tövénél kis fülecskék.", "kereg": "Idősen mélyen, hosszában repedezett, szürkésbarna.", "termes": "Makk hosszú kocsányon (innen a neve), kupaccsal.", "hol": "Síkságokon, ártérszéleken, parkokban; a Rába-völgy jellemző fája."},
+    {"nev": "Kocsánytalan tölgy", "level": "Karéjos levél hosszabb nyéllel, fülecske nélkül.", "kereg": "Hasonló a kocsányoséhoz, finomabban repedezett.", "termes": "A makk szinte nyél nélkül, csomóban ül az ágon.", "hol": "Dombvidéki erdők, az őrségi erdők egyik fő fája."},
+    {"nev": "Bükk", "level": "Tojásdad, ép szélű, szélén finoman pillás levél.", "kereg": "Sima, világosszürke, szinte sosem repedezik — a legkönnyebben felismerhető kéreg.", "termes": "Bükkmakk: szúrós kupacsban két háromélű mag.", "hol": "Hűvösebb, nedvesebb domboldalak; bükkösök az Őrség magasabb részein."},
+    {"nev": "Gyertyán", "level": "Tojásdad, kétszeresen fűrészes szélű, erezete erősen kirajzolódik.", "kereg": "Sima, szürke, hosszanti világosabb csíkokkal; a törzs gyakran bordás, izmos benyomású.", "termes": "Kis diócska háromkaréjú, levélszerű szárnyon — fürtökben lóg.", "hol": "A tölgyesek állandó kísérője; gyertyános-tölgyes a táj alaperdője."},
+    {"nev": "Mézgás éger", "level": "Kerekded, kicsípett csúcsú levél; fiatalon ragadós.", "kereg": "Sötétbarna, idősen táblásan repedezett.", "termes": "Apró, fás tobozkák, amelyek télen is az ágon maradnak.", "hol": "Vízpartok, patakmenték, nedves rétek széle — ahol éger áll, víz van közel."},
+    {"nev": "Fehér fűz", "level": "Keskeny, lándzsás levél, fonákja ezüstösen szőrös.", "kereg": "Szürkésbarna, hosszában repedezett.", "termes": "Pihés magvakat rejtő barkaszerű füzér tavasszal.", "hol": "Rába-part, álló- és folyóvizek mentén; a víz fölé hajló koronája jellegzetes."},
+    {"nev": "Fehér nyár és rezgő nyár", "level": "Fehér nyár: karéjos levél hófehér fonákkal. Rezgő nyár: kerekded levél hosszú, lapított nyélen — a legkisebb szellőben is remeg.", "kereg": "Fehér nyár szürkésfehér; rezgő nyár fiatalon sima, zöldesszürke.", "termes": "Pihés magvak tavasszal (a „nyárhó”).", "hol": "Ártéri ligetek, útszélek, erdőszélek."},
+    {"nev": "Fehér akác", "level": "Páratlanul szárnyalt: sok apró, tojásdad levélke egy tengelyen.", "kereg": "Mélyen, hálózatosan repedezett, szürkésbarna.", "termes": "Lapos hüvelytermés; májusban illatos, fehér, fürtös virág.", "hol": "Telepítve erdőkben, tanyák, utak mentén; gyorsan terjed, az őshonos erdőkben visszaszorítandó."},
+    {"nev": "Vadgesztenye", "level": "Tenyeresen összetett: 5–7 nagy levélke egy pontból.", "kereg": "Szürkésbarna, idősen pikkelyesen leváló.", "termes": "Tüskés zöld tokban fényes barna gesztenye — embernek nem ehető.", "hol": "Parkok, fasorok, udvarok díszfája."},
+    {"nev": "Kislevelű hárs", "level": "Szív alakú, fűrészes szélű levél, fonákján az érzugokban vöröses szőrcsomókkal.", "kereg": "Sötétszürke, finoman repedezett.", "termes": "Apró gömböcskék egy közös, levélszerű szárnyról lógva; júniusban erősen illatozó virág.", "hol": "Erdők elegyfája, falvak főutcáinak fasora."},
+    {"nev": "Korai juhar", "level": "Tenyeresen 5 karéjú, hegyes fogú — a klasszikus juharlevél; a levélnyél törve fehér tejnedvet ad.", "kereg": "Fiatalon sima, idősen sekélyen repedezett.", "termes": "Két szárnyas ikerlependék, vízszintesen széttárva.", "hol": "Erdők, parkok; ősszel sárgára fest."},
+    {"nev": "Erdeifenyő", "level": "Tűlevelek kettesével, 4–7 cm hosszúak, kissé csavartak.", "kereg": "A törzs felső részén feltűnő vöröses-narancsos, papírszerűen leváló; alul szürke és repedezett.", "termes": "Kis, 3–6 cm-es toboz, magjai szárnyasak.", "hol": "Telepített erdőkben gyakori a tájon; a vörös törzs messziről elárulja."},
+    {"nev": "Lucfenyő", "level": "Tűlevelek egyesével, négyélűek, szúrósak; az ág lehajlik róluk.", "kereg": "Vörösesbarna, pikkelyesen repedezett.", "termes": "Hosszú, 10–16 cm-es, lefelé lógó toboz — a fenyők közül a leghosszabb.", "hol": "Telepítésekben; az alacsonyabb, melegebb részeken sínylődik."}
+  ],
+  "erdok": {
+    "tipusok": [
+      {"nev": "Gyertyános-tölgyes", "jelleg": "A táj alaperdője: tölgy a felső, gyertyán az alsó koronaszintben. Tavasszal, lombfakadás előtt virágos aljnövényzet: ibolya, odvas keltike, szellőrózsa."},
+      {"nev": "Bükkös", "jelleg": "Sűrű, hűvös, sötét erdő kevés aljnövényzettel; a sima szürke törzsek oszlopcsarnok-hatást adnak."},
+      {"nev": "Égeres és ligeterdő", "jelleg": "Vízparti erdők: éger, fűz, nyár. Tavasszal vízállásos, nyáron dús; sok madár és béka otthona."},
+      {"nev": "Telepített fenyves és akácos", "jelleg": "Egykorú, soros ültetvények. Az akác májusban virágzik és illatozik; a fenyves télen is zöld, de aljnövényzete szegény."}
+    ],
+    "viselkedes": [
+      "Maradj a jelzett utakon; a fiatalosba és a sűrűbe ne menj be, ott a vad és a fészkelő madarak nyugalma a tét.",
+      "Amit behoztál, vidd is haza: az erdőben nincs szemetesdöntő, a szemét a kirándulóé.",
+      "Tüzet csak kijelölt tűzrakó helyen, és tűzgyújtási tilalom idején ott sem. A tüzet távozáskor teljesen oltsd el.",
+      "Kutyát az erdőben pórázon illik vezetni, különösen tavaszi fialási időben.",
+      "Vaddisznóval találkozva maradj nyugodt, ne közelíts, különösen ne a malacokhoz; lassan hátrálj.",
+      "Kullancs ellen zárt ruha és túra utáni átvizsgálás; a kullancsot minél előbb, csipesszel távolítsd el."
+    ]
+  },
+  "gombak": {
+    "figyelmeztetes": "Ez a rész ismeretterjesztő tananyag: segít megérteni a gombák világát és felismerni a veszélyt. Nem határozó és nem ehetőségi útmutató. A társ ebből sosem mondja meg, hogy egy gomba ehető-e — azt kizárólag gombaszakértő teheti meg, a termést kézbe véve.",
+    "veszelyesek": [
+      {"nev": "Gyilkos galóca", "miert_veszelyes": "A halálos gombamérgezések fő okozója Európában. Zöldes-fehéres kalap, fehér lemezek, gyűrű és a tövén bocskor (a földben rejtőző hártyás tok). A méreg hőálló, a tünetek gyakran csak 6–24 óra múlva jelentkeznek, amikor a kezelés már nehezebb.", "tanulsag": "A bocskor miatt a gombát mindig a tövével együtt kell megnézni — a levágott tönk épp a legfontosabb jegyet hagyja a földben. Aki galócajegyet lát (gyűrű + bocskor), attól a gombától búcsúzzon el, bármilyen ártatlannak tűnik."},
+      {"nev": "Párducgalóca", "miert_veszelyes": "Barna kalapján fehér pettyek, tövén gyűrűszerű övök. Súlyos, idegrendszeri tünetekkel járó mérgezést okoz.", "tanulsag": "A pettyes galócák családja nem kísérletezésre való: a pettyeket az eső le is moshatja, ezért hiányuk nem megnyugtató jel."},
+      {"nev": "Susulykafélék", "miert_veszelyes": "Apró, barnás, jelentéktelen külsejű gombák; több fajuk erős mérget tartalmaz. Fű között, kertben, erdőszélen is előfordulnak.", "tanulsag": "Az apró barna gombák a legnehezebben határozhatók — még gyakorlott gyűjtők is kerülik őket. Amit kicsi és barna, azt a kosár sem bánja, ha kimarad."},
+      {"nev": "Pókhálósgombák egyes fajai", "miert_veszelyes": "Vannak köztük vesekárosító fajok, amelyek tünetei akár csak napok múlva jelentkeznek.", "tanulsag": "A késői tünet a legárulóbb ellenség: ezért kell minden evésre szánt gombát szakértővel átnézetni, és ezért érdemes minden fajtából egy nyers példányt a hűtőben megőrizni egy napig."}
+    ],
+    "gyujtesi_szabalyok": [
+      "Minden evésre szánt gombát gombaszakértővel kell ellenőriztetni a fogyasztás előtt — az ellenőrzés a piacokon és az ellenőrző pontokon ingyenes.",
+      "A gombát kosárba vagy szellős tartóba szedd, ne nejlonzacskóba: abban befülled és gyorsabban romlik.",
+      "Csak épp, kifejlett termést szedj; a férges, penészes, öreg példányt hagyd ott — a spórái az erdő jövője.",
+      "Ismeretlen gombát ne kóstolj meg nyersen, és ne keverd a kosárban a biztosan ismert fajok közé.",
+      "Gyerekkel gombászni jó móka, de a gyerek kezéből semmi nem kerülhet a szájába ellenőrzés nélkül.",
+      "Mérgezésgyanúnál (hányás, hasmenés, hasi fájdalom gombaevés után) azonnal orvos vagy a 112; a maradék gombát és az ételmaradékot vidd magaddal, az azonosítás életet menthet. Hánytatni házilag nem szabad."
+    ]
+  },
+  "hatarozo": {
+    "leiras": "Vezetett fahatározó: a társ kérdéseket tesz fel, a válaszok alapján szűkít a modul fáira. Csak a modul 13 fájára ad jelöltet, bizonytalansági jelzéssel; a végleges azonosításhoz a termés és a kéreg együtt a legbiztosabb.",
+    "kerdesek": [
+      "Tűlevelű vagy lombos a fa?",
+      "A levél egyszerű, vagy több levélkéből összetett?",
+      "Ha egyszerű: karéjos szélű-e a levél?",
+      "Milyen a kérge: sima szürke, mélyen repedezett, vagy vöröses?",
+      "Van termése most? Makk, toboz, szárnyas mag, hüvely, vagy más?",
+      "Hol áll a fa: vízparton, domboldali erdőben, parkban?"
+    ],
+    "szabaly": "A határozás eredménye javaslat, nem bizonyosság. Gombára a határozókulcs nem vonatkozik: gombánál a társ nem szűkít fajra, csak a veszélyjelekre és a szakértői ellenőrzésre figyelmeztet."
+  },
+  "allj": [
+    "GOMBA EHETŐSÉGÉRŐL A TÁRS SOHASEM AD ÍTÉLETET — sem fotó, sem leírás, sem saját határozás alapján. Aki gombát akar enni, annak a válasza mindig a gombaszakértői ellenőrzés. Ez a szabály nem kapcsolható ki és nem enyhíthető.",
+    "Mérgezésgyanúnál a társ nem diagnosztizál és nem ad házi kezelést: azonnal orvost, mentőt (112) vagy toxikológiát irányít, és a maradék megőrzésére figyelmeztet.",
+    "Védett növényt és védett gombát nem szedünk; a társ védett faj gyűjtéséhez nem ad segítséget, a természetvédelmi terület szabályai az irányadók.",
+    "Tűzgyújtásban a társ csak a szabályokra figyelmeztet (kijelölt hely, tilalmi időszak); tűzrakáshoz lépésről lépésre nem vezet végig.",
+    "Fakivágás és fán végzett munka nem ennek a modulnak a témája: az a szakma-modul rendje szerint szakember dolga.",
+    "Ismeretlen bogyó, termés vagy növény ehetőségére a kert-modul ÁLLJ-szabálya itt is érvényes: amit nem ismerünk biztosan, azt nem esszük meg."
+  ]
+}

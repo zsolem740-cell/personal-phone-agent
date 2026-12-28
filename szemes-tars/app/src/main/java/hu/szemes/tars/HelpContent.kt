@@ -93,6 +93,15 @@ object HelpContent {
                 HelpItem("Növényhatározás", "Kérdésekkel segít behatárolni, milyen növény lehet; ismeretlen növény vagy bogyó ehetőségéről sosem mond igent.", "„Milyen növény ez?”", false),
             ),
         ),
+        HelpGroup(
+            "Erdő és természet",
+            listOf(
+                HelpItem("Fák és erdők", "Elmondja a környék fáinak felismerési jegyeit — levél, kéreg, termés — és az erdőtípusokat.", "„Hogy ismerem fel a bükköt?”", false),
+                HelpItem("Fahatározás", "Kérdésekkel segít behatárolni, milyen fa lehet; a válasza javaslat, nem bizonyosság.", "„Milyen fa ez?”", false),
+                HelpItem("Erdei viselkedés", "Megmondja az erdei szabályokat: jelzett utak, tűz, kutya, vaddisznó, kullancs.", "„Mire figyeljek az erdőben?”", false),
+                HelpItem("Gombaismeret", "Tanít a gombákról és a veszélyes fajokról, de ehetőségről sosem ad ítéletet — ahhoz mindig gombaszakértőhöz irányít.", "„Ehető ez a gomba?”", false),
+            ),
+        ),
     )
 
     /** Hogyan kell beszélni hozzá (a képernyős súgó külön fejezete). */
