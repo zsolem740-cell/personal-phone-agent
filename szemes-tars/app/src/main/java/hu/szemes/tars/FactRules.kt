@@ -126,9 +126,131 @@ object FactRules {
         return EXPLICIT_NOTE.find(t)?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', ' ')?.takeIf { it.length >= 4 }
     }
 
+    /* ---------- a mentési biztosíték döntései (D lépés, PR #57 javítókör) ---------- */
+
+    /**
+     * A biztosíték által mentett jegyzet szövege: nem-gazda beszélőnél a
+     * jegyzet elé a beszélő neve kerül („Anna mondta: …”), ahogy az agy is
+     * menti más szavait — különben a más jegyzete a gazdáé lenne. A gazda
+     * jegyzete előtag nélkül marad (Claude PR #57-es átnézése, 1. pont).
+     */
+    fun notedFactText(note: String, speakerName: String, speakerIsOwner: Boolean): String =
+        if (speakerIsOwner) note else "$speakerName mondta: $note"
+
+    /**
+     * Egy eszközhívás eredménye mentésnek számít-e a biztosíték
+     * számlálójában. Az add_task csak „Felvettem” kezdetű eredménynél mentett
+     * tényleg: a „feladatkövetés ki van kapcsolva” és a „Nem tudtam
+     * értelmezni a határidőt” válasz nem „Hiba”-kezdetű, mégis kudarc — a
+     * régi szabály ezeket is mentésnek számolta, így a biztosíték tévesen
+     * hallgatott (Claude PR #57-es átnézése, 4. pont).
+     */
+    fun countsAsSave(tool: String, result: String): Boolean {
+        if (result.startsWith("Hiba")) return false
+        return when (tool) {
+            "remember_fact", "add_event" -> true
+            "add_task" -> result.startsWith("Felvettem")
+            else -> false
+        }
+    }
+
     /** Egy jegyzet tartalmi szavai (kisbetűsítve, stopszó-szűrve, min. 3 betű). */
     fun contentWords(text: String): Set<String> =
         norm(text).split(Regex("[^a-záéíóöőúüű]+")).filter { it.length >= 3 && it !in STOPWORDS }.toSet()
+
+    /* ---------- kiválasztás törléshez / készre jelöléshez (C lépés) ---------- */
+
+    /** Ennél több találatnál semmi nem törlődik és nem lesz kész, a társ visszakérdez. */
+    const val MAX_PICK = 3
+
+    /** Szavak, amelyek önmagukban nem mondják meg, melyik jegyzetről vagy feladatról van szó (ékezet nélkül). */
+    private val GENERAL_WORDS = setOf(
+        "minden", "mindent", "mindet", "mindegyik", "mindegyiket", "osszes", "osszeset", "valami", "valamit", "dolog", "dolgot",
+        "jegyzet", "jegyzetet", "jegyzetek", "jegyzeteket", "feladat", "feladatot", "feladatok", "feladatokat",
+        "emlek", "emleket", "emlekek", "emlekeket", "rolam", "ezeket", "azokat", "ma", "tegnap"
+    )
+
+    private val STOPWORDS_FOLDED = STOPWORDS.map { TopicMatch.fold(it) }.toSet()
+
+    /** Egy törlési vagy készre jelölési kérés eredménye. */
+    sealed class Pick<out T> {
+        /** A kérésben nincs használható szó („mindent”): vissza kell kérdezni. */
+        object TooGeneral : Pick<Nothing>()
+
+        /** Túl sok találat: egyik sem módosul, vissza kell kérdezni. */
+        data class TooMany<out T>(val items: List<T>) : Pick<T>()
+
+        /** A kiválasztott elemek (lehet üres). */
+        data class Hits<out T>(val items: List<T>) : Pick<T>()
+    }
+
+    /** A kérés használható szavai ékezet nélkül; csupa szám önmagában nem elég. */
+    private fun pickWords(about: String): List<String> {
+        val words = TopicMatch.words(about).filter { it !in STOPWORDS_FOLDED && it !in GENERAL_WORDS && (it.length >= 2 || it[0].isDigit()) }
+        return if (words.all { w -> w.all { c -> c.isDigit() } }) emptyList() else words
+    }
+
+    /** Túl általános-e a kérés (nincs benne használható szó)? */
+    fun isTooGeneral(about: String): Boolean = pickWords(about).isEmpty()
+
+    /** Két kérés ugyanarra a témára vonatkozik-e (van közös használható szavuk)? */
+    fun samePickTopic(a: String, b: String): Boolean {
+        val wa = pickWords(a)
+        val wb = pickWords(b)
+        return wa.any { x -> wb.any { y -> pickWordMatches(x, y) || pickWordMatches(y, x) } }
+    }
+
+    /**
+     * Két kérés szigorúan ugyanarra a témára vonatkozik-e: minden használható
+     * szavuknak meg kell egyeznie, legfeljebb ragban térhetnek el
+     * ([TopicMatch.matchesWordFamily]). A „kávéfőző” nem a „kávé” ragos
+     * alakja, és a „reggeli kávé” sem csak a „kávé”: a „mindet” kapu ezekre
+     * nem nyílik, a „kávét” viszont igen. A laza [samePickTopic] szóeleji
+     * egyezése itt túl engedékeny volt (Claude PR #57-es átnézése, 2. pont).
+     */
+    fun samePickTopicStrict(a: String, b: String): Boolean {
+        val wa = pickWords(a)
+        val wb = pickWords(b)
+        if (wa.isEmpty() || wb.isEmpty()) return false
+        fun family(x: String, y: String) =
+            TopicMatch.matchesWordFamily(x, y) || TopicMatch.matchesWordFamily(y, x)
+        return wa.all { x -> wb.any { y -> family(x, y) } } &&
+            wb.all { y -> wa.any { x -> family(x, y) } }
+    }
+
+    /**
+     * Egy kért szó és egy szövegbeli szó egyezése: szóeleji, bármelyik irányban ragozva
+     * („kávét” – „kávé”). Két betűnél és számnál csak a teljes szó számít, három betűnél
+     * legfeljebb három betűs toldás („kar” nem „karácsony”).
+     */
+    private fun pickWordMatches(word: String, wanted: String): Boolean {
+        if (word == wanted) return true
+        if (wanted.length < 3 || wanted[0].isDigit()) return false
+        if (word.startsWith(wanted)) return wanted.length >= 4 || word.length - wanted.length <= 3
+        return word.length >= 3 && wanted.startsWith(word) && wanted.length - word.length <= 4
+    }
+
+    /**
+     * Melyik elemekre vonatkozik a kérés. Sorrend: pontosan ez a szöveg; ez a több szavas
+     * kifejezés szerepel benne azonos tagadással; végül minden kért szó szóeleji egyezése
+     * (tagadott kérésnél csak tagadott elem). A korábbi részszöveg-keresésnél a kulcsszó
+     * szó belsejében is talált, és bármennyi elem egyszerre törlődött.
+     */
+    fun <T> pickFor(items: List<T>, about: String, text: (T) -> String): Pick<T> {
+        val exact = items.filter { norm(about).isNotEmpty() && norm(text(it)) == norm(about) }
+        if (exact.isNotEmpty()) return Pick.Hits(exact)
+        val wanted = pickWords(about)
+        if (wanted.isEmpty()) return Pick.TooGeneral
+        val phrase = if (wanted.size >= 2) items.filter { containsNote(text(it), about) } else emptyList()
+        val hits = phrase.ifEmpty {
+            items.filter { item ->
+                val words = TopicMatch.words(text(item))
+                (negationCount(about) == 0 || negationCount(text(item)) > 0) &&
+                    wanted.all { w -> words.any { pickWordMatches(it, w) } }
+            }
+        }
+        return if (hits.size > MAX_PICK) Pick.TooMany(hits) else Pick.Hits(hits)
+    }
 
     /** A két jegyzet ugyanarról a tárgyról szól-e (azonos ismert név vagy legalább 2 közös tartalmi szó). */
     fun sameSubject(a: String, b: String, knownNames: List<String> = emptyList()): Boolean {
@@ -170,6 +292,35 @@ object FactRules {
             (wa - firstPerson).any { x -> (wb - firstPerson).any { y -> sameStem(x, y) } }
     }
 
+    /** Egy „kedvenc” jegyzet részei: kié, micsoda (szín, étel…), és mi az. */
+    private data class Favorite(val owner: Set<String>, val thing: String, val value: Set<String>)
+
+    /**
+     * „Anna kedvenc étele a dödöle” → Anna, étele, dödöle. Az első személyű fordított
+     * szórendet is érti („A kék a kedvenc színem”); ami nem egyértelmű, arra null.
+     */
+    private fun favorite(text: String): Favorite? {
+        val words = wordList(text)
+        val i = words.indexOf("kedvenc")
+        if (i < 0 || i == words.lastIndex || words.any { it in NEGATIONS }) return null
+        fun content(list: List<String>) = list.filter { it !in STOPWORDS && it !in NEUTRAL_WORDS }.toSet()
+        val thing = words[i + 1]
+        val before = content(words.take(i))
+        val after = content(words.drop(i + 2))
+        return when {
+            after.isNotEmpty() -> Favorite(before, thing, after)
+            before.isNotEmpty() && thing.endsWith("m") -> Favorite(emptySet(), thing, before)
+            else -> null
+        }
+    }
+
+    /** Ugyanannak ugyanaz a kedvence két különböző értékkel; ha az egyik csak bővebb, az nem ellentmondás. */
+    private fun favoriteConflict(a: String, b: String): Boolean {
+        val x = favorite(a) ?: return false
+        val y = favorite(b) ?: return false
+        return x.owner == y.owner && x.thing == y.thing && !x.value.containsAll(y.value) && !y.value.containsAll(x.value)
+    }
+
     /** Két jegyzet ellentmond-e egymásnak (csak egyértelmű, szabályalapú esetekben jelez). */
     fun conflictsWith(oldText: String, newText: String, knownNames: List<String> = emptyList()): Boolean {
         if (!sameSubject(oldText, newText, knownNames) && !firstPersonLikes(oldText, newText)) return false
@@ -179,6 +330,8 @@ object FactRules {
         if (oldN == newN || (newN.length >= 8 && containsNote(oldN, newN)) || (oldN.length >= 8 && containsNote(newN, oldN))) return false
         // Ugyanaz a mondat, csak az egyik tagadva: mindig ellentmondás.
         if (negationCount(oldN) != negationCount(newN) && withoutNegation(oldN) == withoutNegation(newN)) return true
+        // Megváltozott kedvenc: „a kedvenc színem a kék” után „a kedvenc színem a zöld”.
+        if (favoriteConflict(oldText, newText)) return true
         // Életkor: külön szabály (kisebb = ellentmondás, nagyobb = csendes frissítés).
         ageConflict(oldText, newText)?.let { return it }
         // Szám-ellentmondás ugyanannál a szónál (pl. "2 kutyája" vs "1 kutyája").
@@ -225,6 +378,15 @@ object FactRules {
     }
 
     /**
+     * A függőben lévő jegyzet és az újonnan érkezett ugyanaz-e (normalizálva)?
+     * Ha igen, a függőben lévő kérdésnek függőben kell maradnia: az egyik agy
+     * időtúllépése után a másik agy ugyanazt a jegyzetet küldheti újra, és az
+     * nem mentődhet „mindkettő igaz” feloldásként.
+     */
+    fun isPendingDuplicate(pendingText: String, newText: String): Boolean =
+        norm(pendingText) == norm(newText)
+
+    /**
      * Dedup-döntés egy meglévő és egy új jegyzet között:
      * KNOWN = már tudjuk (pontos egyezés, vagy az új a régi részszövege) — csak időbélyeg frissül;
      * MERGE = a régi az új részszövege (pontosított változat) — összevonás, az új szöveg marad;
@@ -237,5 +399,53 @@ object FactRules {
         if (e == n || (n.length >= 8 && containsNote(e, n))) return DedupDecision.KNOWN
         if (e.length >= 8 && containsNote(n, e)) return DedupDecision.MERGE
         return DedupDecision.NEW
+    }
+}
+
+/**
+ * A „mindet” válasz elfogadása a felejtés visszakérdezése után (D lépés).
+ * Tiszta állapotgép: csak akkor fogad el, ha a „több is illik” elutasítás egy
+ * korábbi körben, legfeljebb két körrel ezelőtt történt, és a kérés nem túl
+ * általános; elfogadni mindig az eredetileg elutasított kulcsszóval lehet.
+ */
+class ForgetAllGate {
+    private var turn = 0
+    private var refusedTurn = -1
+    private var refusedAbout: String? = null
+
+    /** Új beszélgetési kör kezdődött. */
+    fun startTurn() {
+        turn++
+    }
+
+    /** A társ ebben a körben „több is illik” okkal nem törölt semmit. */
+    fun recordRefusal(about: String) {
+        refusedTurn = turn
+        refusedAbout = about
+    }
+
+    /**
+     * Ha a „mindet” kérés most elfogadható: az eredetileg elutasított kulcsszó,
+     * amellyel törölni kell; különben null. A túl általános („mindent”) eredeti
+     * kérés sosem lehet az elfogadás alapja — „felejts el mindent” így nem
+     * törölhető egyszerre —, a felhasználó „mindet” válasza viszont éppen az
+     * általános szóval érkezik, ezért az elfogadható; más témájú kérésre a
+     * kapu nem nyílik. A témát a szigorú [FactRules.samePickTopicStrict]
+     * dönti el: a visszautasított „kávé” után a „kávéfőző” vagy a „reggeli
+     * kávé” nem nyitja a kaput, csak a „kávé” szócsaládja (pl. „kávét”).
+     */
+    fun acceptedKeyword(requestedAbout: String): String? {
+        val about = refusedAbout ?: return null
+        if (FactRules.isTooGeneral(about)) return null
+        if (refusedTurn == turn) return null
+        if (turn - refusedTurn > 2) return null
+        if (FactRules.isTooGeneral(requestedAbout)) return about
+        return if (FactRules.samePickTopicStrict(requestedAbout, about)) about else null
+    }
+
+    /** Sikeres „mindet”-törlés után az elutasítás elhasználódott. */
+    fun consume() {
+        refusedTurn = -1
+        refusedAbout = null
     }
 }

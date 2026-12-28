@@ -1240,7 +1240,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             }
             null -> null
         }
-        val answerRaw = try {
+        tools.startTurn()
+        val brainAnswer = try {
             brain.reply(history, heard)
         } finally {
             TaleWorld.pendingTale = null
@@ -1249,6 +1250,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             ForestWorld.pendingSelection = null
             WildlifeWorld.pendingSelection = null
         }
+        // Mentési biztosíték: ha a kimondott jegyzetkérésre az agy nem mentett,
+        // a társ maga menti, és a biztosíték sora kerül a válaszba (D lépés).
+        val answerRaw = notedReply(brainAnswer, tools.ensureNoted(heard))
         val (emotion, answer) = parseEmotion(answerRaw)
         _reason.value = brain.lastError
         _timing.value = "agy összesen: %.1f s · %s".format((System.currentTimeMillis() - tBrain) / 1000.0, CloudBrain.lastTrace)
@@ -1858,6 +1862,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var privateStatus by remember { mutableStateOf("") }
     var privateCount by remember { mutableStateOf(Knowledge.privateData.entryCount) }
     var confirmDeletePrivate by remember { mutableStateOf(false) }
+    var confirmDeleteFact by remember { mutableStateOf<String?>(null) }
     var rolesOn by remember { mutableStateOf(settings.roleNotes) }
     var roleCount by remember { mutableStateOf(Knowledge.roleNotes.size) }
     var roleStatus by remember { mutableStateOf("") }
@@ -2361,8 +2366,15 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
             if (rowMatch("jegyzetek tudnivaló rólad törlés")) {
             facts.forEach { f ->
-                BasicText("• $f", style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
-                    modifier = Modifier.clickable { memory.remove(f); facts = memory.all() }.padding(vertical = 3.dp))
+                BasicText(if (confirmDeleteFact == f) "• $f — Biztosan törlöd? Koppints újra." else "• $f",
+                    style = TextStyle(color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp),
+                    modifier = Modifier.clickable {
+                        if (confirmDeleteFact == f) {
+                            memory.remove(f)
+                            confirmDeleteFact = null
+                            facts = memory.all()
+                        } else confirmDeleteFact = f
+                    }.padding(vertical = 3.dp))
             }
             }
             var evCount by remember { mutableStateOf(memory.eventCount()) }

@@ -203,4 +203,183 @@ class FactRulesTest {
             FactRules.dedupDecision("Pici jó.", "Pici jó kutya.")
         )
     }
+
+    // ---------- C pont: kiválasztás törléshez (pickFor) ----------
+
+    /** A kérésre kiválasztott elemek; null, ha a társnak vissza kell kérdeznie. */
+    private fun picked(about: String, vararg items: String): List<String>? =
+        (FactRules.pickFor(items.toList(), about) { it } as? FactRules.Pick.Hits)?.items
+
+    @Test
+    fun forgetMatchesWordStartsNotFragments() {
+        assertEquals(listOf("Apa kedden jön"), picked("apa", "Apa kedden jön", "A kapára új nyél kell"))
+        assertEquals(listOf("Szeretem a kávét"), picked("kávé", "Szeretem a kávét", "Szeretem a teát"))
+        assertEquals(listOf("A kávé jó reggel"), picked("kávét", "A kávé jó reggel", "Szeretem a teát"))
+        assertEquals(listOf("Fáj a karom"), picked("kar", "Fáj a karom", "Karácsonykor utazunk"))
+        assertEquals(listOf("TV javítás"), picked("TV-t", "TV javítás", "Tejet venni"))
+        assertEquals(listOf("A kutyám fekete"), picked("fekete kutya", "A kutyám fekete", "A macskám fekete"))
+        assertEquals(emptyList<String>(), picked("hajó", "Szeretem a kávét"))
+    }
+
+    @Test
+    fun forgetPrefersExactNoteAndRespectsNegation() {
+        assertEquals(listOf("Szeretem a kávét"), picked("szeretem a kávét.", "Szeretem a kávét", "Nem szeretem a kávét", "Reggel szeretem a kávét"))
+        assertEquals(listOf("Reggel szeretem a kávét"), picked("szeretem a kávét", "Reggel szeretem a kávét", "Nem szeretem a kávét"))
+        assertEquals(listOf("A kávét nem szeretem"), picked("nem szeretem a kávét", "A kávét nem szeretem", "A kávét szeretem"))
+    }
+
+    @Test
+    fun forgetAsksBackWhenTooGeneral() {
+        for (about in listOf("", "mindent", "az összes jegyzetet", "a", "2", "nem")) {
+            assertTrue(about, FactRules.pickFor(listOf("Mindennap futok", "2 kutyám van"), about) { it } is FactRules.Pick.TooGeneral)
+        }
+    }
+
+    @Test
+    fun forgetAsksBackAboveThreeHits() {
+        val three = arrayOf("Tejet venni", "Tejet forralni", "Tejes doboz")
+        assertEquals(three.toList(), picked("tej", *three))
+        val four = three.toList() + "Tejpor kell"
+        val pick = FactRules.pickFor(four, "tej") { it }
+        assertTrue(pick is FactRules.Pick.TooMany && pick.items == four)
+        assertEquals(listOf("Tejet venni"), picked("Tejet venni", *four.toTypedArray()))
+    }
+
+    // ---------- C pont: megváltozott kedvenc ----------
+
+    @Test
+    fun changedFavoriteIsConflict() {
+        assertTrue(FactRules.conflictsWith("A kedvenc színem a kék", "A kedvenc színem a zöld"))
+        assertTrue(FactRules.conflictsWith("A kék a kedvenc színem", "A kedvenc színem már a zöld"))
+        assertTrue(FactRules.conflictsWith("Anna kedvenc étele a dödöle", "Anna kedvenc étele a lángos"))
+    }
+
+    @Test
+    fun differentOrExtendedFavoriteIsNotConflict() {
+        assertFalse(FactRules.conflictsWith("A kedvenc színem a kék", "A kedvenc ételem a dödöle"))
+        assertFalse(FactRules.conflictsWith("Anna kedvenc étele a dödöle", "Péter kedvenc étele a lángos"))
+        assertFalse(FactRules.conflictsWith("A kedvenc színem a kék", "A kedvenc színem a kék és a zöld"))
+        assertFalse(FactRules.conflictsWith("A kedvenc színem a kék", "A kék a kedvenc színem"))
+    }
+
+    // ---------- D pont: a függőben lévő jegyzet ismétlése ----------
+
+    @Test
+    fun fuggobenLevoIsmetleseFelismert() {
+        assertTrue(FactRules.isPendingDuplicate("Szeretem a kávét.", "szeretem a kávét"))
+        assertTrue(FactRules.isPendingDuplicate("Szeretem a kávét", "Szeretem a kávét."))
+        assertFalse(FactRules.isPendingDuplicate("Szeretem a kávét.", "Szeretem a teát."))
+    }
+
+    // ---------- D pont: a „mindet” kapuja ----------
+
+    @Test
+    fun mindetElutasitasNelkulNem() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        assertEquals(null, gate.acceptedKeyword("tej"))
+    }
+
+    @Test
+    fun mindetAzonosKorbenNem() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        gate.recordRefusal("tej")
+        assertEquals(null, gate.acceptedKeyword("tej"))
+    }
+
+    @Test
+    fun mindetKovetkezoKorbenIgenEredetiKulcsszoval() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        gate.recordRefusal("tej")
+        gate.startTurn()
+        assertEquals("tej", gate.acceptedKeyword("tej"))
+        // A felhasználó válasza maga a „mindet” szó is lehet: a kapu az eredeti kulcsszót adja.
+        val gate2 = ForgetAllGate()
+        gate2.startTurn()
+        gate2.recordRefusal("tej")
+        gate2.startTurn()
+        assertEquals("tej", gate2.acceptedKeyword("mindent"))
+    }
+
+    @Test
+    fun mindetMasikTemaraNemNyilik() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        gate.recordRefusal("tej")
+        gate.startTurn()
+        assertEquals(null, gate.acceptedKeyword("kávé"))
+    }
+
+    @Test
+    fun mindetKetKorMulvaIgenHaromKorMulvaNem() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        gate.recordRefusal("tej")
+        gate.startTurn()
+        gate.startTurn()
+        assertEquals("tej", gate.acceptedKeyword("tej"))
+        gate.startTurn()
+        assertEquals(null, gate.acceptedKeyword("tej"))
+    }
+
+    @Test
+    fun mindetTulAltalanosKeresreSosem() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        gate.recordRefusal("mindent")
+        gate.startTurn()
+        assertEquals(null, gate.acceptedKeyword("mindent"))
+    }
+
+    // ---------- PR #57 javítókör: a „mindet” kapu szigorítása (2. pont) ----------
+
+    @Test
+    fun mindetKaveRagosAlakraNyilik() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        gate.recordRefusal("kávé")
+        gate.startTurn()
+        assertEquals("kávé", gate.acceptedKeyword("kávét"))
+    }
+
+    @Test
+    fun mindetKavefozoEsReggeliKaveNemNyilik() {
+        val gate = ForgetAllGate()
+        gate.startTurn()
+        gate.recordRefusal("kávé")
+        gate.startTurn()
+        // A „kávéfőző” nem a „kávé” ragos alakja, csak szóeleji egyezés lenne.
+        assertEquals(null, gate.acceptedKeyword("kávéfőző"))
+        // A „reggeli kávé” sem csak a „kávé”: a plusz szó más témát jelöl.
+        assertEquals(null, gate.acceptedKeyword("reggeli kávé"))
+    }
+
+    // ---------- PR #57 javítókör: a biztosíték döntései (1. és 4. pont) ----------
+
+    @Test
+    fun biztositekJegyzetNemGazdanalBeszeloElotagotKap() {
+        assertEquals(
+            "Anna mondta: szeretem a kávét",
+            FactRules.notedFactText("szeretem a kávét", "Anna", speakerIsOwner = false)
+        )
+        assertEquals(
+            "szeretem a kávét",
+            FactRules.notedFactText("szeretem a kávét", "Gazda", speakerIsOwner = true)
+        )
+    }
+
+    @Test
+    fun addTaskCsakFelvettemEredmenynelSzamitMentesnek() {
+        assertTrue(FactRules.countsAsSave("add_task", "Felvettem: tej (holnap 08:00-kor szólok)."))
+        assertTrue(FactRules.countsAsSave("add_task", "Felvettem a feladataid közé: tej."))
+        // Nem „Hiba”-kezdetű, mégis kudarc: a régi szabály mentésnek számolta.
+        assertFalse(FactRules.countsAsSave("add_task", "A feladatkövetés ki van kapcsolva. Kapcsold be a Beállításokban."))
+        assertFalse(FactRules.countsAsSave("add_task", "Nem tudtam értelmezni a határidőt: holnapután. Mondd el másképp."))
+        assertFalse(FactRules.countsAsSave("add_task", "Hiba: nincs megadva a feladat szövege."))
+        assertTrue(FactRules.countsAsSave("remember_fact", "Megjegyeztem: szeretem a kávét."))
+        assertFalse(FactRules.countsAsSave("remember_fact", "Hiba: valami nem sikerült."))
+        assertFalse(FactRules.countsAsSave("get_time", "2026. 12. 28., hétfő, 18:00"))
+    }
 }

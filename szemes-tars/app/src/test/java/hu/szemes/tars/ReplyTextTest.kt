@@ -146,4 +146,32 @@ class ReplyTextTest {
         assertTrue(s.contains("Most Anna beszél veled"))
         assertTrue(!s.contains("Most Gazda beszél veled"))
     }
+
+    // ---------- mentési biztosíték válaszsorai (D pont) ----------
+
+    @Test
+    fun biztositekNincsTeendoValtozatlan() {
+        assertEquals("Rendben, szép napunk van.", notedReply("Rendben, szép napunk van.", NoteResult.None))
+    }
+
+    @Test
+    fun biztositekMentveSor() {
+        assertEquals("Megjegyeztem.", notedReply("Persze, felírom!", NoteResult.Saved))
+    }
+
+    @Test
+    fun biztositekEllentmondasSor() {
+        assertEquals(
+            "Erről mást jegyeztem fel korábban: „Szeretem a teát.”. Melyik az igaz: a régi, az új, vagy mindkettő?",
+            notedReply("Oké.", NoteResult.Conflict("Szeretem a teát."))
+        )
+    }
+
+    @Test
+    fun biztositekNemSikerultSor() {
+        assertEquals(
+            "Ezt most nem tudtam feljegyezni. Mondd el újra, kérlek.",
+            notedReply("Oké.", NoteResult.Failed)
+        )
+    }
 }

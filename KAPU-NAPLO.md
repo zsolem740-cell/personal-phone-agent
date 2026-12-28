@@ -89,3 +89,18 @@
 - Ok elutasításnál: –
 - Futtatta: Muse (szimuláció + kód)
 - Visszadobás sorszáma ezen a kapun: –
+
+## 0.3 terv C lépés: Felejtés + kedvenc (az új munkarend szerint a kódot ÉpítÉsz írta Claude leírása — a két C-patch — alapján; FactRules.pickFor kiválasztás: pontos szöveg, kifejezés azonos tagadással, szóeleji egyezés; >3 találatnál vagy túl általános kérésnél visszakérdezés és semmi nem törlődik — jegyzetnél, epizódnál, feladatnál egyformán; eseménynapló csak valódi készre jelölés/törlés után; a complete_task leírásából a „sorszám” kikerült; beállításokban a jegyzet csak második koppintásra törlődik; kedvenc-szabály: ugyanannak ugyanaz a kedvence más értékkel ellentmondás, a bővítés és más ember/más kedvenc nem; bukás-előbb Python-tükör csak az új viselkedésre: 40/40, a régi logika a kulcsesetekben hibázik; tesztszám 278 -> 284, a mérvadó Kotlin-tesztfutás a CI)
+- Dátum: 2026-12-28 18:09
+- Verdikt: RENDBEN
+- Futtatta: Muse (szimuláció + kód)
+
+## 0.3 terv D lépés: Mentési biztosíték (a kódot ÉpítÉsz írta Claude leírása alapján; Tools.startTurn nullázza a mentésszámlálót, az execute számolja a sikeres remember_fact/add_task/add_event hívásokat; ensureNoted: ha a kimondott „jegyezd meg” kérésre nem mentődött semmi, a társ maga ment a meglévő úton, és a ReplyText.notedReply négy sora közül csak a valós kimenetel hangzik el; Memory.addWithCheck: a függőben lévő jegyzet norm-azonos ismétlése függőben marad, semmi nem íródik (FactRules.isPendingDuplicate); „mindet” a visszakérdezés után: forget_fact all paraméter és a tiszta ForgetAllGate — csak korábbi, legfeljebb két körrel ezelőtti „több is illik” elutasításra, az eredetileg elutasított kulcsszóval; tesztszám 284 -> 295, a mérvadó Kotlin-tesztfutás a CI. Jegyzet: a telefonos próba a C+D összevonása után, a telepítéskor jön — repülő módban „Jegyezd meg, hogy szeretem a dödöllét”, ellenőrzés a Beállításokban; internettel ellentmondó jegyzet; „Felejtsd el” soktalálatos szóval, majd „mindet”)
+- Dátum: 2026-12-28 18:09
+- Verdikt: RENDBEN
+- Futtatta: Muse (szimuláció + kód)
+
+## 0.3 terv C+D lépés: javítókör a PR #57 Claude-átnézésére (Claude verdiktje a #57 első változatára: JAVÍTANDÓ, négy pont: 1. a biztosíték mentése nem-gazda beszélőnél „<név> mondta: ” előtagot kap — FactRules.notedFactText döntés, Tools.ensureNoted használja —, különben a más jegyzete a gazdáé lenne; 2. a „mindet” kapu szigorítva: FactRules.samePickTopicStrict — minden használható szónak egyeznie kell, legfeljebb ragban térhet el (TopicMatch.matchesWordFamily): a visszautasított „kávé” után a „kávét” nyit, a „kávéfőző” és a „reggeli kávé” nem; 3. zárt kapunál az all=1 nem zsákutca: a szokásos forgetText út fut — 3 találatig töröl, felette visszakérdez és feljegyzi az elutasítást; 4. az add_task csak „Felvettem” kezdetű eredménynél számít mentésnek — FactRules.countsAsSave döntés —, a „feladatkövetés ki van kapcsolva” és a „határidőt nem tudtam értelmezni” kudarc nem „Hiba”-kezdetű, mégis az; továbbá Claude nem-akadály kérései: versionName 0.2 -> 0.3 (versionCode marad 2), és ha csak beszélgetés-emlékből van sok találat, a válasz végén utalás a Beállítások Korábbi beszélgetések listájára; bukás-előbb Python-tükör csak az új viselkedésre: a régi logika a kapu-esetekben és a számlálásban kimutathatóan hibázott, az új minden esetben helyes; 4 új teszt, tesztszám 295 -> 299, régi teszt nem változott, a mérvadó Kotlin-tesztfutás a CI)
+- Dátum: 2026-12-28 18:53
+- Verdikt: JAVÍTVA — Claude különbözet-átnézésére vár
+- Futtatta: Muse (szimuláció + kód)
