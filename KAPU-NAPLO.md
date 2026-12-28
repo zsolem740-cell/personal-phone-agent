@@ -75,3 +75,10 @@
 - Ok elutasításnál: –
 - Futtatta: Muse (szimuláció + kód)
 - Visszadobás sorszáma ezen a kapun: 1
+
+## 0.3 terv B lépés: Parancsok (Claude Opus specifikációja, TERV-0.3 2. pont; két patch ugyanarra az ágra: 1. a tanító mondat — „Jegyezd meg…” — nem indít parancsot, dalt vagy tudásdobozt: FactRules.explicitNote őr a LocalCommandsban és a MainActivityben, asksTime javítás — „hány órakor” és „hány óra alatt/múlva” nem időkérdés —, „Mit tudsz” témával az agyhoz megy, segítség csak rövid mondatban súgó; 2. a „Mit jegyeztél meg rólam?” a jegyzetekből válaszol: RoleMapping.isRequest már nem indít rá feltérképezést, csak a „Térképezz fel” indítja, a beállítások szövege is ezt írja; a RoleMappingTest hangosKeresFelismerese tesztjének átírása — a „Mit jegyeztél meg rólam?” assertTrue -> assertFalse — Zsolt kifejezett jóváhagyásával, a patchen túl más teszt nem változott; tükörigazolás: az 1. patch készlete — 51 eset — a 2. patch diffjében nem érintett (FactRules/LocalCommands logika változatlan, a MainActivity-változás csak beállítás-szöveg), isRequest Python-tükör 7/7: a célmondat a régi logikával feltérképezést indított, az újjal az agyhoz megy; tesztszám 271 -> 274 az 1. patch-csel, a 2. patch a tesztszámot nem változtatja; a mérvadó Kotlin-tesztfutás a CI. Jegyzet: a telefonos próba nem ebben a körben jön, hanem az első telepítéskor, az 1–7. lépés után)
+- Dátum: 2026-12-28 16:47
+- Verdikt: RENDBEN
+- Ok elutasításnál: –
+- Futtatta: Muse (szimuláció + kód)
+- Visszadobás sorszáma ezen a kapun: –

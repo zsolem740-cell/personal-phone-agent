@@ -1167,7 +1167,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         while (mappingTurns.size > 20) mappingTurns.removeAt(0)
         // Feltérképezés csak kérésre: hangos kérésre elemzés indul, a javaslat
         // a Szerepek kártyára kerül jóváhagyásra, a beszélgetést nem szakítja meg.
-        if (RoleMapping.isRequest(heard)) {
+        // Tanításnál („jegyezd meg, hogy …”) a mondat szavai nem indíthatnak
+        // feltérképezést, dalt vagy tudásdobozt; a jegyzetet az agy menti.
+        val teaching = FactRules.explicitNote(heard) != null
+        if (!teaching && RoleMapping.isRequest(heard)) {
             val reply = requestRoleMapping()
             history += Message(true, heard)
             history += Message(false, reply)
@@ -1190,7 +1193,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Dal kérésre: a dallamot a SongPlayer játssza, a szöveget soronként mondja
         // a társ — modell és internet nélkül, a dalbankból.
-        TaleWorld.songFor(heard)?.let { song ->
+        (if (teaching) null else TaleWorld.songFor(heard))?.let { song ->
             _timing.value = "dalbank, modell nélkül"
             _reason.value = ""
             history += Message(true, heard)
@@ -1209,7 +1212,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         // doboz tartalma csak erre az egy válaszra kerül be a promptba
         // (a SYSTEM_PROMPT a modulok pending mezőiből olvassa); a válasz
         // után azonnal törlődik, az állandó rendszerüzenetbe nem kerül be.
-        val tale: TaleWorld.Tale? = when (val topic = TopicMatch.select(heard)) {
+        val tale: TaleWorld.Tale? = when (val topic = if (teaching) null else TopicMatch.select(heard)) {
             is TopicMatch.Selection.Tale -> {
                 TaleWorld.pendingTale = topic.tale
                 DiagLog.add("mese a promptban ehhez a válaszhoz: ${topic.tale.cim}")
@@ -2583,7 +2586,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                 "Bekapcsolva kérésre elemzi az aktuális beszélő köreit; az elemzéshez " +
                     "a beszélgetés szövege promptként felhős agyhoz jut. A javaslat itt, " +
                     "a Szerepek kártyán vár jóváhagyásra, mezőnként; jóváhagyás nélkül " +
-                    "semmi nem rögzül. Kérheted hangosan is: „Mit jegyeztél meg rólam?”",
+                    "semmi nem rögzül. Kérheted hangosan is: „Térképezz fel!”",
                 style = TextStyle(color = Color(0xFFFFD27C), fontSize = 13.sp),
             )
             if (mappingOn) BasicText(

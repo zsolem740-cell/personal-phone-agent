@@ -113,6 +113,29 @@ class LocalCommandsTest {
         assertEquals(HelpContent.spokenAnswer, commands.handle("Mit tudsz?"))
     }
 
+    /** A tanító mondat szavai nem indíthatnak parancsot (ébresztő, súgó, idő). */
+    @Test
+    fun tanitasNemInditParancsot() {
+        listOf(
+            "Jegyezd meg, hogy hatkor kelek ébresztőre.",
+            "Jegyezd meg, hogy szívesen kérek segítséget.",
+            "Kérlek, jegyezd meg, hogy emlékeztess mindig finoman.",
+            "Mit tudsz rólam?", "Mit tudsz a munkámról?",
+            "Hány órakor szoktam kelni?", "Hány óra alatt érek Budapestre?",
+            "Szeretnék egy kis segítséget a mai vacsorához.",
+        ).forEach { assertNull(it, commands.handle(it)) }
+        assertTrue(fake.calls.isEmpty())
+    }
+
+    /** Ami eddig működött: a súgó, az idő és a feladatfelvétel. */
+    @Test
+    fun valodiParancsokMaradnak() {
+        assertEquals(HelpContent.spokenAnswer, commands.handle("Segítség!"))
+        assertNotNull(commands.handle("Hány óra van?"))
+        assertNotNull(commands.handle("Jegyezd fel a feladataim közé, hogy tejet venni."))
+        assertEquals("add_task", fake.calls.single().first)
+    }
+
     @Test
     fun mireVagyKepesSugo() {
         assertEquals(HelpContent.spokenAnswer, commands.handle("Mire vagy képes?"))
