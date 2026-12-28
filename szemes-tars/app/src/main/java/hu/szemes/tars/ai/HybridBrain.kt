@@ -30,6 +30,7 @@ class HybridBrain(
         TradeWorld.init(context)
         GardenWorld.init(context)
         ForestWorld.init(context)
+        WildlifeWorld.init(context)
     }
 
     @Volatile
