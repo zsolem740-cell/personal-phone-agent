@@ -1202,62 +1202,40 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.value = UiState(Mood.THINKING, heard, brain.lastUsedOnline, continuous)
         val tBrain = System.currentTimeMillis()
-        // Mesekérésnél a választott mese teljes magja csak erre az egy válaszra
-        // kerül be a promptba (a SYSTEM_PROMPT a TaleWorld.pendingTale-ból olvassa);
-        // a válasz után azonnal törlődik, az állandó rendszerüzenetbe nem kerül be.
-        val tale = TaleWorld.taleFor(heard)
-        if (tale != null) {
-            TaleWorld.pendingTale = tale
-            DiagLog.add("mese a promptban ehhez a válaszhoz: ${tale.cim}")
-        }
-        // Szakma-doboz: ha a kérdés háztartási javításra illik, a doboz teljes
-        // tartalma (az ÁLLJ-határral együtt) csak erre az egy válaszra kerül be
-        // a promptba, a mese mintájára. Ha mese és szakma egyszerre illene,
-        // a mese élvez elsőbbséget.
-        var tradeBox: TradeWorld.Box? = null
-        if (tale == null) {
-            tradeBox = TradeWorld.boxFor(heard)
-            if (tradeBox != null) {
-                TradeWorld.pendingBox = tradeBox
-                DiagLog.add("szakma-doboz a promptban ehhez a válaszhoz: ${tradeBox.cim}")
+        // Témaválasztás egy helyen, a teljes sorrendben (TopicMatch.select):
+        // mese, utána a biztonsági elsőbbség (gomba, majd a konkrét
+        // találkozás: sérült vagy talált állat), majd a „milyen fa ez?”
+        // fahatározó (erdő), szakma, kert, erdő, élővilág. A választott
+        // doboz tartalma csak erre az egy válaszra kerül be a promptba
+        // (a SYSTEM_PROMPT a modulok pending mezőiből olvassa); a válasz
+        // után azonnal törlődik, az állandó rendszerüzenetbe nem kerül be.
+        val tale: TaleWorld.Tale? = when (val topic = TopicMatch.select(heard)) {
+            is TopicMatch.Selection.Tale -> {
+                TaleWorld.pendingTale = topic.tale
+                DiagLog.add("mese a promptban ehhez a válaszhoz: ${topic.tale.cim}")
+                topic.tale
             }
-        }
-        // Kert-doboz: ha a kérdés kertészeti, a kert-doboz illeszkedő része
-        // (hónap, gondozási lap, probléma vagy határozókulcs) az ÁLLJ-határral
-        // együtt csak erre az egy válaszra kerül be a promptba. Az elsőbbségi
-        // sorrend: mese, utána szakma, csak utána kert.
-        var gardenMatch: GardenWorld.Selection? = null
-        if (tale == null && tradeBox == null) {
-            gardenMatch = GardenWorld.matchFor(heard)
-            if (gardenMatch != null) {
-                GardenWorld.pendingSelection = gardenMatch
+            is TopicMatch.Selection.Trade -> {
+                TradeWorld.pendingBox = topic.box
+                DiagLog.add("szakma-doboz a promptban ehhez a válaszhoz: ${topic.box.cim}")
+                null
+            }
+            is TopicMatch.Selection.Garden -> {
+                GardenWorld.pendingSelection = topic.selection
                 DiagLog.add("kert-doboz a promptban ehhez a válaszhoz")
+                null
             }
-        }
-        // Erdő-doboz: ha a kérdés erdei vagy természeti, az erdő-doboz
-        // illeszkedő része (fa lapja, erdőtípus, gombatananyag, határozókulcs
-        // vagy viselkedési szabályok) az ÁLLJ-határral együtt csak erre az egy
-        // válaszra kerül be a promptba. Az elsőbbségi sorrend: mese, szakma,
-        // kert, és csak utána erdő.
-        var forestMatch: ForestWorld.Selection? = null
-        if (tale == null && tradeBox == null && gardenMatch == null) {
-            forestMatch = ForestWorld.matchFor(heard)
-            if (forestMatch != null) {
-                ForestWorld.pendingSelection = forestMatch
+            is TopicMatch.Selection.Forest -> {
+                ForestWorld.pendingSelection = topic.selection
                 DiagLog.add("erdő-doboz a promptban ehhez a válaszhoz")
+                null
             }
-        }
-        // Élővilág-doboz: ha a kérdés állatokról vagy madarakról szól, az
-        // élővilág-doboz illeszkedő része (állat vagy madár lapja,
-        // madárhang-szakasz, nyom vagy találkozási szabályok) az ÁLLJ-határral
-        // együtt csak erre az egy válaszra kerül be a promptba. Az elsőbbségi
-        // sorrend: mese, szakma, kert, erdő, és csak utána élővilág.
-        if (tale == null && tradeBox == null && gardenMatch == null && forestMatch == null) {
-            val wildlifeMatch = WildlifeWorld.matchFor(heard)
-            if (wildlifeMatch != null) {
-                WildlifeWorld.pendingSelection = wildlifeMatch
+            is TopicMatch.Selection.Wildlife -> {
+                WildlifeWorld.pendingSelection = topic.selection
                 DiagLog.add("élővilág-doboz a promptban ehhez a válaszhoz")
+                null
             }
+            null -> null
         }
         val answerRaw = try {
             brain.reply(history, heard)

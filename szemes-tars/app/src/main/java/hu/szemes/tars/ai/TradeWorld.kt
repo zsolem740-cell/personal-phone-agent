@@ -149,12 +149,19 @@ object TradeWorld {
 
     /**
      * Dobozválasztás a felhasználó mondatához; null, ha egyik doboz sem illik.
-     * Egyszerű és kiszámítható: a mondatot szavakra bontjuk (ékezet-normalizálva),
-     * és a dobozok kulcsszavait — a szakmaazonosítóval együtt — hosszuk szerint
-     * csökkenő sorrendben próbáljuk: egy kulcsszó akkor talál, ha egy szó vele
-     * kezdődik (a magyar ragozást ez fedi: „csap” -> „csapból”). A hosszabb
-     * kulcsszó előbbre kerülése miatt a „fal” (kőműves) nyer a „fa” (asztalos)
-     * fölött a „falon” szóban. A doboz címének teljes előfordulása is találat.
+     * A mondatot szavakra bontjuk (ékezet-normalizálva), és a dobozok
+     * kulcsszavait — a szakmaazonosítóval együtt — hosszuk szerint csökkenő
+     * sorrendben próbáljuk a közös [TopicMatch] szabályaival: hosszú kulcsnál
+     * szóeleji egyezés, rövid kulcsnál (csap, víz, cső, fal, fa...) csak
+     * teljes szó, ragos alak vagy felsorolt összetétel — így a „csapat” nem
+     * hozza a vízvezeték-dobozt, a „falat” nem hozza a kőművest, a „Fáradt
+     * vagyok” nem hozza az asztalost. A hosszabb kulcsszó előbbre kerülése
+     * miatt a „fal” (kőműves) nyer a „fa” (asztalos) fölött a „falon”
+     * szóban. A kétértelmű kulcsok (fa, víz, fal, ajtó, asztal, szék, polc,
+     * fiók, bútor, lámpa, wc) csak javításra utaló szóval együtt találnak
+     * ([TopicMatch.hasAmbiguousKey]): a „pohár vizet” és az „asztalnál
+     * vacsoráztunk” nem szakma-kérdés, a „Billeg az asztal” és a „Nincs
+     * víz” viszont az. A doboz címének teljes előfordulása is találat.
      */
     fun boxFor(text: String): Box? = boxFor(boxes, text)
 
@@ -166,7 +173,7 @@ object TradeWorld {
             val title = TaleWorld.fold(box.cim)
             if (title.length >= 4 && folded.contains(title)) return box
         }
-        val words = folded.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+        val words = TopicMatch.words(text)
         if (words.isEmpty()) return null
         val keys = ArrayList<Pair<Box, String>>()
         for (box in list) {
@@ -176,7 +183,12 @@ object TradeWorld {
         val ordered = keys.filter { it.second.length >= 2 }
             .sortedByDescending { it.second.length }
         for ((box, key) in ordered) {
-            if (words.any { it.startsWith(key) }) return box
+            val hit = if (key in TopicMatch.AMBIGUOUS_KEYS) {
+                TopicMatch.hasAmbiguousKey(words, key)
+            } else {
+                TopicMatch.hasKey(words, key)
+            }
+            if (hit) return box
         }
         return null
     }

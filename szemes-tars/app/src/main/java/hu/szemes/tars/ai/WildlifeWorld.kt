@@ -227,16 +227,55 @@ object WildlifeWorld {
 
     /**
      * Találkozási tövek: gidák, fiókák, sérült vagy elütött állat, vadmentés
-     * — ilyenkor a találkozási szabályok a válasz magja.
+     * — ilyenkor a találkozási szabályok a válasz magja. Ezek a veszélyes
+     * témák: felismerésük nem gyengülhet, ezért kapuzatlanul találnak.
      */
     private val ENCOUNTER_STEMS = listOf(
-        "gida", "fioka", "serult", "elutott", "vadmento", "megfog", "hozzanyul",
+        "gida", "fioka", "serult", "elutott", "vadmento", "hozzanyul",
+    )
+
+    /**
+     * Állatra utaló témaszavak: a kétértelmű „mit tegyek”, „találkoz-” és
+     * „megfog-” csak ezek valamelyikével együtt indítja a találkozási
+     * szabályokat — a „Holnap találkozom Péterrel”, a „Megfogadtam, hogy
+     * sportolok” és a „Mit tegyek, ha szomorú vagyok?” nem élővilág-kérdés.
+     * A témaszó összetett szó belsejében is állhat (őzgidát, kisnyulat),
+     * ezért részletszóként keressük — de nem magában a kapuzott szóban
+     * (a „találkozom” „oz” részlete nem őz).
+     */
+    private val ANIMAL_CONTEXT = listOf(
+        "allat", "madar", "oz", "gida", "fioka", "nyul", "roka", "borz",
+        "facan", "szarvas", "vaddiszno", "rigo", "cinege", "fakopancs",
+        "szajko", "golya", "kakukk", "fulemule", "sargarigo", "vorosbegy",
+        "egereszolyv",
     )
 
     /** Általános élővilág-kérdés tövei: ilyenkor a találkozási szabályok jönnek. */
     private val GENERIC_STEMS = listOf(
-        "allat", "elovilag", "termeszet", "talalkoz",
+        "allat", "elovilag",
     )
+
+    /**
+     * Igaz, ha a mondat konkrét találkozásról szól: gida, fióka, sérült vagy
+     * elütött állat kapuzatlanul (veszélyes téma, a felismerése nem
+     * gyengülhet); a „mit tegyek”, „találkoz-” és „megfog-” csak állatra
+     * utaló témaszóval együtt. A [TopicMatch.select] biztonsági elsőbbsége
+     * ezt használja: a konkrét találkozás minden más doboz elé kerül.
+     */
+    internal fun isEncounter(w: Wildlife, text: String): Boolean {
+        val folded = TaleWorld.fold(text)
+        val words = TopicMatch.words(text)
+        if (words.isEmpty()) return false
+        fun hasStem(stem: String) = TopicMatch.hasKey(words, stem)
+        val contextWords = words.filter {
+            !it.startsWith("talalkoz") && !it.startsWith("megfog")
+        }
+        val hasAnimalContext = contextWords.any { word ->
+            ANIMAL_CONTEXT.any { stem -> word.contains(stem) }
+        }
+        val gatedEncounter = folded.contains("mit tegyek") || hasStem("talalkoz") || hasStem("megfog")
+        return ENCOUNTER_STEMS.any { hasStem(it) } || (gatedEncounter && hasAnimalContext)
+    }
 
     /** Illeszkedés keresése a felhasználó mondatához; null, ha nem élővilág-kérdés. */
     fun matchFor(text: String): Selection? = wildlife?.let { matchFor(it, text) }
@@ -250,15 +289,21 @@ object WildlifeWorld {
      * válasz magja. A madár és az állat a neve alapján talál: a faj lapja a
      * hangját és a felismerését is tartalmazza, ezért a névre szóló kérdés
      * erősebb a madárhang-szakasznál. A nyom jellegzetes neve az állat elé
-     * kerül, hogy a „vaddisznó-túrás” a nyomot hozza, ne a vaddisznó lapját. A felismerés
-     * szóalapú és ékezet-normalizált, a ForestWorld mintájára: egy tő akkor
-     * talál, ha egy szó vele kezdődik.
+     * kerül, hogy a „vaddisznó-túrás” a nyomot hozza, ne a vaddisznó lapját.
+     * A felismerés a közös [TopicMatch] szabályaival megy: a fajnevek
+     * jelzője önmagában nem talál (a „Nagyon jó napom volt” nem hozza a
+     * Nagy fakopáncsot, a „Kérek egy fekete kávét” nem hozza a fekete
+     * rigót), a rövid fajnevek (őz, borz, róka, nyúl) csak teljes szóként
+     * vagy ragos alakban találnak (a „Borzasztó napom volt” nem hozza a
+     * borzot), a „nyom” és a „természet” csak szóhatáron talál (nyomtató,
+     * vérnyomás, természetesen kizárva), a „mit tegyek”, „találkoz-” és
+     * „megfog-” pedig csak állatra utaló témaszóval együtt.
      */
     internal fun matchFor(w: Wildlife, text: String): Selection? {
         val folded = TaleWorld.fold(text)
-        val words = folded.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+        val words = TopicMatch.words(text)
         if (words.isEmpty()) return null
-        fun hasStem(stem: String) = words.any { it.startsWith(stem) }
+        fun hasStem(stem: String) = TopicMatch.hasKey(words, stem)
 
         // Jellegzetes nyom: a nyom saját neve dönt, nem az állaté. Csak az a
         // nyom jön, amelynek a nevében a kérésben ténylegesen szereplő tő áll.
@@ -271,30 +316,28 @@ object WildlifeWorld {
             if (track != null) return Selection(nyom = track)
             return Selection(nyomok = true)
         }
-        // Találkozás: gida, fióka, sérült vagy elütött állat, „mit tegyek”
-        // fordulat — a biztonsági jelleg miatt a faj lapja elé kerül, ahogy
-        // az erdő-dobozban a gomba-út áll az élen.
-        if (ENCOUNTER_STEMS.any { hasStem(it) } || folded.contains("mit tegyek")) {
+        // Találkozás: gida, fióka, sérült vagy elütött állat kapuzatlanul
+        // (veszélyes téma, a felismerése nem gyengülhet); a „mit tegyek”,
+        // „találkoz-” és „megfog-” csak állatra utaló témaszóval együtt.
+        if (isEncounter(w, text)) {
             return Selection(talalkozas = true)
         }
-        // Madár: a madár nevének bármely legalább 4 betűs tagja.
+        // Madár: a madár nevének főnévi része; a jelző önmagában nem talál.
         for (bird in w.madarak) {
-            val names = TaleWorld.fold(bird.nev).split(Regex("[^a-z0-9]+"))
-                .filter { it.length >= 4 }
-            if (names.any { name -> hasStem(name) }) return Selection(madar = bird)
+            if (TopicMatch.nameParts(bird.nev).any { hasStem(it) }) {
+                return Selection(madar = bird)
+            }
         }
-        // Állat: a név legalább 4 betűs tagja; a rövid „őz” nevet külön tő fedi.
-        if (hasStem("oz")) {
-            w.allatok.firstOrNull { TaleWorld.fold(it.nev) == "oz" }
-                ?.let { return Selection(allat = it) }
-        }
+        // Állat: a név főnévi része, a rövid neveket (őz, borz, róka, nyúl)
+        // is beleértve — a TopicMatch rövidkulcs-szabálya szerint.
         for (animal in w.allatok) {
-            val names = TaleWorld.fold(animal.nev).split(Regex("[^a-z0-9]+"))
-                .filter { it.length >= 4 }
-            if (names.any { name -> hasStem(name) }) return Selection(allat = animal)
+            if (TopicMatch.nameParts(animal.nev).any { hasStem(it) }) {
+                return Selection(allat = animal)
+            }
         }
-        // Általános nyomkérdés: „nyom” bármely szóban — az összes nyom jön.
-        if (words.any { it.contains("nyom") }) return Selection(nyomok = true)
+        // Általános nyomkérdés: a „nyom” csak szóhatáron talál — az összes
+        // nyom jön. (A nyomtató, a nyomás és a vérnyomás nem nyom.)
+        if (TopicMatch.hasWordFamily(words, "nyom")) return Selection(nyomok = true)
         // Madárhang: éneklő madár, hang alapján határozás, a szakasz maga.
         if (w.madarhang != null &&
             (BIRDSONG_STEMS.any { hasStem(it) } || hasStem("madar") ||
@@ -302,8 +345,11 @@ object WildlifeWorld {
         ) {
             return Selection(madarhang = true)
         }
-        // Általános élővilág-kérdés: a találkozási szabályok.
-        if (GENERIC_STEMS.any { hasStem(it) }) return Selection(talalkozas = true)
+        // Általános élővilág-kérdés: a találkozási szabályok. A „természet”
+        // csak szóhatáron talál: a „Természetesen.” nem élővilág-kérdés.
+        if (GENERIC_STEMS.any { hasStem(it) } || TopicMatch.hasWordFamily(words, "termeszet")) {
+            return Selection(talalkozas = true)
+        }
         return null
     }
 

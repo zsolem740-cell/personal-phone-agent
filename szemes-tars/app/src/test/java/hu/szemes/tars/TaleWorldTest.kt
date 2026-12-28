@@ -128,6 +128,16 @@ class TaleWorldTest {
         assertNull(TaleWorld.taleFor(tales(), "A paszuly felkúszott a kerítésre.") { 0 })
     }
 
+    /** A korrekció szabálya: mese csak a „mese” főnévre vagy kérő alakra
+     *  indul, szó elején — a szó belseji részlet nem kérés. */
+    @Test
+    fun meseNemIndulReszletszora() {
+        // Az „elmeselem” részlete nem mesekérés: nem meséről van szó.
+        assertNull(TaleWorld.taleFor(tales(), "Elmesélem, mi történt ma.") { 0 })
+        // A „Mesélj a munkádról” sem az: a kérő alak más témáról szól.
+        assertNull(TaleWorld.taleFor(tales(), "Mesélj a munkádról") { 0 })
+    }
+
     @Test
     fun uresMeseListaNull() {
         assertNull(TaleWorld.taleFor(emptyList(), "Mondj egy mesét!") { 0 })
@@ -158,6 +168,18 @@ class TaleWorldTest {
         assertNull(TaleWorld.songFor(songs(), "Milyen az időjárás?") { 0 })
         assertNull(TaleWorld.songFor(songs(), "Szeretem a dalokat.") { 0 })
         assertNull(TaleWorld.songFor(emptyList(), "Énekelj!") { 0 })
+    }
+
+    /** A korrekció szabálya: dal csak kérő alakra indul, szó elején — a
+     *  régi részletszavas szabály az „oldalt” és a „szandált” szavakra is
+     *  dalt adott (a „dalt” részlet miatt), és a leíró „énekel” is dalnak
+     *  számított. A dalpróbának a songFor hívást magát kell ellenőriznie,
+     *  mert a MainActivity ezzel az előellenőrzéssel dönt. */
+    @Test
+    fun dalNemIndulReszletszora() {
+        assertNull(TaleWorld.songFor(songs(), "Fordíts egy oldalt a könyvben.") { 0 })
+        assertNull(TaleWorld.songFor(songs(), "Vettem egy szandált.") { 0 })
+        assertNull(TaleWorld.songFor(songs(), "Hogy énekel a fülemüle?") { 0 })
     }
 
     /* ---------- Mese-dalbetét párosítás ---------- */
