@@ -186,6 +186,12 @@ class Memory(context: Context) {
     fun addWithCheck(fact: String): AddResult = synchronized(lock) {
         val f = fact.trim().take(200)
         require(f.isNotBlank()) { "Üres jegyzet." }
+        // Ugyanaz a jegyzet érkezett újra, miközben az előző még függőben van
+        // (pl. az egyik agy időtúllépése után a másik agy ugyanazt küldi):
+        // a kérdés maradjon függőben, és ne íródjon semmi.
+        pendingFactLocked()?.let { p ->
+            if (FactRules.isPendingDuplicate(p.text, f)) return@synchronized AddResult.ConflictHeld(p.oldText, f)
+        }
         if (tryDedup(f)) return@synchronized AddResult.Saved()
         // Ha van függőben lévő jegyzet, az új jegyzet érkezésekor automatikusan mentődik (mindkettő marad).
         flushPendingAsBoth()
@@ -288,13 +294,41 @@ class Memory(context: Context) {
         }
     }
 
-    fun remove(part: String): String {
-        val p = part.trim().lowercase()
-        require(p.isNotBlank()) { "Üres keresés." }
+    /** Melyik jegyzetekre vonatkozik a kérés (szövegekkel); semmit nem módosít. */
+    fun pickFacts(part: String): FactRules.Pick<String> = synchronized(lock) {
+        when (val p = FactRules.pickFor(rows(), part) { it.text }) {
+            is FactRules.Pick.Hits -> FactRules.Pick.Hits(p.items.map { it.text })
+            is FactRules.Pick.TooMany -> FactRules.Pick.TooMany(p.items.map { it.text })
+            is FactRules.Pick.TooGeneral -> FactRules.Pick.TooGeneral
+        }
+    }
+
+    /**
+     * Jegyzet törlése a kiválasztási szabályokkal: túl általános kérésnél vagy
+     * sok találatnál nem töröl, hanem visszakérdeztet. [force] esetén (a „mindet”
+     * válasz után, a kapun át) a sok találat is törlődik.
+     */
+    fun remove(part: String, force: Boolean = false): String {
+        require(part.isNotBlank()) { "Üres keresés." }
         return synchronized(lock) {
-            val hit = rows().filter { it.text.lowercase().contains(p) }
-            hit.forEach { db.delete("facts", "id=?", arrayOf(it.id.toString())) }
-            if (hit.isNotEmpty()) "Elfelejtve (${hit.size} jegyzet)." else "Nem találtam ilyen jegyzetet."
+            when (val pick = FactRules.pickFor(rows(), part) { it.text }) {
+                is FactRules.Pick.TooGeneral ->
+                    "Ez túl általános, semmit sem töröltem. Kérdezd meg a felhasználót, pontosan mit felejts el."
+                is FactRules.Pick.TooMany ->
+                    if (!force) {
+                        "Több jegyzet is illik erre (${pick.items.size}), ezért egyet sem töröltem. A legújabbak: " +
+                            pick.items.takeLast(FactRules.MAX_PICK).joinToString("; ") { it.text } +
+                            ". Kérdezd meg a felhasználót, melyiket felejtsd el."
+                    } else {
+                        pick.items.forEach { db.delete("facts", "id=?", arrayOf(it.id.toString())) }
+                        "Elfelejtve (${pick.items.size} jegyzet): " + pick.items.joinToString("; ") { it.text } + "."
+                    }
+                is FactRules.Pick.Hits -> {
+                    pick.items.forEach { db.delete("facts", "id=?", arrayOf(it.id.toString())) }
+                    if (pick.items.isEmpty()) "Nem találtam ilyen jegyzetet."
+                    else "Elfelejtve (${pick.items.size} jegyzet): " + pick.items.joinToString("; ") { it.text } + "."
+                }
+            }
         }
     }
 
@@ -329,13 +363,20 @@ class Memory(context: Context) {
 
     fun removeEpisodeById(id: Long) = synchronized(lock) { db.delete("episodes", "id=?", arrayOf(id.toString())); Unit }
 
-    /** Epizódok törlése kulcsszó alapján; a töröltek számát adja vissza. */
-    fun removeEpisodesAbout(part: String): Int = synchronized(lock) {
-        val p = part.trim().lowercase()
-        if (p.isBlank()) return@synchronized 0
-        val hits = recentEpisodes(30).filter { it.text.lowercase().contains(p) }
-        hits.forEach { db.delete("episodes", "id=?", arrayOf(it.id.toString())) }
-        hits.size
+    /**
+     * Beszélgetés-emlékek törlése kulcsszó alapján, ugyanazokkal a szabályokkal,
+     * mint a jegyzeteknél: csak egyértelmű kiválasztásnál (vagy [force] esetén)
+     * töröl; a kiválasztás eredményét adja vissza.
+     */
+    fun removeEpisodesAbout(part: String, force: Boolean = false): FactRules.Pick<Episode> = synchronized(lock) {
+        val pick = FactRules.pickFor(recentEpisodes(30), part) { it.text }
+        val toDelete = when (pick) {
+            is FactRules.Pick.Hits -> pick.items
+            is FactRules.Pick.TooMany -> if (force) pick.items else emptyList()
+            is FactRules.Pick.TooGeneral -> emptyList()
+        }
+        toDelete.forEach { db.delete("episodes", "id=?", arrayOf(it.id.toString())) }
+        pick
     }
 
     fun clearEpisodes() = synchronized(lock) { db.delete("episodes", null, null); Unit }
@@ -540,11 +581,9 @@ class Memory(context: Context) {
         taskRows(null, null, "done ASC, CASE WHEN due IS NULL THEN 1 ELSE 0 END, due ASC, created ASC", 100)
     }
 
-    /** Aktív feladat id-k kulcsszó alapján (az emlékeztető törléséhez készre jelöléskor/törléskor). */
-    fun taskIdsAbout(part: String): List<Long> = synchronized(lock) {
-        val p = part.trim().lowercase()
-        if (p.isBlank()) return@synchronized emptyList()
-        openTasks().filter { it.title.lowercase().contains(p) }.map { it.id }
+    /** A kérésre illő aktív feladatok (készre jelöléshez és törléshez); semmit nem módosít. */
+    fun pickTasks(part: String): FactRules.Pick<Task> = synchronized(lock) {
+        FactRules.pickFor(openTasks(), part) { it.title }
     }
 
     fun markTaskDone(id: Long): Boolean = synchronized(lock) {
@@ -554,21 +593,7 @@ class Memory(context: Context) {
         n > 0
     }
 
-    /** Készre jelölés kulcsszó alapján; a készre jelöltek számát adja vissza. */
-    fun markTaskDoneAbout(part: String): Int = synchronized(lock) {
-        var n = 0
-        taskIdsAbout(part).forEach { if (markTaskDone(it)) n++ }
-        n
-    }
-
     fun removeTaskById(id: Long) = synchronized(lock) { db.delete("tasks", "id=?", arrayOf(id.toString())); Unit }
-
-    /** Törlés kulcsszó alapján; a töröltek számát adja vissza. */
-    fun removeTasksAbout(part: String): Int = synchronized(lock) {
-        val ids = taskIdsAbout(part)
-        ids.forEach { db.delete("tasks", "id=?", arrayOf(it.toString())) }
-        ids.size
-    }
 
     /** A kész feladatok törlése (Beállítások: „Kész feladatok törlése”). */
     fun clearDoneTasks(): Int = synchronized(lock) {

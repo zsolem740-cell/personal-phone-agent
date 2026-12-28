@@ -102,3 +102,31 @@ fun speakerSentence(speaker: Speaker): String {
     val role = if (speaker.role.isNotBlank()) " (${speaker.role})" else ""
     return " Most ${speaker.name} beszél veled$role. Őt szólítsd meg, és ne keverd össze mással: amit ő mond, az az ő véleménye."
 }
+
+/** A mentési biztosíték (D lépés) eredménye egy körben. */
+sealed class NoteResult {
+    /** Nem volt kimondott jegyzetkérés, vagy az agy maga mentett: nincs teendő. */
+    object None : NoteResult()
+
+    /** A biztosíték mentette a jegyzetet. */
+    object Saved : NoteResult()
+
+    /** A biztosíték mentése ellentmondásba ütközött; a régi jegyzet szövege. */
+    data class Conflict(val oldText: String) : NoteResult()
+
+    /** A mentés nem sikerült. */
+    object Failed : NoteResult()
+}
+
+/**
+ * A végső válasz szövege a biztosíték eredményével. Ha a biztosíték mentett,
+ * az ő sora hangzik el (az agy esetleges téves „megjegyeztem” állítását nem
+ * ismételjük); ha nincs teendő, az agy válasza változatlanul megy ki.
+ */
+fun notedReply(brainAnswer: String, result: NoteResult): String = when (result) {
+    NoteResult.None -> brainAnswer
+    NoteResult.Saved -> "Megjegyeztem."
+    is NoteResult.Conflict -> "Erről mást jegyeztem fel korábban: „" + result.oldText +
+        "”. Melyik az igaz: a régi, az új, vagy mindkettő?"
+    NoteResult.Failed -> "Ezt most nem tudtam feljegyezni. Mondd el újra, kérlek."
+}

@@ -22,6 +22,18 @@ class Tools(private val ctx: Context) {
     private val memory = Memory(ctx)
     private val settings = Settings(ctx)
 
+    /** Ebben a körben hány mentés történt az eszközökön át (a mentési biztosítékhoz). */
+    private var savesThisTurn = 0
+
+    /** A „mindet” válasz kapuja a felejtés visszakérdezése után. */
+    private val forgetGate = ForgetAllGate()
+
+    /** Új beszélgetési kör: a mentésszámláló nullázódik, a felejtési kapu kört vált. */
+    fun startTurn() {
+        savesThisTurn = 0
+        forgetGate.startTurn()
+    }
+
     /** A nagy agy hívása (a ViewModel köti be); null, ha nincs beállítva. */
     @Volatile
     var think: ((String) -> String)? = null
@@ -143,6 +155,43 @@ class Tools(private val ctx: Context) {
         else "Felvettem a feladataid közé: $title.$note"
     }
 
+    /**
+     * Jegyzet és beszélgetés-emlék elfelejtése; visszakérdezéskor egyik sem
+     * törlődik, és amit nem töröl, azt megmondja. A „több is illik” elutasítást
+     * feljegyzi a kapuba (a későbbi „mindet” válaszhoz); [force] a kapun át,
+     * „mindet” válasz után jön.
+     */
+    private fun forgetText(about: String, force: Boolean = false): String {
+        val pick = memory.pickFacts(about)
+        if (!force && pick is FactRules.Pick.TooMany) forgetGate.recordRefusal(about)
+        val facts = memory.remove(about, force)
+        if (!force && pick !is FactRules.Pick.Hits) return facts
+        return when (val eps = memory.removeEpisodesAbout(about, force)) {
+            is FactRules.Pick.Hits ->
+                if (eps.items.isEmpty()) facts else "$facts Emellett ${eps.items.size} beszélgetés-emlék is törölve."
+            is FactRules.Pick.TooMany ->
+                if (force) "$facts Emellett ${eps.items.size} beszélgetés-emlék is törölve."
+                else "$facts Beszélgetés-emlék is több illik erre (${eps.items.size}), azokból egyet sem töröltem."
+            is FactRules.Pick.TooGeneral -> facts
+        }
+    }
+
+    /** Készre jelölés vagy törlés a kérésre illő feladatokon; bizonytalan kérésnél visszakérdeztet. */
+    private fun onPickedTasks(about: String, notDone: String, done: String, action: (Long) -> Unit): String =
+        when (val pick = memory.pickTasks(about)) {
+            is FactRules.Pick.TooGeneral ->
+                "Ez túl általános, egyet sem $notDone. Kérdezd meg a felhasználót, pontosan melyik feladatra gondol."
+            is FactRules.Pick.TooMany ->
+                "Több feladat is illik erre (${pick.items.size}), ezért egyet sem $notDone: " +
+                    pick.items.take(5).joinToString("; ") { it.title } + ". Kérdezd meg a felhasználót, melyikre gondol."
+            is FactRules.Pick.Hits ->
+                if (pick.items.isEmpty()) "Nem találtam ilyen feladatot: $about."
+                else {
+                    pick.items.forEach { ReminderScheduler.cancel(ctx, it.id); action(it.id) }
+                    "$done (${pick.items.size} db): " + pick.items.joinToString(", ") { it.title } + "."
+                }
+        }
+
     /** Feladatlista szövegesen a modellnek (max 10 sor). */
     private fun listTasksText(filter: String): String {
         val list = when (filter.lowercase()) {
@@ -179,14 +228,45 @@ class Tools(private val ctx: Context) {
     }
 
 
+    /** Új jegyzet mentése ellentmondás-ellenőrzéssel: a mentés eredménye (a biztosíték is ezt használja). */
+    private fun rememberFactResult(fact: String): Memory.AddResult =
+        if (!settings.checkContradictions) {
+            memory.add(fact)
+            Memory.AddResult.Saved()
+        } else memory.addWithCheck(fact)
+
     /** Új jegyzet mentése ellentmondás-ellenőrzéssel (vagy csendben, ha a kapcsoló ki van kapcsolva). */
     private fun rememberFactChecked(fact: String): String {
-        if (!settings.checkContradictions) return memory.add(fact)
-        return when (val r = memory.addWithCheck(fact)) {
+        return when (val r = rememberFactResult(fact)) {
             is Memory.AddResult.Saved -> r.message
             is Memory.AddResult.ConflictHeld -> "ELLENTMONDÁS: ez a régi jegyzet mást állít: „" + r.oldText +
                 "”. Kérdezd meg a felhasználót, melyik az igaz: a régi, vagy amit most mondott. " +
                 "Ne dönts helyette, és ne törölj semmit, amíg nem válaszol."
+        }
+    }
+
+    /**
+     * Mentési biztosíték: ha a kimondott „jegyezd meg, hogy …” kérésre ebben a
+     * körben semmilyen mentés nem történt (az agy kihagyta, nincs eszköze, vagy
+     * nincs internet), a társ maga menti el a jegyzetet a meglévő úton, és csak
+     * akkor mondja, hogy megjegyezte, ha tényleg megtörtént.
+     */
+    fun ensureNoted(heard: String): NoteResult {
+        val note = FactRules.explicitNote(heard) ?: return NoteResult.None
+        if (savesThisTurn > 0) return NoteResult.None
+        return try {
+            when (val r = rememberFactResult(note)) {
+                is Memory.AddResult.Saved -> {
+                    DiagLog.add("jegyzet mentése biztosítékból")
+                    NoteResult.Saved
+                }
+                is Memory.AddResult.ConflictHeld -> {
+                    DiagLog.add("jegyzet mentése biztosítékból")
+                    NoteResult.Conflict(r.oldText)
+                }
+            }
+        } catch (e: Exception) {
+            NoteResult.Failed
         }
     }
 
@@ -296,7 +376,9 @@ class Tools(private val ctx: Context) {
         .put(
             fn(
                 "forget_fact", "Jegyzet törlése, ha a felhasználó kéri, hogy felejts el valamit.",
-                JSONObject().put("about", str("A törlendő jegyzet kulcsszava")), listOf("about")
+                JSONObject().put("about", str("A törlendő jegyzet kulcsszava"))
+                    .put("all", int("Csak akkor 1, ha a felhasználó a „több is illik” visszakérdezésre azt válaszolta, hogy mindet; különben 0")),
+                listOf("about")
             )
         )
         .put(
@@ -335,7 +417,7 @@ class Tools(private val ctx: Context) {
         )
         .put(
             fn(
-                "complete_task", "Feladat készre jelölése kulcsszó vagy sorszám alapján.",
+                "complete_task", "Feladat készre jelölése kulcsszó alapján.",
                 JSONObject().put("about", str("A feladat kulcsszava, pl. tej")), listOf("about")
             )
         )
@@ -416,6 +498,7 @@ class Tools(private val ctx: Context) {
     /** Végrehajt egy műveletet, és rövid szöveges eredményt ad vissza a modellnek. */
     fun execute(name: String, a: JSONObject): String {
         val r = doExecute(name, a)
+        if ((name == "remember_fact" || name == "add_task" || name == "add_event") && !r.startsWith("Hiba")) savesThisTurn++
         try { logEvent(name, a, r) } catch (_: Exception) {}
         return r
     }
@@ -429,8 +512,8 @@ class Tools(private val ctx: Context) {
             "add_event" -> memory.addEvent("naptár", "szerkesztő megnyitva: " + a.optString("title"))
             "open_app" -> memory.addEvent("alkalmazás", "megnyitva: " + a.optString("name"))
             "add_task" -> memory.addEvent("feladat", "felvéve")
-            "complete_task" -> memory.addEvent("feladat", "kész")
-            "remove_task" -> memory.addEvent("feladat", "törölve")
+            "complete_task" -> if (r.startsWith("Készre jelöltem")) memory.addEvent("feladat", "kész")
+            "remove_task" -> if (r.startsWith("Töröltem")) memory.addEvent("feladat", "törölve")
             "resolve_fact" -> memory.addEvent("jegyzet", "ellentmondás feloldva")
             "snooze_task" -> memory.addEvent("feladat", "halasztva")
             "dial" -> memory.addEvent("tárcsázó", "megnyitva")
@@ -475,36 +558,20 @@ class Tools(private val ctx: Context) {
             "check_facts" -> checkFactsText()
             "forget_fact" -> {
                 val about = a.getString("about")
-                val f = memory.remove(about)
-                val n = memory.removeEpisodesAbout(about)
-                when {
-                    n > 0 && f.startsWith("Elfelejtve") -> "$f Emellett $n beszélgetés-emlék is törölve."
-                    n > 0 -> "Elfelejtve ($n beszélgetés-emlék)."
-                    else -> f
-                }
+                if (a.optInt("all", 0) == 1) {
+                    val keyword = forgetGate.acceptedKeyword(about)
+                    if (keyword != null) {
+                        forgetGate.consume()
+                        forgetText(keyword, force = true)
+                    } else {
+                        "Ezt így egyszerre nem tudom törölni. Kérdezd meg a felhasználót, pontosan melyik jegyzetet felejtsd el."
+                    }
+                } else forgetText(about)
             }
             "add_task" -> addTask(a)
             "list_tasks" -> listTasksText(a.optString("filter", "összes"))
-            "complete_task" -> {
-                val about = a.getString("about")
-                val open = memory.openTasks().filter { it.title.contains(about, ignoreCase = true) }
-                if (open.isEmpty()) "Nem találtam ilyen feladatot: $about."
-                else {
-                    open.forEach { ReminderScheduler.cancel(ctx, it.id) }
-                    val n = memory.markTaskDoneAbout(about)
-                    "Készre jelöltem ($n db): " + open.joinToString(", ") { it.title } + "."
-                }
-            }
-            "remove_task" -> {
-                val about = a.getString("about")
-                val open = memory.openTasks().filter { it.title.contains(about, ignoreCase = true) }
-                if (open.isEmpty()) "Nem találtam ilyen feladatot: $about."
-                else {
-                    open.forEach { ReminderScheduler.cancel(ctx, it.id) }
-                    val n = memory.removeTasksAbout(about)
-                    "Töröltem ($n db): " + open.joinToString(", ") { it.title } + "."
-                }
-            }
+            "complete_task" -> onPickedTasks(a.getString("about"), "jelöltem késznek", "Készre jelöltem") { memory.markTaskDone(it) }
+            "remove_task" -> onPickedTasks(a.getString("about"), "töröltem", "Töröltem") { memory.removeTaskById(it) }
             "snooze_task" -> {
                 val about = a.optString("about", "").trim()
                 val minutes = a.optInt("minutes", 60).coerceIn(1, 1440)

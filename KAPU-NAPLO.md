@@ -89,3 +89,13 @@
 - Ok elutasításnál: –
 - Futtatta: Muse (szimuláció + kód)
 - Visszadobás sorszáma ezen a kapun: –
+
+## 0.3 terv C lépés: Felejtés + kedvenc (az új munkarend szerint a kódot ÉpítÉsz írta Claude leírása — a két C-patch — alapján; FactRules.pickFor kiválasztás: pontos szöveg, kifejezés azonos tagadással, szóeleji egyezés; >3 találatnál vagy túl általános kérésnél visszakérdezés és semmi nem törlődik — jegyzetnél, epizódnál, feladatnál egyformán; eseménynapló csak valódi készre jelölés/törlés után; a complete_task leírásából a „sorszám” kikerült; beállításokban a jegyzet csak második koppintásra törlődik; kedvenc-szabály: ugyanannak ugyanaz a kedvence más értékkel ellentmondás, a bővítés és más ember/más kedvenc nem; bukás-előbb Python-tükör csak az új viselkedésre: 40/40, a régi logika a kulcsesetekben hibázik; tesztszám 278 -> 284, a mérvadó Kotlin-tesztfutás a CI)
+- Dátum: 2026-12-28 18:09
+- Verdikt: RENDBEN
+- Futtatta: Muse (szimuláció + kód)
+
+## 0.3 terv D lépés: Mentési biztosíték (a kódot ÉpítÉsz írta Claude leírása alapján; Tools.startTurn nullázza a mentésszámlálót, az execute számolja a sikeres remember_fact/add_task/add_event hívásokat; ensureNoted: ha a kimondott „jegyezd meg” kérésre nem mentődött semmi, a társ maga ment a meglévő úton, és a ReplyText.notedReply négy sora közül csak a valós kimenetel hangzik el; Memory.addWithCheck: a függőben lévő jegyzet norm-azonos ismétlése függőben marad, semmi nem íródik (FactRules.isPendingDuplicate); „mindet” a visszakérdezés után: forget_fact all paraméter és a tiszta ForgetAllGate — csak korábbi, legfeljebb két körrel ezelőtti „több is illik” elutasításra, az eredetileg elutasított kulcsszóval; tesztszám 284 -> 295, a mérvadó Kotlin-tesztfutás a CI. Jegyzet: a telefonos próba a C+D összevonása után, a telepítéskor jön — repülő módban „Jegyezd meg, hogy szeretem a dödöllét”, ellenőrzés a Beállításokban; internettel ellentmondó jegyzet; „Felejtsd el” soktalálatos szóval, majd „mindet”)
+- Dátum: 2026-12-28 18:09
+- Verdikt: RENDBEN
+- Futtatta: Muse (szimuláció + kód)
