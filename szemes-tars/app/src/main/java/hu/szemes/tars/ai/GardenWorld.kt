@@ -229,6 +229,23 @@ object GardenWorld {
         "ultessek", "ultessunk", "ultetes", "metsz",
     )
 
+    /**
+     * Kerti témaszavak: a hónapnév csak ezek valamelyikével együtt talál,
+     * különben a „Májusban lesz a születésnapom” is kerti kérdéssé válna.
+     * A „vet” és az „ültet” igék tövei a tárgyas ragozásban megváltoznak
+     * (vessek, ültessek), ezért mindkét tőalak szerepel.
+     */
+    private val MONTH_CONTEXT = listOf(
+        "kert", "vet", "vess", "ultet", "ultess", "metsz", "palanta",
+    )
+
+    /**
+     * Témaszavak a határozáshoz: a „határoz-” tő csak növényre, fára vagy
+     * madárra utaló szóval együtt indít határozást — a „Határozott ember
+     * vagyok” nem kerti kérdés.
+     */
+    private val TOPIC_CONTEXT = listOf("noveny", "fa", "madar")
+
     /** Illeszkedés keresése a felhasználó mondatához; null, ha nem kerti kérdés. */
     fun matchFor(text: String): Selection? = garden?.let { matchFor(it, text) }
 
@@ -237,18 +254,24 @@ object GardenWorld {
      * Az illeszkedési sorrend: határozás, probléma, növény, hónap, általános
      * kerti kérdés — így a „Sárgul a paradicsom levele” a problémát hozza
      * (nem a paradicsom gondozási lapját), a „Mit vessek márciusban?” pedig
-     * a hónapot (nem az általános naptárat). A felismerés szóalapú és
-     * ékezet-normalizált, a TradeWorld mintájára: egy tő akkor talál, ha egy
-     * szó vele kezdődik (a magyar ragozást ez fedi).
+     * a hónapot (nem az általános naptárat). A felismerés a közös
+     * [TopicMatch] szabályaival megy: a hónapnév csak kerti témaszóval
+     * együtt talál, a „határoz-” tő csak növényre, fára vagy madárra utaló
+     * szóval együtt.
      */
     internal fun matchFor(g: Garden, text: String): Selection? {
-        val folded = TaleWorld.fold(text)
-        val words = folded.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+        val words = TopicMatch.words(text)
         if (words.isEmpty()) return null
-        fun hasStem(stem: String) = words.any { it.startsWith(stem) }
+        fun hasStem(stem: String) = TopicMatch.hasKey(words, stem)
 
-        // Határozásindítás: kifejezett kérés vagy „milyen növény” fordulat.
-        if (g.hatarozo != null && (folded.contains("milyen noveny") || hasStem("hataroz"))) {
+        // Határozásindítás: „milyen növény” fordulat, vagy határozó tő
+        // növényre, fára, madárra utaló témaszóval.
+        val milyenNoveny = (0 until words.size - 1).any {
+            words[it] == "milyen" && words[it + 1].startsWith("noveny")
+        }
+        if (g.hatarozo != null &&
+            (milyenNoveny || (hasStem("hataroz") && TOPIC_CONTEXT.any { hasStem(it) }))
+        ) {
             return Selection(hatarozo = true)
         }
         // Probléma a tünet jellemző töve alapján.
@@ -262,13 +285,15 @@ object GardenWorld {
         // „Fűszerek: bazsalikom, petrezselyem, kapor” lap tagonként is talál).
         for (sheet in g.gondozas) {
             val names = sheet.noveny.split(':', ',').map { TaleWorld.fold(it).trim() }
-                .filter { it.length >= 4 }
+                .filter { it.length >= 3 }
             if (names.any { name -> hasStem(name) }) return Selection(gondozas = sheet)
         }
-        // Hónap a naptárból.
+        // Hónap a naptárból: csak kerti témaszóval együtt.
         for (month in g.naptar) {
             val name = TaleWorld.fold(month.honap)
-            if (name.length >= 4 && hasStem(name)) return Selection(honap = month)
+            if (hasStem(name) && MONTH_CONTEXT.any { hasStem(it) }) {
+                return Selection(honap = month)
+            }
         }
         // Általános kerti kérdés: a teljes naptár.
         if (GENERIC_STEMS.any { hasStem(it) }) return Selection(teljesNaptar = true)

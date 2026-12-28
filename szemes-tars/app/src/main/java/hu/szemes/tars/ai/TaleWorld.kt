@@ -21,11 +21,66 @@ object TaleWorld {
     private const val TALES_FILE = "mesek.json"
     private const val SONGS_FILE = "dalok.json"
 
-    /** Mesekérés kulcsszavai ékezet nélkül, kisbetűvel ("mesél", "mesét" alakok). */
-    private val TALE_KEYWORDS = listOf("mesel", "meset")
+    /**
+     * Mesekérés kérő alakjai ékezet nélkül, kisbetűvel (mesélj, meséld,
+     * mesélnél, mesélsz), szó elején. Az „elmeselem” szó belseji részlete
+     * nem kérés: elmesélni bármit lehet, nem csak mesét.
+     */
+    private val TALE_REQUEST_STEMS = listOf("meselj", "meseld", "meselnel", "meselsz")
 
-    /** Dalkérés kulcsszavai ékezet nélkül, kisbetűvel ("énekel", "dalol", "dalt"). */
-    private val SONG_KEYWORDS = listOf("enekel", "dalol", "dalt")
+    /**
+     * A „mese” főnév alakjai: teljes szó vagy ragos alak (mese, mesét,
+     * mesék, mesében...) indít mesét; a szó belseji részlet nem.
+     */
+    private val TALE_NOUN_FORMS = listOf("mese", "meset", "mesek")
+
+    /**
+     * Dalkérés kérő alakjai ékezet nélkül, kisbetűvel: csak ezek indítanak
+     * véletlen dalt, szó elején. A régi részletszavas szabály az „oldalt”
+     * és a „szandált” szavakra is dalt indított („dalt” részlet) — a
+     * „Hogy énekel a fülemüle?” sem dalkérés: az ige leíró alakja nem kérő.
+     */
+    private val SONG_REQUEST_STEMS = listOf(
+        "enekelj", "enekeld", "enekelsz", "enekelnel", "elenekel",
+        "dalolj", "dalt",
+    )
+
+    /** Szavak, amelyek a kérő alak mellett nem számítanak megnevezett témának. */
+    private val TALE_FILLER_WORDS = setOf(
+        "a", "az", "egy", "el", "nekem", "valamit", "valami", "kerlek",
+    )
+
+    /**
+     * Igaz, ha a mondat mesekérés, és véletlen mese indítható rá: a „mese”
+     * főnév teljes szóként vagy ragos alakban szerepel, vagy a kérő alak
+     * mellett nincs megnevezett más téma. A „Mesélj a munkádról” ezért nem
+     * mesekérés: ott a „mesélj” nem meséről szól. (A cím szerinti és a
+     * töredékes találat külön út: a „Mesélj a kiskakasról” a kiskakas
+     * meséjét hozza, lásd [taleFor].)
+     */
+    internal fun isTaleRequest(words: List<String>): Boolean {
+        if (hasTaleNoun(words)) return true
+        if (!hasTaleStem(words)) return false
+        val rest = words.filter { word ->
+            TALE_REQUEST_STEMS.none { word.startsWith(it) } && word !in TALE_FILLER_WORDS
+        }
+        return rest.isEmpty()
+    }
+
+    /** Igaz, ha a mondatban a „mese” főnév szerepel teljes szóként vagy
+     *  ragos alakban (mese, mesét, mesék, mesében...). */
+    internal fun hasTaleNoun(words: List<String>): Boolean =
+        words.any { word ->
+            TALE_NOUN_FORMS.any { TopicMatch.matchesWordFamily(word, it) }
+        }
+
+    /** Igaz, ha a mondatban mesekérő tő szerepel szó elején (a töredék-kapuhoz). */
+    internal fun hasTaleStem(words: List<String>): Boolean =
+        words.any { word -> TALE_REQUEST_STEMS.any { word.startsWith(it) } }
+
+    /** Igaz, ha a mondat dalkérés: kérő alak szó elején. */
+    internal fun isSongRequest(words: List<String>): Boolean =
+        words.any { word -> SONG_REQUEST_STEMS.any { word.startsWith(it) } }
 
     data class Tale(
         val cim: String,
@@ -177,26 +232,38 @@ object TaleWorld {
     /** Meseválasztás a felhasználó mondatához; null, ha nem mesekérés. */
     fun taleFor(text: String): Tale? = taleFor(tales, text) { n -> Random.nextInt(n) }
 
-    /** Paraméteres változat (tesztelhető: a véletlen választás kívülről adható). */
+    /**
+     * Paraméteres változat (tesztelhető: a véletlen választás kívülről adható).
+     * A teljes cím önmagában is találat; a jellegzetes cím-töredékhez kérő
+     * tő vagy a „mese” főnév kell („Mesélj a kiskakasról”, „Mondd el a
+     * gömböcös mesét!”); véletlen mese csak valódi mesekérésre indul
+     * ([isTaleRequest]) — az „Elmesélem, mi történt ma” és a „Mesélj a
+     * munkádról” nem indít mesét.
+     */
     internal fun taleFor(list: List<Tale>, text: String, pick: (Int) -> Int): Tale? {
         if (list.isEmpty()) return null
         val folded = fold(text)
-        val hasKeyword = TALE_KEYWORDS.any { folded.contains(it) }
-        matchByTitle(list, { it.cim }, folded, hasKeyword)?.let { return it }
-        if (hasKeyword) return list[pick(list.size).coerceIn(0, list.size - 1)]
+        val words = TopicMatch.words(text)
+        matchByTitle(list, { it.cim }, folded, hasTaleStem(words) || hasTaleNoun(words))?.let { return it }
+        if (isTaleRequest(words)) return list[pick(list.size).coerceIn(0, list.size - 1)]
         return null
     }
 
     /** Dalválasztás a felhasználó mondatához; null, ha nem dalkérés. */
     fun songFor(text: String): Song? = songFor(songs, text) { n -> Random.nextInt(n) }
 
-    /** Paraméteres változat (tesztelhető: a véletlen választás kívülről adható). */
+    /**
+     * Paraméteres változat (tesztelhető: a véletlen választás kívülről adható).
+     * A teljes cím önmagában is találat; a jellegzetes cím-töredékhez és a
+     * véletlen dalhoz kérő alak kell, szó elején ([isSongRequest]) — az
+     * „oldalt”, a „szandált” és a leíró „énekel” nem indít dalt.
+     */
     internal fun songFor(list: List<Song>, text: String, pick: (Int) -> Int): Song? {
         if (list.isEmpty()) return null
         val folded = fold(text)
-        val hasKeyword = SONG_KEYWORDS.any { folded.contains(it) }
-        matchByTitle(list, { it.cim }, folded, hasKeyword)?.let { return it }
-        if (hasKeyword) return list[pick(list.size).coerceIn(0, list.size - 1)]
+        val request = isSongRequest(TopicMatch.words(text))
+        matchByTitle(list, { it.cim }, folded, request)?.let { return it }
+        if (request) return list[pick(list.size).coerceIn(0, list.size - 1)]
         return null
     }
 

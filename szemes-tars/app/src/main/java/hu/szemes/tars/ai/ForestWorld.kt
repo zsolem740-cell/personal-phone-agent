@@ -223,18 +223,50 @@ object ForestWorld {
     }
 
     /**
-     * Gomba-felismerő tövek (ékezet-normalizálva): a gomba szó és a veszélyes
-     * fajok jellemző névrészei. Ha ezek bármelyike talál, a kérés gomba-útra
-     * megy — a fahatározó elé is, mert a határozókulcs gombára nem vonatkozik.
+     * Gomba-felismerő tövek (ékezet-normalizálva): a veszélyes fajok jellemző
+     * névrészei. A „gomba” szó maga külön szabály: összetett szó belsejében
+     * is talál ([isMushroomQuestion]), mert az „őzlábgombát” is gombakérdés —
+     * itt a kihagyás a veszélyes, nem a fölösleges találat. Ha a tövek
+     * bármelyike talál, a kérés gomba-útra megy — a fahatározó elé is, mert
+     * a határozókulcs gombára nem vonatkozik.
      */
     private val MUSHROOM_STEMS = listOf(
-        "gomba", "galoca", "susulyka", "pokhalosgomba", "pokhalos",
+        "galoca", "susulyka", "pokhalos",
+        "csiperke", "vargany", "ozlab", "tinoru",
     )
+
+    /**
+     * Igaz, ha a mondat gomba-témájú: bármely szó, amelyben benne van a
+     * „gomba” (szó elején vagy összetétel belsejében), vagy a veszélyes
+     * fajok jellemző töveinek egyike. Veszélyes téma: a felismerése nem
+     * gyengülhet, ezért a „gomba” szó belseji egyezése is találat.
+     */
+    internal fun isMushroomQuestion(f: Forest, text: String): Boolean {
+        if (f.gombak == null) return false
+        val words = TopicMatch.words(text)
+        if (words.isEmpty()) return false
+        if (words.any { it.contains("gomba") }) return true
+        return MUSHROOM_STEMS.any { TopicMatch.hasKey(words, it) }
+    }
 
     /** Általános erdei kérdés tövei: ilyenkor a viselkedési szabályok jönnek. */
     private val GENERIC_STEMS = listOf(
-        "erdo", "kirandul", "tura", "tuzrak", "viselked",
+        "erdo", "kirandul", "tura", "tuzrak",
     )
+
+    /**
+     * Fára utaló témaszavak: a „nyár” csak ezek valamelyikével együtt (vagy
+     * „nyárfa” alakban) talál — a „Nyáron utazunk” nem erdei kérdés.
+     * A „viselked-” tő is csak ilyen témaszóval együtt indítja a viselkedési
+     * szabályokat: a „Rosszul viselkedett a főnök” nem az.
+     */
+    private val TREE_CONTEXT = listOf("fa", "level", "kereg", "erdo")
+
+    /**
+     * Témaszavak a határozáshoz: a „határoz-” tő csak növényre, fára vagy
+     * madárra utaló szóval együtt indít fahatározást.
+     */
+    private val TOPIC_CONTEXT = listOf("noveny", "fa", "madar")
 
     /** Illeszkedés keresése a felhasználó mondatához; null, ha nem erdei kérdés. */
     fun matchFor(text: String): Selection? = forest?.let { matchFor(it, text) }
@@ -246,42 +278,58 @@ object ForestWorld {
      * fahatározóba, és az ehetőségi kérdés is a gombatananyagot hozza az
      * ÁLLJ-határral együtt. Az erdőtípus jellegzetes (-es/-os végű) neve a fa
      * elé kerül, így a „gyertyános-tölgyes” az erdőtípust hozza, nem a
-     * gyertyán lapját. A felismerés szóalapú és ékezet-normalizált, a
-     * GardenWorld mintájára: egy tő akkor talál, ha egy szó vele kezdődik.
+     * gyertyán lapját. A felismerés a közös [TopicMatch] szabályaival megy:
+     * a fajnevek jelzője önmagában nem talál (a „Fehér inget vettem” nem
+     * hozza a fehér füzet), a rövid fajnevek (fűz, bükk, éger, hárs, akác)
+     * csak teljes szóként vagy ragos alakban találnak (a „füzetet” nem
+     * talál a „fűz”-re), a „nyár” csak fára utaló témaszóval vagy „nyárfa”
+     * alakban, a „határoz-” és a „viselked-” tő csak témaszóval.
      */
     internal fun matchFor(f: Forest, text: String): Selection? {
-        val folded = TaleWorld.fold(text)
-        val words = folded.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+        val words = TopicMatch.words(text)
         if (words.isEmpty()) return null
-        fun hasStem(stem: String) = words.any { it.startsWith(stem) }
+        fun hasStem(stem: String) = TopicMatch.hasKey(words, stem)
 
         // Gomba: a gombatananyag és az ÁLLJ-határ töltődik, sosem a határozó.
-        if (f.gombak != null && MUSHROOM_STEMS.any { hasStem(it) }) {
+        if (isMushroomQuestion(f, text)) {
             return Selection(gomba = true)
         }
-        // Erdőtípus: a típusnév bármely legalább 5 betűs tagja.
+        // Erdőtípus: a típusnév felismerő részei (jelzők nélkül).
         for (type in f.erdoTipusok) {
-            val names = TaleWorld.fold(type.nev).split(Regex("[^a-z0-9]+"))
-                .filter { it.length >= 5 }
-            if (names.any { name -> hasStem(name) }) return Selection(erdoTipus = type)
+            if (TopicMatch.nameParts(type.nev).any { hasStem(it) }) {
+                return Selection(erdoTipus = type)
+            }
         }
-        // Fa: a fa nevének bármely legalább 4 betűs tagja; a rövid „fűz”
-        // nevet külön tő fedi.
-        if (hasStem("fuz")) {
-            f.fak.firstOrNull { TaleWorld.fold(it.nev).contains("fuz") }
-                ?.let { return Selection(fa = it) }
-        }
+        // Fa: a fa nevének főnévi részei; a jelző önmagában nem talál.
         for (tree in f.fak) {
-            val names = TaleWorld.fold(tree.nev).split(Regex("[^a-z0-9]+"))
-                .filter { it.length >= 4 }
-            if (names.any { name -> hasStem(name) }) return Selection(fa = tree)
+            for (part in TopicMatch.nameParts(tree.nev)) {
+                if (part == "nyar") {
+                    // A „nyár” kétértelmű: csak „nyárfa” alakban, vagy ragos
+                    // alakban fára utaló témaszó mellett talál.
+                    val nyarfa = words.any { it.startsWith("nyarfa") }
+                    val nyarAlak = hasStem("nyar") && TREE_CONTEXT.any { hasStem(it) }
+                    if (nyarfa || nyarAlak) return Selection(fa = tree)
+                } else if (hasStem(part)) {
+                    return Selection(fa = tree)
+                }
+            }
         }
-        // Határozásindítás: kifejezett kérés vagy „milyen fa” fordulat.
-        if (f.hatarozo != null && (folded.contains("milyen fa") || hasStem("hataroz"))) {
+        // Határozásindítás: „milyen fa” fordulat, vagy határozó tő növényre,
+        // fára, madárra utaló témaszóval.
+        val milyenFa = (0 until words.size - 1).any {
+            words[it] == "milyen" && words[it + 1] == "fa"
+        }
+        if (f.hatarozo != null &&
+            (milyenFa || (hasStem("hataroz") && TOPIC_CONTEXT.any { hasStem(it) }))
+        ) {
             return Selection(hatarozo = true)
         }
-        // Általános erdei kérdés: a viselkedési szabályok.
+        // Általános erdei kérdés: a viselkedési szabályok. A „viselked-” tő
+        // önmagában nem elég: fára, erdőre utaló témaszó is kell mellé.
         if (GENERIC_STEMS.any { hasStem(it) }) return Selection(viselkedes = true)
+        if (hasStem("viselked") && TREE_CONTEXT.any { hasStem(it) }) {
+            return Selection(viselkedes = true)
+        }
         return null
     }
 
