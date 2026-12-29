@@ -237,6 +237,17 @@ class SpeechInput(private val context: Context) {
     fun lastWasSilence(): Boolean =
         lastErrorCode == SpeechRecognizer.ERROR_NO_MATCH || lastErrorCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
 
+    /** Az utolsó hiba hálózati hiba volt-e (az offline hallás-jelzés döntéseihez). */
+    fun lastWasNetworkError(): Boolean =
+        lastErrorCode == SpeechRecognizer.ERROR_NETWORK || lastErrorCode == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
+
+    /** Van-e internetkapcsolat (a HybridBrain hasNet mintájára). */
+    fun hasNetwork(): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
     /** Az éppen aktív felismerő példány (kívülről megszakítható, lásd interruptListening). */
     @Volatile
     private var activeRec: SpeechRecognizer? = null
@@ -337,7 +348,26 @@ class SpeechInput(private val context: Context) {
 
     private suspend fun listenRaw(): String? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine<String?> { cont ->
-            val rec = SpeechRecognizer.createSpeechRecognizer(context)
+            // Felismerő-választás (RecognizerChoice): online a normál
+            // rendszer-felismerő; offline a készüléken belüli, ha tudja a
+            // készülék, különben a normál felismerő offline-előny jelzővel —
+            // a rendszer-felismerő internet nélkül hálózati hibával elhalna,
+            // és a mondat el sem jutna a társig. Ez a létrehozási pont közös,
+            // így a speakInterruptible „füle” is ugyanígy választ.
+            val choice = RecognizerChoice.choose(
+                apiLevel = android.os.Build.VERSION.SDK_INT,
+                onDeviceAvailable = SpeechRecognizer.isOnDeviceRecognitionAvailable(context),
+                hasNetwork = hasNetwork(),
+            )
+            val rec = if (choice.kind == RecognizerChoice.Kind.ON_DEVICE) {
+                try {
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                } catch (_: Exception) {
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                }
+            } else {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            }
             activeRec = rec
             // Egyszeri lezárás: a felismerő visszahívása, a külső megszakítás
             // és a korutin-megszakítás közül csak az első zárhat le.
@@ -375,6 +405,7 @@ class SpeechInput(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hu-HU")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                if (choice.preferOffline) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
             rec.startListening(intent)
             cont.invokeOnCancellation {
@@ -691,6 +722,14 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Kör-feldolgozási zár: a hangos ciklus és a gépelt beküldés sosem dolgoz fel egyszerre. */
     private val turnMutex = Mutex()
+
+    /**
+     * Az „offline nem hallak” jelzés kapuja: ha a hallgatás hálózati hibával
+     * hal el hálózat nélkül, a társ egyszer szól, hogy írjanak neki a mezőbe
+     * — ne hallgasson némán. Sikeres hallás vagy a hálózat visszatérése
+     * újraélesíti (a turn() minden körben jelzi a hálózat állapotát).
+     */
+    private val offlineNotice = OfflineNoticeGate()
 
     /** Fut-e bármelyik kör (hangos vagy gépelt)? */
     private fun anyTurnActive(): Boolean =
@@ -1299,6 +1338,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         // A hibajelzők nullázása közvetlenül a saját hallgatás előtt, hogy a
         // megszakítás-jelző biztosan erre a hallgatásra vonatkozzon.
         input.clearError()
+        // Az offline-jelzés kapuja a hálózat visszatéréséből élesedik újra.
+        offlineNotice.noteNetwork(input.hasNetwork())
         val wakeMode = settings.wakeWord && talkMode == TalkMode.WAKE
         _state.value = UiState(
             if (wakeMode && System.currentTimeMillis() >= awakeUntil) Mood.NEUTRAL else Mood.LISTENING,
@@ -1314,8 +1355,17 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = UiState(Mood.NEUTRAL, if (wakeMode) "" else "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
             // A felismerési hiba kódja a naplóba kerül (beszélgetés-szöveg nélkül), hogy legközelebb látszódjon az ok.
             DiagLog.add("hallgatás hiba: " + input.lastError.ifBlank { "nincs eredmény" })
+            // Ha a hallgatás hálózati hibával halt el és nincs hálózat, a társ
+            // egyszer szóljon, hogy nem hall, és a gépelős mezőt javasolja —
+            // néma nem reagálás helyett (OfflineNoticeGate: egyszeri jelzés,
+            // sikeres hallásnál vagy a hálózat visszatérésekor újraélesedik).
+            if (offlineNotice.shouldAnnounce(input.lastWasNetworkError(), input.hasNetwork())) {
+                say("Most nincs internet, így nem hallak. Írj nekem a mezőbe, azt elolvasom.", Mood.NEUTRAL)
+            }
             return if (input.lastWasSilence()) TurnResult.SILENCE else TurnResult.ERROR
         }
+        // Sikeres hallás: az offline-jelzés újraélesedik.
+        offlineNotice.onHeard()
         return turnMutex.withLock { processHeard(heard, wakeMode) }
     }
 
