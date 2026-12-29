@@ -139,3 +139,9 @@
 - Dátum: 2026-12-29
 - Verdikt: Claude átnézése: függőben
 - Futtatta: ÉpítÉsz (kód)
+
+## Főképernyő elrendezés: második javítókör a PR #60 Claude különbözet-átnézésére (Claude verdiktje a javított változatra: JAVÍTANDÓ — egy pont: a movableContentOf nem volt remember-ben (val bottomBlock = movableContentOf { ... }), így minden újrarajzolás — tekintet- vagy hangulatváltozás is kiváltja — új tartalomként építette újra az alsó blokkot, és a beviteli mező gépelés közben várhatóan elvesztette a fókuszt, a billentyűzet becsukódott. Most Claude előírása szerint: val bottomBlock = remember { movableContentOf { ... } } — a blokk tartalma változatlan, a benne olvasott állapot-delegáltak (ui, reason, timing, voiceNote, typedText) remember mellett is frissülnek. Semmi más nem változott: a kétállapotú elrendezés, a diagnosztika 160 dp-os felső korlátja görgetéssel, a fejléc-kattintás rendje és minden viselkedés marad; új teszt nem készült, a tesztszám marad 346, régi teszt nem változott, a mérvadó Kotlin-tesztfutás a CI. Claude kérésére ebbe a körbe külön sorban bekerül a #59 nyitva maradt pontja is:)
+a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
+- Dátum: 2026-12-29
+- Verdikt: Claude átnézése: függőben
+- Futtatta: ÉpítÉsz (kód)
