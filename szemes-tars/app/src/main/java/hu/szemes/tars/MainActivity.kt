@@ -64,12 +64,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
@@ -3136,6 +3141,10 @@ class MainActivity : ComponentActivity() {
         vm.applyWake(micGranted)
     }
 
+    @OptIn(
+        androidx.compose.runtime.ExperimentalComposeApi::class,
+        androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    )
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -3239,31 +3248,35 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    // Függőleges rend: fejlécsáv, arc, alsó oszlop. A
-                    // navigationBarsPadding + imePadding itt, a gyökéroszlopon
-                    // szűkíti a teljes elrendezést, így felnyíló billentyűzetnél
-                    // az arc súlyozott területe adja a helyet, és a beviteli sor
-                    // nem úszik fel az arcra (a #114 telefonos próbáján talált
-                    // elrendezési hiba javítása; a viselkedés változatlan).
-                    Column(
-                        Modifier.fillMaxSize().navigationBarsPadding().imePadding()
-                    ) {
-                        // Felső sáv: a beszélő-sor és a „beállítások” egy sorban,
-                        // az állapotjelzés alatta, külön sorban — a három szöveg
-                        // így sosem íródik egymásra (eddig abszolút pozícióval
-                        // ugyanabban a felső sávban álltak, és összeértek).
+                    // Elrendezés két állapotban (a #60 első körének Claude-átnézése
+                    // alapján javítva): zárt billentyűzetnél az arc tölti ki a
+                    // teljes képernyőt, mint a #60 előtt — a fejléc és az alsó
+                    // oszlop rajta ül, átfedve, így az arc mérete nem függ a
+                    // sávok magasságától és nem ugrál. Csak nyitott
+                    // billentyűzetnél szorul az arc a fejléc és a beviteli sor
+                    // közé (súlyozott terület az oszloprendben), és akkor
+                    // arányosan kisebb. A fejléc szövegei mindkét állapotban
+                    // külön sorokban állnak, sosem íródnak egymásra.
+                    val imeVisible = WindowInsets.isImeVisible
+
+                    // A fejléc: a beszélő-sor és a „beállítások” egy sorban,
+                    // az állapotjelzés alatta, külön sorban. A beszélőváltás
+                    // koppinthatósága csak magán a szövegen van — a sor
+                    // közepét kattinthatóság nélküli Spacer tölti ki.
+                    @Composable
+                    fun HeaderBlock(modifier: Modifier = Modifier) {
                         Column(
-                            Modifier.fillMaxWidth().statusBarsPadding()
+                            modifier.fillMaxWidth().statusBarsPadding()
                                 .padding(start = 20.dp, end = 20.dp, top = 20.dp)
                         ) {
-                            Row(Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 // Ki beszél most: koppintással váltható.
                                 BasicText(
                                     text = "Most: " + speaker.name + " · koppints a váltáshoz",
                                     style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
-                                    modifier = Modifier.weight(1f)
-                                        .clickable { vm.toggleSpeaker() },
+                                    modifier = Modifier.clickable { vm.toggleSpeaker() },
                                 )
+                                Spacer(Modifier.weight(1f))
                                 BasicText(
                                     text = "beállítások",
                                     style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
@@ -3278,30 +3291,44 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp),
                             )
                         }
-                        // Az arc a fennmaradó helyet kapja: a vászon a saját
-                        // területének méretéből arányosan rajzol, így a terület
-                        // zsugorodásakor az arc egészben, arányosan kisebb lesz,
-                        // és a beviteli sor sosem lóg rá.
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, waitingSignal = settings.waitingSignal) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, wireframe = settings.wireframeFace, waitingSignal = settings.waitingSignal)
-                        }
-                        // A képernyő alja: a meglévő szöveges diagnosztika (ha be van kapcsolva),
-                        // alatta a gépelt bevitel sora — a begépelt mondat ugyanoda fut be,
-                        // mint a kimondott (vm.submitTyped -> processHeard).
+                    }
+
+                    // Az aktív arcvászon: a rajz a saját területének méretéből
+                    // arányosan méretez, így kisebb területen egészben,
+                    // arányosan kisebb lesz.
+                    @Composable
+                    fun FaceBlock() {
+                        if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, waitingSignal = settings.waitingSignal) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, wireframe = settings.wireframeFace, waitingSignal = settings.waitingSignal)
+                    }
+
+                    // Az alsó oszlop: a szöveges diagnosztika (ha be van kapcsolva),
+                    // alatta a gépelt bevitel sora — a begépelt mondat ugyanoda fut be,
+                    // mint a kimondott (vm.submitTyped -> processHeard). A blokk
+                    // movableContentOf: a két elrendezési állapot közötti váltáskor
+                    // átköltözik a fában, de a beviteli mező fókusza és állapota
+                    // megmarad (a billentyűzet nem csukódik be a váltástól).
+                    // A diagnosztika felső korlátot kap görgetéssel, így hosszú
+                    // válasz (mese) sem szoríthatja ki az arcot, és a beviteli
+                    // sor mindig látszik.
+                    val bottomBlock = movableContentOf {
                         Column(
                             Modifier.fillMaxWidth().padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            if (settings.showText) BasicText(
-                                text = (if (ui.online) "online" else "offline") +
-                                    (if (reason.isNotBlank()) " (" + reason + ")" else "") +
-                                    (if (ui.continuous) " · folyamatos" else "") +
-                                    (if (timing.isNotBlank()) "\n" + timing else "") +
-                                    (if (voiceNote.isNotBlank()) "\n" + voiceNote else "") +
-                                    (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
-                                style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
-                            )
+                            if (settings.showText) {
+                                val diagScroll = rememberScrollState()
+                                BasicText(
+                                    text = (if (ui.online) "online" else "offline") +
+                                        (if (reason.isNotBlank()) " (" + reason + ")" else "") +
+                                        (if (ui.continuous) " · folyamatos" else "") +
+                                        (if (timing.isNotBlank()) "\n" + timing else "") +
+                                        (if (voiceNote.isNotBlank()) "\n" + voiceNote else "") +
+                                        (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
+                                    style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
+                                    modifier = Modifier.heightIn(max = 160.dp).verticalScroll(diagScroll),
+                                )
+                            }
                             Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -3341,6 +3368,31 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    if (imeVisible) {
+                        // Nyitott billentyűzet: oszloprend — fejléc, súlyozott
+                        // arcterület, alsó oszlop; az imePadding a gyökéroszlopon
+                        // emeli az elrendezést a billentyűzet fölé, az arc
+                        // területe adja a helyet.
+                        Column(
+                            Modifier.fillMaxSize().navigationBarsPadding().imePadding()
+                        ) {
+                            HeaderBlock()
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                FaceBlock()
+                            }
+                            bottomBlock()
+                        }
+                    } else {
+                        // Zárt billentyűzet: az arc a teljes képernyőn, a fejléc
+                        // és az alsó oszlop rajta ül, átfedve (a #60 előtti rend,
+                        // de a fejlécszövegek külön sorokban, átfedés nélkül).
+                        FaceBlock()
+                        HeaderBlock(Modifier.align(Alignment.TopCenter))
+                        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+                            bottomBlock()
                         }
                     }
                 }
