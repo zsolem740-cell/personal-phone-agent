@@ -3304,13 +3304,18 @@ class MainActivity : ComponentActivity() {
                     // Az alsó oszlop: a szöveges diagnosztika (ha be van kapcsolva),
                     // alatta a gépelt bevitel sora — a begépelt mondat ugyanoda fut be,
                     // mint a kimondott (vm.submitTyped -> processHeard). A blokk
-                    // movableContentOf: a két elrendezési állapot közötti váltáskor
-                    // átköltözik a fában, de a beviteli mező fókusza és állapota
-                    // megmarad (a billentyűzet nem csukódik be a váltástól).
+                    // movableContentOf, remember-be téve: a két elrendezési állapot
+                    // közötti váltáskor átköltözik a fában, de a beviteli mező
+                    // fókusza és állapota megmarad (a billentyűzet nem csukódik be
+                    // a váltástól). A remember elengedhetetlen: nélküle minden
+                    // újrarajzolás (tekintet-/hangulatváltozás is kiváltja) új
+                    // tartalomként építené újra a blokkot, és a beviteli mező
+                    // gépelés közben elvesztené a fókuszt, a billentyűzet
+                    // becsukódna (Claude átnézése, PR #60 javítókör).
                     // A diagnosztika felső korlátot kap görgetéssel, így hosszú
                     // válasz (mese) sem szoríthatja ki az arcot, és a beviteli
                     // sor mindig látszik.
-                    val bottomBlock = movableContentOf {
+                    val bottomBlock = remember { movableContentOf {
                         Column(
                             Modifier.fillMaxWidth().padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -3369,7 +3374,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                    }
+                    } }
 
                     if (imeVisible) {
                         // Nyitott billentyűzet: oszloprend — fejléc, súlyozott
