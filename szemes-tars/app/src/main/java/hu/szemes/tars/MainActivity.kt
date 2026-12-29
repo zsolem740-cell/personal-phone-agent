@@ -64,12 +64,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
@@ -3136,6 +3141,10 @@ class MainActivity : ComponentActivity() {
         vm.applyWake(micGranted)
     }
 
+    @OptIn(
+        androidx.compose.runtime.ExperimentalComposeApi::class,
+        androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    )
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -3228,7 +3237,10 @@ class MainActivity : ComponentActivity() {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black)
+                        // A háttér az aktív arc vásznának színe: a fejléc és az alsó
+                        // oszlop sávja így ugyanazt a sötét alapot kapja, mintha az
+                        // arc töltené ki az egész képernyőt, ahogy eddig is.
+                        .background(if (settings.face == 1) Color(0xFF0B0F0C) else Color(0xFF02080A))
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onTap = { vm.onTap(micGranted) },
@@ -3236,85 +3248,156 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, waitingSignal = settings.waitingSignal) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, wireframe = settings.wireframeFace, waitingSignal = settings.waitingSignal)
-                    // Ki beszél most: bal felső sarokban, koppintással váltható (a „beállítások”
-                    // sor tükörképe, hogy ne takarja a hallgatás-jelzést felül középen).
-                    BasicText(
-                        text = "Most: " + speaker.name + " · koppints a váltáshoz",
-                        style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
-                        modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(20.dp)
-                            .clickable { vm.toggleSpeaker() },
-                    )
-                    BasicText(
-                        text = "beállítások",
-                        style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
-                        modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(20.dp)
-                            .clickable { showSettings = true },
-                    )
-                    // Mindig látható állapotjelzés: a szem hallgatáskor kéken is jelez,
-                    // de ez a sor akkor is látszik, ha a szöveges diagnosztika KI van.
-                    if (ui.continuous || ui.mood == Mood.LISTENING) BasicText(
-                        text = if (ui.mood == Mood.LISTENING) "● hallgatlak…" else "folyamatos beszélgetés · kilépés: hosszú nyomás vagy „elég”",
-                        style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp),
-                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 20.dp),
-                    )
-                    // A képernyő alja: a meglévő szöveges diagnosztika (ha be van kapcsolva),
-                    // alatta a gépelt bevitel sora — a begépelt mondat ugyanoda fut be,
-                    // mint a kimondott (vm.submitTyped -> processHeard). Az imePadding
-                    // a felnyíló billentyűzet fölé emeli a sort (az adjustResize
-                    // önmagában targetSdk 35 mellett nem húzza fel a tartalmat).
-                    Column(
-                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (settings.showText) BasicText(
-                            text = (if (ui.online) "online" else "offline") +
-                                (if (reason.isNotBlank()) " (" + reason + ")" else "") +
-                                (if (ui.continuous) " · folyamatos" else "") +
-                                (if (timing.isNotBlank()) "\n" + timing else "") +
-                                (if (voiceNote.isNotBlank()) "\n" + voiceNote else "") +
-                                (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
-                            style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
-                        )
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    // Elrendezés két állapotban (a #60 első körének Claude-átnézése
+                    // alapján javítva): zárt billentyűzetnél az arc tölti ki a
+                    // teljes képernyőt, mint a #60 előtt — a fejléc és az alsó
+                    // oszlop rajta ül, átfedve, így az arc mérete nem függ a
+                    // sávok magasságától és nem ugrál. Csak nyitott
+                    // billentyűzetnél szorul az arc a fejléc és a beviteli sor
+                    // közé (súlyozott terület az oszloprendben), és akkor
+                    // arányosan kisebb. A fejléc szövegei mindkét állapotban
+                    // külön sorokban állnak, sosem íródnak egymásra.
+                    val imeVisible = WindowInsets.isImeVisible
+
+                    // A fejléc: a beszélő-sor és a „beállítások” egy sorban,
+                    // az állapotjelzés alatta, külön sorban. A beszélőváltás
+                    // koppinthatósága csak magán a szövegen van — a sor
+                    // közepét kattinthatóság nélküli Spacer tölti ki.
+                    @Composable
+                    fun HeaderBlock(modifier: Modifier = Modifier) {
+                        Column(
+                            modifier.fillMaxWidth().statusBarsPadding()
+                                .padding(start = 20.dp, end = 20.dp, top = 20.dp)
                         ) {
-                            Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF101418))
-                                    .border(1.dp, Color(0xFF4DD0E1).copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(12.dp)
-                            ) {
-                                BasicTextField(
-                                    value = typedText, onValueChange = { typedText = it }, singleLine = true,
-                                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(Color.White),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                    keyboardActions = KeyboardActions(onSend = {
-                                        vm.submitTyped(typedText)
-                                        typedText = ""
-                                    }),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                if (typedText.isEmpty()) BasicText(
-                                    "Írj neki…",
-                                    style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp),
-                                )
-                            }
-                            Box(
-                                Modifier.clip(RoundedCornerShape(12.dp))
-                                    .border(1.dp, Color(0xFF4DD0E1), RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        vm.submitTyped(typedText)
-                                        typedText = ""
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                            ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                // Ki beszél most: koppintással váltható.
                                 BasicText(
-                                    "Küldés",
-                                    style = TextStyle(color = Color(0xFF7CE7F4), fontSize = 15.sp),
+                                    text = "Most: " + speaker.name + " · koppints a váltáshoz",
+                                    style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
+                                    modifier = Modifier.clickable { vm.toggleSpeaker() },
+                                )
+                                Spacer(Modifier.weight(1f))
+                                BasicText(
+                                    text = "beállítások",
+                                    style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
+                                    modifier = Modifier.clickable { showSettings = true },
                                 )
                             }
+                            // Mindig látható állapotjelzés: a szem hallgatáskor kéken is jelez,
+                            // de ez a sor akkor is látszik, ha a szöveges diagnosztika KI van.
+                            if (ui.continuous || ui.mood == Mood.LISTENING) BasicText(
+                                text = if (ui.mood == Mood.LISTENING) "● hallgatlak…" else "folyamatos beszélgetés · kilépés: hosszú nyomás vagy „elég”",
+                                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp),
+                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp),
+                            )
+                        }
+                    }
+
+                    // Az aktív arcvászon: a rajz a saját területének méretéből
+                    // arányosan méretez, így kisebb területen egészben,
+                    // arányosan kisebb lesz.
+                    @Composable
+                    fun FaceBlock() {
+                        if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, waitingSignal = settings.waitingSignal) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, wireframe = settings.wireframeFace, waitingSignal = settings.waitingSignal)
+                    }
+
+                    // Az alsó oszlop: a szöveges diagnosztika (ha be van kapcsolva),
+                    // alatta a gépelt bevitel sora — a begépelt mondat ugyanoda fut be,
+                    // mint a kimondott (vm.submitTyped -> processHeard). A blokk
+                    // movableContentOf, remember-be téve: a két elrendezési állapot
+                    // közötti váltáskor átköltözik a fában, de a beviteli mező
+                    // fókusza és állapota megmarad (a billentyűzet nem csukódik be
+                    // a váltástól). A remember elengedhetetlen: nélküle minden
+                    // újrarajzolás (tekintet-/hangulatváltozás is kiváltja) új
+                    // tartalomként építené újra a blokkot, és a beviteli mező
+                    // gépelés közben elvesztené a fókuszt, a billentyűzet
+                    // becsukódna (Claude átnézése, PR #60 javítókör).
+                    // A diagnosztika felső korlátot kap görgetéssel, így hosszú
+                    // válasz (mese) sem szoríthatja ki az arcot, és a beviteli
+                    // sor mindig látszik.
+                    val bottomBlock = remember { movableContentOf {
+                        Column(
+                            Modifier.fillMaxWidth().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (settings.showText) {
+                                val diagScroll = rememberScrollState()
+                                BasicText(
+                                    text = (if (ui.online) "online" else "offline") +
+                                        (if (reason.isNotBlank()) " (" + reason + ")" else "") +
+                                        (if (ui.continuous) " · folyamatos" else "") +
+                                        (if (timing.isNotBlank()) "\n" + timing else "") +
+                                        (if (voiceNote.isNotBlank()) "\n" + voiceNote else "") +
+                                        (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
+                                    style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
+                                    modifier = Modifier.heightIn(max = 160.dp).verticalScroll(diagScroll),
+                                )
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF101418))
+                                        .border(1.dp, Color(0xFF4DD0E1).copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(12.dp)
+                                ) {
+                                    BasicTextField(
+                                        value = typedText, onValueChange = { typedText = it }, singleLine = true,
+                                        textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(Color.White),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                        keyboardActions = KeyboardActions(onSend = {
+                                            vm.submitTyped(typedText)
+                                            typedText = ""
+                                        }),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    if (typedText.isEmpty()) BasicText(
+                                        "Írj neki…",
+                                        style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp),
+                                    )
+                                }
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, Color(0xFF4DD0E1), RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            vm.submitTyped(typedText)
+                                            typedText = ""
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    BasicText(
+                                        "Küldés",
+                                        style = TextStyle(color = Color(0xFF7CE7F4), fontSize = 15.sp),
+                                    )
+                                }
+                            }
+                        }
+                    } }
+
+                    if (imeVisible) {
+                        // Nyitott billentyűzet: oszloprend — fejléc, súlyozott
+                        // arcterület, alsó oszlop; az imePadding a gyökéroszlopon
+                        // emeli az elrendezést a billentyűzet fölé, az arc
+                        // területe adja a helyet.
+                        Column(
+                            Modifier.fillMaxSize().navigationBarsPadding().imePadding()
+                        ) {
+                            HeaderBlock()
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                FaceBlock()
+                            }
+                            bottomBlock()
+                        }
+                    } else {
+                        // Zárt billentyűzet: az arc a teljes képernyőn, a fejléc
+                        // és az alsó oszlop rajta ül, átfedve (a #60 előtti rend,
+                        // de a fejlécszövegek külön sorokban, átfedés nélkül).
+                        FaceBlock()
+                        HeaderBlock(Modifier.align(Alignment.TopCenter))
+                        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+                            bottomBlock()
                         }
                     }
                 }
