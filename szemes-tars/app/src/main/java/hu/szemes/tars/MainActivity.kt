@@ -65,16 +65,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
@@ -3238,9 +3235,17 @@ class MainActivity : ComponentActivity() {
                     Modifier
                         .fillMaxSize()
                         // A háttér az aktív arc vásznának színe: a fejléc és az alsó
-                        // oszlop sávja így ugyanazt a sötét alapot kapja, mintha az
+                        // blokk sávja így ugyanazt a sötét alapot kapja, mintha az
                         // arc töltené ki az egész képernyőt, ahogy eddig is.
                         .background(if (settings.face == 1) Color(0xFF0B0F0C) else Color(0xFF02080A))
+                        // Egyetlen szerkezet, állapotváltás nélkül: a gyökér
+                        // navigationBarsPadding + imePadding réteget kap, így a
+                        // billentyűzet nyitásakor a tartalomterület pusztán
+                        // méretváltozással szűkül a látható sávra — semmi nem
+                        // költözik át másik szülő alá, a beviteli mező fókusza
+                        // és a begépelt szöveg megmarad.
+                        .navigationBarsPadding()
+                        .imePadding()
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onTap = { vm.onTap(micGranted) },
@@ -3248,16 +3253,22 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    // Elrendezés két állapotban (a #60 első körének Claude-átnézése
-                    // alapján javítva): zárt billentyűzetnél az arc tölti ki a
-                    // teljes képernyőt, mint a #60 előtt — a fejléc és az alsó
-                    // oszlop rajta ül, átfedve, így az arc mérete nem függ a
-                    // sávok magasságától és nem ugrál. Csak nyitott
-                    // billentyűzetnél szorul az arc a fejléc és a beviteli sor
-                    // közé (súlyozott terület az oszloprendben), és akkor
-                    // arányosan kisebb. A fejléc szövegei mindkét állapotban
-                    // külön sorokban állnak, sosem íródnak egymásra.
-                    val imeVisible = WindowInsets.isImeVisible
+                    // Elrendezés egyetlen szerkezetben (a #60 kétállapotú
+                    // elrendezése a #115 telefonos próbáján megbukott: az IME
+                    // megjelenésekor a szerkezet ágat váltott, az alsó blokk
+                    // movableContentOf-fal átköltözött, a váltás elvette a
+                    // beviteli mező fókuszát, a billentyűzet becsukódott, a
+                    // szerkezet visszaugrott — a mezőre koppintva a
+                    // billentyűzet azonnal becsukódott, gépelni nem lehetett).
+                    // Itt nincs feltételes elrendezési ág és nincs
+                    // átköltöztetés: az arcvászon a padding utáni területet
+                    // tölti ki és a saját méretéből arányosan rajzol — zárt
+                    // billentyűzetnél teljes képernyős, nyitottnál a látható
+                    // sávban kisebb, de egész és középen; a fejléc a konténer
+                    // tetején, az alsó blokk az alján ül, nyitott
+                    // billentyűzetnél közvetlenül a billentyűzet fölött.
+                    // A fejléc szövegei külön sorokban állnak, sosem íródnak
+                    // egymásra.
 
                     // A fejléc: a beszélő-sor és a „beállítások” egy sorban,
                     // az állapotjelzés alatta, külön sorban. A beszélőváltás
@@ -3301,23 +3312,20 @@ class MainActivity : ComponentActivity() {
                         if (settings.face == 1) BearCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, waitingSignal = settings.waitingSignal) else EyesCanvas(effMood, gaze = gaze ?: idleGaze, emotion = ui.emotion, blinkMode = blinkMode, wireframe = settings.wireframeFace, waitingSignal = settings.waitingSignal)
                     }
 
-                    // Az alsó oszlop: a szöveges diagnosztika (ha be van kapcsolva),
-                    // alatta a gépelt bevitel sora — a begépelt mondat ugyanoda fut be,
-                    // mint a kimondott (vm.submitTyped -> processHeard). A blokk
-                    // movableContentOf, remember-be téve: a két elrendezési állapot
-                    // közötti váltáskor átköltözik a fában, de a beviteli mező
-                    // fókusza és állapota megmarad (a billentyűzet nem csukódik be
-                    // a váltástól). A remember elengedhetetlen: nélküle minden
-                    // újrarajzolás (tekintet-/hangulatváltozás is kiváltja) új
-                    // tartalomként építené újra a blokkot, és a beviteli mező
-                    // gépelés közben elvesztené a fókuszt, a billentyűzet
-                    // becsukódna (Claude átnézése, PR #60 javítókör).
+                    // Az alsó blokk: a szöveges diagnosztika (ha be van kapcsolva),
+                    // alatta a gépelt bevitel sora — a begépelt mondat ugyanoda fut
+                    // be, mint a kimondott (vm.submitTyped -> processHeard). A blokk
+                    // a fában végig egy helyen, a konténer alján áll: a billentyűzet
+                    // nyitása csak a gyökér paddingjét változtatja, a mező nem kap
+                    // új szülőt, így a fókusza és a begépelt szöveg a nyitástól és
+                    // zárástól függetlenül megmarad.
                     // A diagnosztika felső korlátot kap görgetéssel, így hosszú
                     // válasz (mese) sem szoríthatja ki az arcot, és a beviteli
                     // sor mindig látszik.
-                    val bottomBlock = remember { movableContentOf {
+                    @Composable
+                    fun BottomBlock(modifier: Modifier = Modifier) {
                         Column(
-                            Modifier.fillMaxWidth().padding(24.dp),
+                            modifier.fillMaxWidth().padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -3374,32 +3382,11 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                    } }
-
-                    if (imeVisible) {
-                        // Nyitott billentyűzet: oszloprend — fejléc, súlyozott
-                        // arcterület, alsó oszlop; az imePadding a gyökéroszlopon
-                        // emeli az elrendezést a billentyűzet fölé, az arc
-                        // területe adja a helyet.
-                        Column(
-                            Modifier.fillMaxSize().navigationBarsPadding().imePadding()
-                        ) {
-                            HeaderBlock()
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                FaceBlock()
-                            }
-                            bottomBlock()
-                        }
-                    } else {
-                        // Zárt billentyűzet: az arc a teljes képernyőn, a fejléc
-                        // és az alsó oszlop rajta ül, átfedve (a #60 előtti rend,
-                        // de a fejlécszövegek külön sorokban, átfedés nélkül).
-                        FaceBlock()
-                        HeaderBlock(Modifier.align(Alignment.TopCenter))
-                        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
-                            bottomBlock()
-                        }
                     }
+
+                    FaceBlock()
+                    HeaderBlock(Modifier.align(Alignment.TopCenter))
+                    BottomBlock(Modifier.align(Alignment.BottomCenter))
                 }
             }
         }
