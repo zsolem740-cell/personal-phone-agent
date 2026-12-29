@@ -237,10 +237,6 @@ class SpeechInput(private val context: Context) {
     fun lastWasSilence(): Boolean =
         lastErrorCode == SpeechRecognizer.ERROR_NO_MATCH || lastErrorCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
 
-    /** Az utolsó hiba hálózati hiba volt-e (az offline hallás-jelzés döntéseihez). */
-    fun lastWasNetworkError(): Boolean =
-        lastErrorCode == SpeechRecognizer.ERROR_NETWORK || lastErrorCode == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
-
     /** Van-e internetkapcsolat (a HybridBrain hasNet mintájára). */
     fun hasNetwork(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -346,19 +342,35 @@ class SpeechInput(private val context: Context) {
         }
     }
 
-    private suspend fun listenRaw(): String? = withContext(Dispatchers.Main) {
+    private suspend fun listenRaw(): String? {
+        // Felismerő-választás (RecognizerChoice): online a normál
+        // rendszer-felismerő; offline a készüléken belüli, ha tudja a
+        // készülék, különben a normál felismerő offline-előny jelzővel —
+        // a rendszer-felismerő internet nélkül hálózati hibával elhalna,
+        // és a mondat el sem jutna a társig. Ez a létrehozási pont közös,
+        // így a speakInterruptible „füle” is ugyanígy választ.
+        val choice = RecognizerChoice.choose(
+            apiLevel = android.os.Build.VERSION.SDK_INT,
+            onDeviceAvailable = SpeechRecognizer.isOnDeviceRecognitionAvailable(context),
+            hasNetwork = hasNetwork(),
+        )
+        val first = listenAttempt(choice)
+        if (first != null) return first
+        // Nyelvi hiba a készüléken belüli felismerőnél: az
+        // elérhetőség-lekérdezés csak a felismerő meglétét jelzi, a magyar
+        // nyelv támogatását nem — ha a felismerő a nyelven halt el (12/13),
+        // egyszer visszaesünk a normál felismerőre offline-előny jelzővel
+        // (RecognizerChoice.fallbackAfter: a visszaesés csak egyszer lehet,
+        // mert az eredménye már a normál felismerő). Szándékos megszakításnál
+        // nincs visszaesés: olyankor a hallgatásnak vége, nem új próbálkozás jön.
+        if (wasInterrupted()) return null
+        val fallback = RecognizerChoice.fallbackAfter(choice, lastErrorCode) ?: return null
+        return listenAttempt(fallback)
+    }
+
+    /** Egy felismerési próbálkozás a megadott választással. */
+    private suspend fun listenAttempt(choice: RecognizerChoice.Choice): String? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine<String?> { cont ->
-            // Felismerő-választás (RecognizerChoice): online a normál
-            // rendszer-felismerő; offline a készüléken belüli, ha tudja a
-            // készülék, különben a normál felismerő offline-előny jelzővel —
-            // a rendszer-felismerő internet nélkül hálózati hibával elhalna,
-            // és a mondat el sem jutna a társig. Ez a létrehozási pont közös,
-            // így a speakInterruptible „füle” is ugyanígy választ.
-            val choice = RecognizerChoice.choose(
-                apiLevel = android.os.Build.VERSION.SDK_INT,
-                onDeviceAvailable = SpeechRecognizer.isOnDeviceRecognitionAvailable(context),
-                hasNetwork = hasNetwork(),
-            )
             val rec = if (choice.kind == RecognizerChoice.Kind.ON_DEVICE) {
                 try {
                     SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
@@ -801,10 +813,14 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Éjszaka van-e (23:00–05:00, csendes órák)? Ilyenkor a társ nem szólal meg hanggal. */
+    /**
+     * Éjszaka van-e (23:00–05:00, csendes órák)? Ilyenkor a társ nem szólal
+     * meg hanggal. Az ablak döntése a meglévő tiszta MicroBehavior.isNight
+     * függvényé — ugyanaz a 23–05 ablak, második óra nincs.
+     */
     private fun isNight(): Boolean {
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        return hour >= 23 || hour < 5
+        return MicroBehavior.isNight(hour)
     }
 
     /**
@@ -891,6 +907,26 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             }
             life.request(LifeEngine.State.IDLE, LifeEngine.Source.CONVERSATION)
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
+        }
+    }
+
+    /**
+     * Az „offline nem hallak” jelzés megjelenítése (a kapu döntötte el, hogy
+     * szólni kell). Nappal a szokásos say() út: hang és szöveg együtt.
+     * Éjszaka a csendes órák szabálya (isNight) erre is él: hang nélkül,
+     * csak szövegként jelenik meg az állapot-/üzenetsávban, és pár
+     * másodpercig olvasható marad — a speakReply éjszakai ágának mintájára —,
+     * nem villan el azonnal. Repülő mód éjjel gyakori: a felhasználó ilyenkor
+     * is megtudja, hogy írnia kell, de a társ nem beszél a csendes órákban.
+     */
+    private suspend fun announceOfflineNotice() {
+        val text = "Most nincs internet, így nem hallak. Írj nekem a mezőbe, azt elolvasom."
+        if (isNight()) {
+            _state.value = UiState(Mood.NEUTRAL, text, brain.lastUsedOnline, continuous)
+            delay(4000)
+            _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
+        } else {
+            say(text, Mood.NEUTRAL)
         }
     }
 
@@ -1355,12 +1391,16 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = UiState(Mood.NEUTRAL, if (wakeMode) "" else "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
             // A felismerési hiba kódja a naplóba kerül (beszélgetés-szöveg nélkül), hogy legközelebb látszódjon az ok.
             DiagLog.add("hallgatás hiba: " + input.lastError.ifBlank { "nincs eredmény" })
-            // Ha a hallgatás hálózati hibával halt el és nincs hálózat, a társ
-            // egyszer szóljon, hogy nem hall, és a gépelős mezőt javasolja —
-            // néma nem reagálás helyett (OfflineNoticeGate: egyszeri jelzés,
-            // sikeres hallásnál vagy a hálózat visszatérésekor újraélesedik).
-            if (offlineNotice.shouldAnnounce(input.lastWasNetworkError(), input.hasNetwork())) {
-                say("Most nincs internet, így nem hallak. Írj nekem a mezőbe, azt elolvasom.", Mood.NEUTRAL)
+            // Ha a hallgatás valódi felismerési hibával halt el és nincs
+            // hálózat, a társ egyszer szóljon, hogy nem hall, és a gépelős
+            // mezőt javasolja — néma nem reagálás helyett (OfflineNoticeGate:
+            // egyszeri jelzés, sikeres hallásnál vagy a hálózat
+            // visszatérésekor újraélesedik; hogy mely hibakód valódi a
+            // jelzéshez, azt a RecognitionError dönti el — nem csak a
+            // hálózati hiba ilyen, a nyelvi hiba (12/13) is, a csend, a
+            // foglalt felismerő és az engedélyhiány viszont nem).
+            if (offlineNotice.shouldAnnounceForError(input.lastErrorCode, input.hasNetwork())) {
+                announceOfflineNotice()
             }
             return if (input.lastWasSilence()) TurnResult.SILENCE else TurnResult.ERROR
         }

@@ -10,6 +10,10 @@ package hu.szemes.tars
  * ha a készülék tud készüléken belüli felismerést (API 31+ és elérhető),
  * az az első; ha nem, a normál felismerő kap offline-előny jelzőt
  * (EXTRA_PREFER_OFFLINE), hátha van helyi nyelvi csomagja.
+ *
+ * Az elérhetőség azonban csak a felismerő meglétét jelzi, a magyar nyelv
+ * támogatását nem: ha a készüléken belüli felismerő nyelvi hibával (12/13)
+ * hal el, a fallbackAfter egyszeri visszaesést ad a normál felismerőre.
  */
 object RecognizerChoice {
 
@@ -30,4 +34,21 @@ object RecognizerChoice {
             Choice(Kind.NORMAL, preferOffline = true)
         }
     }
+
+    /**
+     * Visszaesés nyelvi hiba után. Az elérhetőség-lekérdezés csak a
+     * készüléken belüli felismerő meglétét jelzi, a magyar nyelv
+     * támogatását nem: ha az on-device felismerő nyelvi hibával (12/13)
+     * hal el, egyszer a normál felismerő következik offline-előny
+     * jelzővel — hátha annak van helyi magyar csomagja. Minden más
+     * esetben nincs visszaesés (null). A visszaesés eredménye NORMAL,
+     * arra ez a függvény már nullt ad, így a visszaesés szerkezetileg
+     * is csak egyszer történhet meg, végtelen kör nem alakulhat ki.
+     */
+    fun fallbackAfter(used: Choice, errorCode: Int): Choice? =
+        if (used.kind == Kind.ON_DEVICE && RecognitionError.isLanguageError(errorCode)) {
+            Choice(Kind.NORMAL, preferOffline = true)
+        } else {
+            null
+        }
 }

@@ -1,6 +1,7 @@
 package hu.szemes.tars
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -189,5 +190,24 @@ class MicroBehaviorTest {
                 it.name.contains("LOVE") || it.name.contains("SHAKE")
             },
         )
+    }
+
+    @Test
+    fun ejszakaAblak_23tol5ig() {
+        // A csendes órák ablaka — a ConversationViewModel isNight() döntése
+        // is ezen a függvényen át megy, többek közt az offline-jelzés
+        // éjszakai, csak szöveges formája is erre épül.
+        assertFalse(MicroBehavior.isNight(22))
+        assertTrue(MicroBehavior.isNight(23))
+        assertTrue(MicroBehavior.isNight(0))
+        assertTrue(MicroBehavior.isNight(4))
+        assertFalse(MicroBehavior.isNight(5))
+    }
+
+    @Test
+    fun nappalEsEste_nemEjszaka() {
+        assertFalse(MicroBehavior.isNight(12))
+        assertFalse(MicroBehavior.isNight(18))
+        assertFalse(MicroBehavior.isNight(21))
     }
 }
