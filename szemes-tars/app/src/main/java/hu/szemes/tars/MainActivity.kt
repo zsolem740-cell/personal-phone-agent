@@ -241,6 +241,18 @@ class SpeechInput(private val context: Context) {
     @Volatile
     private var activeRec: SpeechRecognizer? = null
 
+    /**
+     * A függő hallgatás lezárója: a listenRaw állítja be a saját finish
+     * függvényére, és a finish nullázza. A megszakítás ezen át zárja le a
+     * hallgatást közvetlenül — nem a felismerő visszahívására várva —, mert
+     * az Android a cancel() után a munkamenetet sokszor visszahívás
+     * (onError/onResults) nélkül egyszerűen eldobja: a hallgatás különben
+     * függve maradna, a hívó ciklus megállna, és a némítás sem oldódna fel,
+     * mert a listenOnce finally ága sosem futna le.
+     */
+    @Volatile
+    private var pendingFinish: (() -> Unit)? = null
+
     /** Szándékos megszakítás jelzője: az interruptListening állítja be, a clearError nullázza. */
     @Volatile
     private var interrupted = false
@@ -249,15 +261,36 @@ class SpeechInput(private val context: Context) {
     fun wasInterrupted(): Boolean = interrupted
 
     /**
+     * Szándékos külső megszakítás jelzése függő hallgatás lezárása nélkül
+     * (például a foglalt felismerő újrapróbálása helyett gépelt kör indult,
+     * ezért a hallgatás el sem indul): a hívó a wasInterrupted() alapján
+     * ugyanúgy kezeli, mint a valódi megszakítást — nem csend, nem hiba.
+     * A következő clearError() nullázza.
+     */
+    fun markInterrupted() { interrupted = true }
+
+    /**
      * A függő hallgatás megszakítása kívülről (gépelt beküldéskor): csak maga a
-     * hallgatás áll le — a hívó ciklus és egy esetleg futó válasz nem. A megszakított
-     * hallgatás null-lal tér vissza, és a wasInterrupted jelzi, hogy nem csendről
-     * és nem hibáról volt szó, így a hallgatási logika egyiket sem számolja.
+     * hallgatás áll le — a hívó ciklus és egy esetleg futó válasz nem. A lezárást
+     * a megszakítás maga végzi el a pendingFinish meghívásával (finish(null),
+     * interrupted mellett), nem a felismerő visszahívására vár: így a hallgatás
+     * minden úton lezárul, és a finally-ágak (némítás feloldása, activeRec
+     * nullázása) lefutnak. A lezárás egyszeri (OnceGate a listenRaw-ban): ha
+     * később mégis érkezne visszahívás, az nem zár le kétszer, és nem ír felül
+     * lezárt eredményt. A megszakított hallgatás null-lal tér vissza, és a
+     * wasInterrupted jelzi, hogy nem csendről és nem hibáról volt szó, így a
+     * hallgatási logika egyiket sem számolja.
      */
     fun interruptListening() {
-        val rec = activeRec ?: return
+        val finishPending = pendingFinish
+        val rec = activeRec
+        if (finishPending == null && rec == null) return
         interrupted = true
-        try { rec.cancel() } catch (_: Exception) {}
+        if (finishPending != null) {
+            finishPending()
+        } else if (rec != null) {
+            try { rec.cancel() } catch (_: Exception) {}
+        }
     }
 
     private fun describe(code: Int): String = when (code) {
@@ -306,14 +339,19 @@ class SpeechInput(private val context: Context) {
         suspendCancellableCoroutine<String?> { cont ->
             val rec = SpeechRecognizer.createSpeechRecognizer(context)
             activeRec = rec
-            var done = false
+            // Egyszeri lezárás: a felismerő visszahívása, a külső megszakítás
+            // és a korutin-megszakítás közül csak az első zárhat le.
+            val gate = OnceGate()
             fun finish(value: String?) {
-                if (done) return
-                done = true
+                if (!gate.tryFinish()) return
                 if (activeRec === rec) activeRec = null
+                pendingFinish = null
                 if (cont.isActive) cont.resume(value)
                 rec.destroy()
             }
+            // A megszakítás (interruptListening) ezen át zárja le a hallgatást
+            // közvetlenül, a felismerő visszahívására nem várva.
+            pendingFinish = { finish(null) }
             rec.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
@@ -340,9 +378,9 @@ class SpeechInput(private val context: Context) {
             }
             rec.startListening(intent)
             cont.invokeOnCancellation {
-                if (!done) {
-                    done = true
+                if (gate.tryFinish()) {
                     if (activeRec === rec) activeRec = null
+                    pendingFinish = null
                     rec.cancel()
                     rec.destroy()
                 }
@@ -641,6 +679,16 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private var typedJob: Job? = null
     private var continuous = false
 
+    /**
+     * A legutóbbi gépelt kör befejeződésének időbélyege (0, ha még nem futott).
+     * A hallgatási ciklus ebből látja, hogy gépelt kör zárult — akár a turn()
+     * által várt módon, akár két ciklusforduló között —, és a csendórát
+     * (silentSince/warned) nullázza rá: gépelés közben nem ketyeghet a
+     * „hosszú csend” számláló.
+     */
+    @Volatile
+    private var typedDoneAt = 0L
+
     /** Kör-feldolgozási zár: a hangos ciklus és a gépelt beküldés sosem dolgoz fel egyszerre. */
     private val turnMutex = Mutex()
 
@@ -759,13 +807,21 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Hallgatás egy körben; foglalt felismerő esetén 500 ms múlva egyszer újrapróbálja.
-     *  Szándékos megszakításnál (gépelt beküldés) nem próbál újra. */
+     *  Szándékos megszakításnál (gépelt beküldés) nem próbál újra; ha a várakozás
+     *  alatt gépelt kör indult, hallgatás sem indul — a kör megszakításként zárul. */
     private suspend fun listenWithRetry(quiet: Boolean, muteMedia: Boolean): String? {
         val first = input.listenOnce(quiet = quiet, muteMedia = muteMedia)
         if (first != null) return first
         if (input.wasInterrupted()) return null
         if (input.lastErrorCode == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
             delay(500)
+            // A várakozás alatt gépelt kör indulhatott: olyankor nem indítunk
+            // hallgatást (a felismerő a gépelt kör válaszát venné fel), és a
+            // kör megszakításként zárul — nem csendként, nem hibaként.
+            if (typedJob?.isActive == true) {
+                input.markInterrupted()
+                return null
+            }
             return input.listenOnce(quiet = quiet, muteMedia = muteMedia)
         }
         return null
@@ -1146,6 +1202,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 say("Hopp, valami elromlott. Próbáld újra!", Mood.SAD)
+            } finally {
+                // A ciklus ebből látja, hogy gépelt kör zárult, és a csendórát
+                // nullázza rá (lásd typedDoneAt).
+                typedDoneAt = System.currentTimeMillis()
             }
         }
     }
@@ -1159,8 +1219,19 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 var silentSince = 0L
                 var warned = false
                 var consecutiveErrors = 0
+                var seenTypedDone = 0L
                 do {
-                    when (val result = turn()) {
+                    val result = turn()
+                    // Gépelt kör zárult a forduló alatt vagy a fordulók között:
+                    // a csendóra nullázódik rá — gépelés közben nem ketyeghet
+                    // a „hosszú csend” számláló, különben a társ gépelés
+                    // közben is „Hosszú csend után abbahagytam”-mal állna le.
+                    if (typedDoneAt != seenTypedDone) {
+                        seenTypedDone = typedDoneAt
+                        silentSince = 0L
+                        warned = false
+                    }
+                    when (result) {
                         TurnResult.HEARD -> {
                             silentSince = 0L
                             warned = false
@@ -1168,7 +1239,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         TurnResult.INTERRUPTED -> {
                             // A hallgatást gépelt beküldés szakította meg: nem csend
-                            // és nem hiba — a számlálók változatlanok, a ciklus megy tovább.
+                            // és nem hiba — de a csendóra itt is nullázódik, mert
+                            // a gépelés felhasználói aktivitás.
+                            silentSince = 0L
+                            warned = false
                         }
                         TurnResult.SILENCE -> {
                             consecutiveErrors = 0
