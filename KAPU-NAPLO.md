@@ -104,3 +104,8 @@
 - Dátum: 2026-12-28 18:53
 - Verdikt: JAVÍTVA — Claude különbözet-átnézésére vár
 - Futtatta: Muse (szimuláció + kód)
+
+## Gépelős mező a főképernyőn (Zsolt kérése; a főképernyő alján szövegbeviteli mező „Írj neki…” helyőrzővel és „Küldés” gombbal — a billentyűzet küldés gombja is beküld —, küldés után a mező ürül; a begépelt mondat pontosan ugyanabba a feldolgozó függvénybe fut be, mint a felismert beszéd: a turn() feldolgozó része processHeard néven közös belépési pont lett, a hangos kör és az új submitTyped is azt hívja, kör-zárral (turnMutex), hogy a két út sosem fusson egyszerre; az ébresztőszó-kezelés csak a hangnál él, a gépelés maga a szándék; üres vagy csak szóközből álló bevitel sosem indul el — TypedInput.clean tiszta őr, 4 új teszt; az éjszakai csendszabály változatlan, mert a válasz ugyanazon a speakReply úton jelenik meg; a MainActivity adjustResize beállítást kapott, hogy a billentyűzet ne takarja a mezőt; tesztszám 299 -> 303, régi teszt nem változott, a mérvadó Kotlin-tesztfutás a CI. Jegyzet: a telefonos próba a következő telepítéskor jön)
+- Dátum: 2026-12-29
+- Verdikt: RENDBEN (helyi építés kész; feltöltés és PR Zsolt kapujára vár)
+- Futtatta: ÉpítÉsz (kód + tükör-szimuláció)

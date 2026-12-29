@@ -35,6 +35,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.getValue
@@ -608,6 +611,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private var continuous = false
 
+    /** Kör-feldolgozási zár: a hangos ciklus és a gépelt beküldés sosem dolgoz fel egyszerre. */
+    private val turnMutex = Mutex()
+
     /** Beszélgetés-mód (egyszeri / folyamatos / ébresztő szó). */
     private var talkMode = TalkMode.IDLE
     /** A mikrofon-engedély legutóbbi ismert állapota (a kérdés utáni hallgatásnyitáshoz). */
@@ -1052,6 +1058,20 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         start(hasMicPermission)
     }
 
+    /**
+     * Gépelt mondat beküldése a főképernyőről: pontosan ugyanarra a feldolgozó
+     * útra kerül, mint a kimondott mondat (processHeard), ébresztő szó nélkül —
+     * a gépelés maga a szándék. Üres vagy csak szóközből álló bevitelnél nem
+     * történik semmi (TypedInput őr). A válasz a meglévő úton jelenik meg,
+     * éjszaka hang nélkül (speakReply), mint a hangnál.
+     */
+    fun submitTyped(raw: String) {
+        val text = TypedInput.clean(raw) ?: return
+        viewModelScope.launch {
+            turnMutex.withLock { processHeard(text, wakeMode = false) }
+        }
+    }
+
     private fun start(hasMicPermission: Boolean) {
         lastMicGranted = hasMicPermission
         job = viewModelScope.launch {
@@ -1120,12 +1140,24 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             if (wakeMode && System.currentTimeMillis() >= awakeUntil) Mood.NEUTRAL else Mood.LISTENING,
             "", brain.lastUsedOnline, continuous,
         )
-        var heard = listenWithRetry(quiet = wakeMode && settings.muteBeep, muteMedia = true) ?: run {
+        val heard = listenWithRetry(quiet = wakeMode && settings.muteBeep, muteMedia = true) ?: run {
             _state.value = UiState(Mood.NEUTRAL, if (wakeMode) "" else "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
             // A felismerési hiba kódja a naplóba kerül (beszélgetés-szöveg nélkül), hogy legközelebb látszódjon az ok.
             DiagLog.add("hallgatás hiba: " + input.lastError.ifBlank { "nincs eredmény" })
             return if (input.lastWasSilence()) TurnResult.SILENCE else TurnResult.ERROR
         }
+        return turnMutex.withLock { processHeard(heard, wakeMode) }
+    }
+
+    /**
+     * Egy meghallott vagy begépelt mondat teljes feldolgozása — a közös belépési
+     * pont: a hangos kör (turn) és a gépelt beküldés (submitTyped) is ide fut be,
+     * ezért a beszélő-/üléslogika, a mentési biztosíték és a témaválasztás mindkét
+     * úton ugyanúgy él. Az ébresztőszó-kezelés csak hangnál fut (wakeMode);
+     * a gépelés maga a szándék, ott nincs ébresztő szó.
+     */
+    private suspend fun processHeard(heardIn: String, wakeMode: Boolean): TurnResult {
+        var heard = heardIn
         if (wakeMode && System.currentTimeMillis() >= awakeUntil) {
             // Kilépő szó ébresztő szó nélkül is érvényes.
             if (isStopExit(heard)) {
@@ -2926,6 +2958,7 @@ class MainActivity : ComponentActivity() {
             }
             val effMood = LifeEngine.resolveFaceMood(ui.mood, smiling, flash, sleepy)
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
+            var typedText by remember { mutableStateOf("") }
             if (showSettings) {
                 SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }, vm.localModelState, vm.localDownloadedBytes, vm.localBytesToDownload, { vm.startLocalModelDownload() }, vm.roleMappingStatus, { vm.requestRoleMapping() }) {
                     showSettings = false
@@ -2965,16 +2998,63 @@ class MainActivity : ComponentActivity() {
                         style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp),
                         modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 20.dp),
                     )
-                    if (settings.showText) BasicText(
-                        text = (if (ui.online) "online" else "offline") +
-                            (if (reason.isNotBlank()) " (" + reason + ")" else "") +
-                            (if (ui.continuous) " · folyamatos" else "") +
-                            (if (timing.isNotBlank()) "\n" + timing else "") +
-                            (if (voiceNote.isNotBlank()) "\n" + voiceNote else "") +
-                            (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
-                        style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
-                        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
-                    )
+                    // A képernyő alja: a meglévő szöveges diagnosztika (ha be van kapcsolva),
+                    // alatta a gépelt bevitel sora — a begépelt mondat ugyanoda fut be,
+                    // mint a kimondott (vm.submitTyped -> processHeard).
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (settings.showText) BasicText(
+                            text = (if (ui.online) "online" else "offline") +
+                                (if (reason.isNotBlank()) " (" + reason + ")" else "") +
+                                (if (ui.continuous) " · folyamatos" else "") +
+                                (if (timing.isNotBlank()) "\n" + timing else "") +
+                                (if (voiceNote.isNotBlank()) "\n" + voiceNote else "") +
+                                (if (ui.subtitle.isNotBlank()) "\n" + ui.subtitle else ""),
+                            style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF101418))
+                                    .border(1.dp, Color(0xFF4DD0E1).copy(alpha = 0.6f), RoundedCornerShape(16.dp)).padding(12.dp)
+                            ) {
+                                BasicTextField(
+                                    value = typedText, onValueChange = { typedText = it }, singleLine = true,
+                                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(Color.White),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                    keyboardActions = KeyboardActions(onSend = {
+                                        vm.submitTyped(typedText)
+                                        typedText = ""
+                                    }),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                if (typedText.isEmpty()) BasicText(
+                                    "Írj neki…",
+                                    style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = 16.sp),
+                                )
+                            }
+                            Box(
+                                Modifier.clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, Color(0xFF4DD0E1), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        vm.submitTyped(typedText)
+                                        typedText = ""
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
+                                BasicText(
+                                    "Küldés",
+                                    style = TextStyle(color = Color(0xFF7CE7F4), fontSize = 15.sp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
