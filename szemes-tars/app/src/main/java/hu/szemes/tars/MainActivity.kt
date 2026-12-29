@@ -59,6 +59,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -230,11 +231,34 @@ class SpeechInput(private val context: Context) {
     var lastErrorCode: Int = -1
         private set
 
-    fun clearError() { lastError = ""; lastErrorCode = -1 }
+    fun clearError() { lastError = ""; lastErrorCode = -1; interrupted = false }
 
     /** Az utolsó hiba csend volt-e (nem értette / nem hallott beszédet), nem valódi hiba. */
     fun lastWasSilence(): Boolean =
         lastErrorCode == SpeechRecognizer.ERROR_NO_MATCH || lastErrorCode == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+
+    /** Az éppen aktív felismerő példány (kívülről megszakítható, lásd interruptListening). */
+    @Volatile
+    private var activeRec: SpeechRecognizer? = null
+
+    /** Szándékos megszakítás jelzője: az interruptListening állítja be, a clearError nullázza. */
+    @Volatile
+    private var interrupted = false
+
+    /** A függő hallgatást szándékosan szakították-e meg (nem csend, nem hiba). */
+    fun wasInterrupted(): Boolean = interrupted
+
+    /**
+     * A függő hallgatás megszakítása kívülről (gépelt beküldéskor): csak maga a
+     * hallgatás áll le — a hívó ciklus és egy esetleg futó válasz nem. A megszakított
+     * hallgatás null-lal tér vissza, és a wasInterrupted jelzi, hogy nem csendről
+     * és nem hibáról volt szó, így a hallgatási logika egyiket sem számolja.
+     */
+    fun interruptListening() {
+        val rec = activeRec ?: return
+        interrupted = true
+        try { rec.cancel() } catch (_: Exception) {}
+    }
 
     private fun describe(code: Int): String = when (code) {
         SpeechRecognizer.ERROR_NO_MATCH -> "nem értettem, mit mondtál"
@@ -281,10 +305,12 @@ class SpeechInput(private val context: Context) {
     private suspend fun listenRaw(): String? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine<String?> { cont ->
             val rec = SpeechRecognizer.createSpeechRecognizer(context)
+            activeRec = rec
             var done = false
             fun finish(value: String?) {
                 if (done) return
                 done = true
+                if (activeRec === rec) activeRec = null
                 if (cont.isActive) cont.resume(value)
                 rec.destroy()
             }
@@ -316,6 +342,7 @@ class SpeechInput(private val context: Context) {
             cont.invokeOnCancellation {
                 if (!done) {
                     done = true
+                    if (activeRec === rec) activeRec = null
                     rec.cancel()
                     rec.destroy()
                 }
@@ -599,7 +626,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         val idx = list.indexOfFirst { it.name == currentSpeaker.name }
         val next = list[(idx + 1).mod(list.size)]
         setSpeaker(next)
-        if (!isNight() && job?.isActive != true) {
+        if (!isNight() && !anyTurnActive()) {
             viewModelScope.launch {
                 say(
                     "Rendben, most veled beszélek, ${next.name}.",
@@ -609,10 +636,25 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private var job: Job? = null
+
+    /** A gépelt kör job-ja: a többi résznek ugyanúgy foglaltságot jelent, mint a hangos kör. */
+    private var typedJob: Job? = null
     private var continuous = false
 
     /** Kör-feldolgozási zár: a hangos ciklus és a gépelt beküldés sosem dolgoz fel egyszerre. */
     private val turnMutex = Mutex()
+
+    /** Fut-e bármelyik kör (hangos vagy gépelt)? */
+    private fun anyTurnActive(): Boolean =
+        TurnBusy.isBusy(voiceActive = job?.isActive == true, typedActive = typedJob?.isActive == true)
+
+    /** Foglalt-e a társ: hangos kör, gépelt kör vagy önálló reakció fut éppen. */
+    private fun isBusy(): Boolean =
+        TurnBusy.isBusy(
+            voiceActive = job?.isActive == true,
+            typedActive = typedJob?.isActive == true,
+            reactActive = reactJob?.isActive == true,
+        )
 
     /** Beszélgetés-mód (egyszeri / folyamatos / ébresztő szó). */
     private var talkMode = TalkMode.IDLE
@@ -647,7 +689,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     fun applyWake(hasMic: Boolean) {
         lastMicGranted = hasMic
         if (settings.wakeWord) {
-            if (hasMic && !continuous && job?.isActive != true) {
+            if (hasMic && !continuous && !anyTurnActive()) {
                 continuous = true
                 talkMode = TalkMode.WAKE
                 wakeStarted = true
@@ -661,6 +703,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     fun onBackground() {
         maybeSummarizeSession()
         songPlayer.stop()
+        // A gépelt kör is leáll: háttérben a gépelt válasz sem szólhat tovább.
+        typedJob?.cancel()
         if (wakeStarted || talkMode == TalkMode.CONTINUOUS || talkMode == TalkMode.WAKE) {
             wakeStarted = false
             continuous = false
@@ -685,6 +729,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         talkMode = TalkMode.IDLE
         songPlayer.stop()
         job?.cancel()
+        typedJob?.cancel()
         DiagLog.add("beszélgetés leállt: $message")
         _state.value = UiState(online = brain.lastUsedOnline)
         if (!isNight()) {
@@ -699,7 +744,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun openListeningAfterQuestion() {
         awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
-        if (job?.isActive == true) return
+        if (anyTurnActive()) return
         if (!lastMicGranted) return
         talkMode = TalkMode.CONTINUOUS
         continuous = true
@@ -713,10 +758,12 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         return words.size <= 3 && STOP_EXIT_REGEX.containsMatchIn(text)
     }
 
-    /** Hallgatás egy körben; foglalt felismerő esetén 500 ms múlva egyszer újrapróbálja. */
+    /** Hallgatás egy körben; foglalt felismerő esetén 500 ms múlva egyszer újrapróbálja.
+     *  Szándékos megszakításnál (gépelt beküldés) nem próbál újra. */
     private suspend fun listenWithRetry(quiet: Boolean, muteMedia: Boolean): String? {
         val first = input.listenOnce(quiet = quiet, muteMedia = muteMedia)
         if (first != null) return first
+        if (input.wasInterrupted()) return null
         if (input.lastErrorCode == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
             delay(500)
             return input.listenOnce(quiet = quiet, muteMedia = muteMedia)
@@ -881,7 +928,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun react(text: String, emotion: Mood, minGapMs: Long = 4000, openListening: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (job?.isActive == true || reactJob?.isActive == true || now - lastReact < minGapMs) return
+        if (isBusy() || now - lastReact < minGapMs) return
         lastReact = now
         reactJob = viewModelScope.launch {
             _state.value = UiState(Mood.THINKING, text, brain.lastUsedOnline, continuous, emotion)
@@ -905,7 +952,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Csak arckifejezés (hang nélkül), rövid ideig. Nem szól bele a beszélgetésbe. */
     fun express(mood: Mood, ms: Long = 2500) {
-        if (job?.isActive == true || reactJob?.isActive == true) return
+        if (isBusy()) return
         reactJob = viewModelScope.launch {
             _state.value = UiState(mood, "", brain.lastUsedOnline, continuous, mood)
             delay(ms)
@@ -920,7 +967,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             nowMs = System.currentTimeMillis(),
             hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
             alive = settings.alive,
-            busy = job?.isActive == true || reactJob?.isActive == true,
+            busy = isBusy(),
             proactive = p.proactive,
             respectSilence = p.respectSilence,
             userMood = tools.currentMoodLabel(),
@@ -980,7 +1027,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         if (!settings.remindTasks) return
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         if (hour >= 23 || hour < 5) return // éjszaka nem szólal meg hanggal
-        if (job?.isActive == true || reactJob?.isActive == true) return
+        if (isBusy()) return
         val due = try { tools.dueTasksToSpeak() } catch (_: Exception) { return }
         if (due.isEmpty()) return
         viewModelScope.launch {
@@ -1003,7 +1050,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         if (!settings.alive) return
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         if (hour !in 5..9) return
-        if (job?.isActive == true || reactJob?.isActive == true) return
+        if (isBusy()) return
         if (tools.morningGreetedToday()) return
         if (tools.initiativesToday() >= DecisionEngine.MAX_INITIATIVES_PER_DAY) return
         tools.markMorningGreeted()
@@ -1027,6 +1074,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     /** Koppintás: egyszeri beszélgetés indítása; futó beszélgetés közben nem állít le, csak „felébreszt”. */
     fun onTap(hasMicPermission: Boolean) {
         lastMicGranted = hasMicPermission
+        // A koppintás a gépelt kört is megszakítja (a gépelt válasz/dal leáll),
+        // utána a koppintás a szokásos módon folytatódik.
+        typedJob?.cancel()
         if (job?.isActive == true) {
             // Egyszeri módban a koppintás megszakítja a kört; folyamatos/ébresztő módban csak
             // a folytatási ablakot tolja ki, a mód megmarad.
@@ -1053,6 +1103,13 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             stopTalk("A folyamatos beszélgetést leállítottam.")
             return
         }
+        // Futó gépelt körnél a hosszú nyomás azt szakítja meg; folyamatos
+        // hallgatás nem indul mellé.
+        if (typedJob?.isActive == true) {
+            typedJob?.cancel()
+            _state.value = UiState(online = brain.lastUsedOnline)
+            return
+        }
         talkMode = TalkMode.CONTINUOUS
         continuous = true
         start(hasMicPermission)
@@ -1064,11 +1121,32 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      * a gépelés maga a szándék. Üres vagy csak szóközből álló bevitelnél nem
      * történik semmi (TypedInput őr). A válasz a meglévő úton jelenik meg,
      * éjszaka hang nélkül (speakReply), mint a hangnál.
+     *
+     * A kör saját job-ban fut (typedJob), hogy a többi rész is lássa a
+     * foglaltságot; a hibakezelése a hangos útéval azonos.
      */
     fun submitTyped(raw: String) {
         val text = TypedInput.clean(raw) ?: return
-        viewModelScope.launch {
-            turnMutex.withLock { processHeard(text, wakeMode = false) }
+        // Gépelt kilépő szó („állj”, „elég” …): azonnal, a kör-záron kívül
+        // szakítja meg a futó kört — gépelt dalt is —, nem áll sorba a
+        // turnMutex mögé. A stopTalk a typedJob-ot is leállítja.
+        if (isStopExit(text)) {
+            stopTalk("Rendben, abbahagyom.")
+            return
+        }
+        // Önmeghallás-védelem: a függő hallgatást megszakítjuk, hogy a gépelt
+        // kör válaszát a felismerő ne vehesse fel új mondatként. Csak a
+        // hallgatás áll le: a ciklus és egy esetleg futó hangos válasz nem;
+        // a megszakított hallgatás nem számít csendnek és nem is hibának.
+        input.interruptListening()
+        typedJob = viewModelScope.launch {
+            try {
+                turnMutex.withLock { processHeard(text, wakeMode = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                say("Hopp, valami elromlott. Próbáld újra!", Mood.SAD)
+            }
         }
     }
 
@@ -1087,6 +1165,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                             silentSince = 0L
                             warned = false
                             consecutiveErrors = 0
+                        }
+                        TurnResult.INTERRUPTED -> {
+                            // A hallgatást gépelt beküldés szakította meg: nem csend
+                            // és nem hiba — a számlálók változatlanok, a ciklus megy tovább.
                         }
                         TurnResult.SILENCE -> {
                             consecutiveErrors = 0
@@ -1130,10 +1212,18 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Egy hallgatási kör eredménye: hallott mondat, csend, vagy valódi felismerési hiba. */
-    private enum class TurnResult { HEARD, SILENCE, ERROR }
+    /** Egy hallgatási kör eredménye: hallott mondat, csend, valódi felismerési hiba,
+     *  vagy szándékos megszakítás (gépelt beküldés — se nem csend, se nem hiba). */
+    private enum class TurnResult { HEARD, SILENCE, ERROR, INTERRUPTED }
 
     private suspend fun turn(): TurnResult {
+        // Amíg gépelt kör fut, nem indul új hallgatás: a felismerő a társ
+        // gépelt körbeli válaszát venné fel új mondatként (önmeghallás).
+        while (typedJob?.isActive == true) {
+            typedJob?.join()
+        }
+        // A hibajelzők nullázása közvetlenül a saját hallgatás előtt, hogy a
+        // megszakítás-jelző biztosan erre a hallgatásra vonatkozzon.
         input.clearError()
         val wakeMode = settings.wakeWord && talkMode == TalkMode.WAKE
         _state.value = UiState(
@@ -1141,6 +1231,12 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             "", brain.lastUsedOnline, continuous,
         )
         val heard = listenWithRetry(quiet = wakeMode && settings.muteBeep, muteMedia = true) ?: run {
+            if (input.wasInterrupted()) {
+                // A hallgatást gépelt beküldés szakította meg: hibaállapot és
+                // naplóbejegyzés nélkül, csendnek sem számolva térünk vissza.
+                _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
+                return TurnResult.INTERRUPTED
+            }
             _state.value = UiState(Mood.NEUTRAL, if (wakeMode) "" else "hallgatás: " + input.lastError.ifBlank { "nincs eredmény" }, brain.lastUsedOnline, continuous)
             // A felismerési hiba kódja a naplóba kerül (beszélgetés-szöveg nélkül), hogy legközelebb látszódjon az ok.
             DiagLog.add("hallgatás hiba: " + input.lastError.ifBlank { "nincs eredmény" })
@@ -3000,9 +3096,11 @@ class MainActivity : ComponentActivity() {
                     )
                     // A képernyő alja: a meglévő szöveges diagnosztika (ha be van kapcsolva),
                     // alatta a gépelt bevitel sora — a begépelt mondat ugyanoda fut be,
-                    // mint a kimondott (vm.submitTyped -> processHeard).
+                    // mint a kimondott (vm.submitTyped -> processHeard). Az imePadding
+                    // a felnyíló billentyűzet fölé emeli a sort (az adjustResize
+                    // önmagában targetSdk 35 mellett nem húzza fel a tartalmat).
                     Column(
-                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp),
+                        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
