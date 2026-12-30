@@ -26,10 +26,24 @@ class Tools(private val ctx: Context) {
     private var savesThisTurn = 0
 
     /** A „mindet” válasz kapuja a felejtés visszakérdezése után. */
-    private val forgetGate = ForgetAllGate()
+    private var forgetGate = ForgetAllGate()
 
-    /** Új beszélgetési kör: a mentésszámláló nullázódik, a felejtési kapu kört vált. */
-    fun startTurn() {
+    /** Beszélőváltáskor a „mindet” kapu bezárul: az előző beszélő visszakérdezése nem nyithat kaput az újénál. */
+    fun resetForgetGate() {
+        forgetGate = ForgetAllGate()
+    }
+
+    /**
+     * A kör kezdetén rögzített beszélő: az agy remember_fact hívásának
+     * előtagját ő dönti el, nem a hívás pillanatában épp aktuális beszélő
+     * (0.3 terv, 4. lépés).
+     */
+    @Volatile
+    private var turnSpeaker: Speaker = Speaker.OWNER
+
+    /** Új beszélgetési kör: a mentésszámláló nullázódik, a felejtési kapu kört vált, a beszélő rögzül. */
+    fun startTurn(speaker: Speaker = currentSpeaker) {
+        turnSpeaker = speaker
         savesThisTurn = 0
         forgetGate.startTurn()
     }
@@ -37,7 +51,7 @@ class Tools(private val ctx: Context) {
     /** A nagy agy hívása (a ViewModel köti be); null, ha nincs beállítva. */
     @Volatile
     var think: ((String) -> String)? = null
-    fun memoryText(): String = memory.promptText()
+    fun memoryText(): String = memory.promptText(currentSpeaker)
 
     /** Beszélgetés-emlék mentése (az ülés-végi összefoglalóból). */
     fun addEpisode(text: String) = memory.addEpisode(text)
@@ -52,8 +66,8 @@ class Tools(private val ctx: Context) {
     /** A felhasználó hangulatának mentése (24 óráig érvényes). */
     fun noteMood(label: String, note: String) = memory.setMood(label, note)
 
-    /** Az aktuális (érvényes) hangulat címkéje, ha van. */
-    fun currentMoodLabel(): String? = memory.currentMood()?.label
+    /** Az aktuális (érvényes) hangulat címkéje, ha van — a hangulat a gazdáé, ezért csak akkor él, ha ő beszél. */
+    fun currentMoodLabel(): String? = if (currentSpeaker.owner) memory.currentMood()?.label else null
 
     /** Az értesítés-olvasás be van-e kapcsolva, és megvan-e a rendszerengedély. */
     fun notificationsEnabled(): Boolean =
@@ -250,14 +264,16 @@ class Tools(private val ctx: Context) {
      * Mentési biztosíték: ha a kimondott „jegyezd meg, hogy …” kérésre ebben a
      * körben semmilyen mentés nem történt (az agy kihagyta, nincs eszköze, vagy
      * nincs internet), a társ maga menti el a jegyzetet a meglévő úton, és csak
-     * akkor mondja, hogy megjegyezte, ha tényleg megtörtént.
+     * akkor mondja, hogy megjegyezte, ha tényleg megtörtént. A beszélőt a hívó
+     * adja: a kör kezdetén rögzített beszélő számít, nem a hívás pillanatában
+     * épp aktuális (0.3 terv, 4. lépés).
      */
-    fun ensureNoted(heard: String): NoteResult {
+    fun ensureNoted(heard: String, speaker: Speaker): NoteResult {
         val note = FactRules.explicitNote(heard) ?: return NoteResult.None
         if (savesThisTurn > 0) return NoteResult.None
         // Nem-gazda beszélőnél a jegyzet a beszélő nevével mentődik, ahogy az
         // agy is menti más szavait — különben a más jegyzete a gazdáé lenne.
-        val fact = FactRules.notedFactText(note, currentSpeaker.name, currentSpeaker.owner)
+        val fact = FactRules.factTextForSpeaker(note, speaker.name, speaker.owner)
         return try {
             when (val r = rememberFactResult(fact)) {
                 is Memory.AddResult.Saved -> {
@@ -557,7 +573,11 @@ class Tools(private val ctx: Context) {
             "get_calendar" -> calendar(a.optInt("days", 2).coerceIn(1, 14))
             "add_event" -> addEvent(a)
             "find_contact" -> findContact(a.getString("name"))
-            "remember_fact" -> rememberFactChecked(a.getString("fact"))
+            // Nem-gazda beszélő körében a jegyzet a beszélő előtagját kapja,
+            // ahogy a biztosíték is menti (FactRules.factTextForSpeaker).
+            "remember_fact" -> rememberFactChecked(
+                FactRules.factTextForSpeaker(a.getString("fact"), turnSpeaker.name, turnSpeaker.owner)
+            )
             "resolve_fact" -> memory.resolvePending(a.getString("action"))
             "check_facts" -> checkFactsText()
             "forget_fact" -> {

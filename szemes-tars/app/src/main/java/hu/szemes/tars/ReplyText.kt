@@ -57,8 +57,51 @@ private val MOOD_KEYWORDS = listOf(
     "izgatott" to listOf("izgatott", "alig várom", "izgalom"),
 )
 
-fun detectUserMood(text: String): String? {
-    val t = " " + text.lowercase(Locale.forLanguageTag("hu-HU")) + " "
+/** Első személyű jelölők: a hangulatszó csak akkor a beszélőé, ha a tagmondatban szerepelnek. */
+private val MOOD_FIRST_PERSON = listOf(
+    "vagyok", "voltam", "lettem", "érzem", "kedvem", "örülök", "alig várom", "elsírom"
+)
+
+/** Fokozók a „csak hangulatszó + fokozó” tagmondathoz („Nagyon fáradt.”). */
+private val MOOD_INTENSIFIERS = setOf("nagyon", "kicsit", "igazán", "teljesen", "borzasztóan", "rettenetesen")
+
+/** Hangulatcímke egy szóhoz, ha az önmagában hangulatszó. */
+private fun moodLabelForWord(word: String): String? {
+    for ((label, kws) in MOOD_KEYWORDS) for (kw in kws) if (kw == word) return label
+    return null
+}
+
+private fun containsPhrase(words: List<String>, phrase: List<String>): Boolean {
+    if (phrase.size > words.size) return false
+    return (0..words.size - phrase.size).any { i -> words.subList(i, i + phrase.size) == phrase }
+}
+
+/** Egy tagmondat hangulata, ha az egyértelműen a beszélőé (0.3 terv, 4. lépés). */
+private fun moodInClause(clause: String): String? {
+    val words = clause.split(Regex("[^\\p{L}]+")).filter { it.isNotBlank() }
+    if (words.isEmpty()) return null
+    // „fáj a/az …m” alak: a beszélő saját testrésze fáj (beteg). A „fáj”
+    // előtti „nem” kizárja a találatot („Nem fáj a fejem.” nem hangulat),
+    // ezért a tagadás vizsgálata megelőzi a visszatérést; az „az” névelős
+    // alak is számít („Fáj az orrom.”) — javítókör, Claude-verdikt alapján.
+    val faj = words.indexOf("fáj")
+    if (faj >= 0 && "nem" !in words.subList(0, faj) &&
+        (words.getOrNull(faj + 1) == "a" || words.getOrNull(faj + 1) == "az") &&
+        words.getOrNull(faj + 2)?.endsWith("m") == true
+    ) {
+        return "beteg"
+    }
+    // Csak hangulatszóból és fokozóból álló tagmondat („Nagyon fáradt.”).
+    if (words.all { it in MOOD_INTENSIFIERS || moodLabelForWord(it) != null }) {
+        return words.firstNotNullOfOrNull { moodLabelForWord(it) }
+    }
+    // Kulcsszó + első személyű jelölő ugyanabban a tagmondatban.
+    val hasMarker = MOOD_FIRST_PERSON.any { marker ->
+        val mw = marker.split(' ')
+        if (mw.size == 1) marker in words else containsPhrase(words, mw)
+    }
+    if (!hasMarker) return null
+    val t = " " + words.joinToString(" ") + " "
     for ((label, kws) in MOOD_KEYWORDS) {
         for (kw in kws) {
             val idx = t.indexOf(kw)
@@ -70,6 +113,60 @@ fun detectUserMood(text: String): String? {
         }
     }
     return null
+}
+
+/**
+ * A felhasználó hangulatának szabályalapú felismerése (0.3 terv, 4. lépés:
+ * tagmondatonként, csak a beszélő saját hangulata számít). Korábban a puszta
+ * kulcsszó is elég volt, így más hangulata („Anna beteg.”), a jókívánság
+ * („Boldog karácsonyt!”) és az idézet is a gazdáé lett. Most: kérdés és
+ * idézett mondat („azt mondta, hogy …”) nem számít; a tagmondat csak akkor
+ * számít, ha első személyű, „fáj a …m” alakú, vagy csak hangulatszóból és
+ * fokozóból áll.
+ */
+fun detectUserMood(text: String): String? {
+    val hu = Locale.forLanguageTag("hu-HU")
+    val sentences = Regex("[^.!?]+[.!?]*").findAll(text).map { it.value.trim() }.filter { it.isNotBlank() }
+    for (sentence in sentences) {
+        if (sentence.endsWith("?")) continue
+        var quoted = false
+        val clauses = sentence.split(Regex("[,;:!?]+")).flatMap { part ->
+            part.split(Regex("\\s+de\\s+", RegexOption.IGNORE_CASE))
+        }
+        for (clause in clauses) {
+            val c = clause.trim().lowercase(hu)
+            if (c.isBlank()) continue
+            if (c.contains("mondta")) { quoted = true; continue }
+            if (quoted) continue
+            moodInClause(c)?.let { return it }
+        }
+    }
+    return null
+}
+
+/**
+ * A beszélő-csend döntése: nem-gazda beszélőnél ennyi tétlenség után a társ
+ * visszaáll a gazdára (0.3 terv, 4. lépés). Tiszta döntés; az idő alapja az
+ * elapsedRealtime, az időzítőt a MainActivity futtatja.
+ */
+object SpeakerTimeout {
+    const val LIMIT_MS = 10 * 60_000L
+
+    fun shouldResetToOwner(nowMs: Long, lastActivityMs: Long, currentIsOwner: Boolean): Boolean =
+        !currentIsOwner && lastActivityMs > 0L && nowMs - lastActivityMs >= LIMIT_MS
+}
+
+/**
+ * Előzmény-írási kapu (0.3 terv, 4. lépés, javítókör): a körpár csak akkor
+ * kerül az előzménybe, ha a kör közben nem volt beszélőváltás. A döntés a
+ * kör elején rögzített beszélgetés-generációt hasonlítja, nem a beszélő
+ * nevét: oda-vissza koppintásnál (másik beszélő, majd vissza az eredetire)
+ * a név a kör végén már újra egyezne, a generáció viszont nem — a régi kör
+ * így nem szivárog be az új beszélgetés előzményébe. Tiszta döntés; a
+ * generációt a MainActivity lépteti minden tényleges váltáskor.
+ */
+object HistoryGate {
+    fun sameConversation(turnGen: Int, currentGen: Int): Boolean = turnGen == currentGen
 }
 
 private val WAKE_REGEX = Regex(

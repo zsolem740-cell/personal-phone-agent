@@ -160,3 +160,13 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2026-12-30
 - Verdikt: Claude különbözet-átnézésére vár
 - Futtatta: ÉpítÉsz (kód + tükör-szimuláció)
+
+## 0.3 terv, 4. lépés (Beszélő és hangulat) megépítve Claude leírása szerint: beszélő szerinti jegyzetek (az élő „Anna mondta” felülírási hiba javítva mindkét irányban), tagmondatos hangulat csak a gazdáról, induláskor a lista gazdája, váltáskor új beszélgetés zárt „mindet” kapuval, szigorú váltóalakok („telefonon” nem vált), 10 perc csend után vissza a gazdára; 40 új teszt, tesztszám 405 -> 445, régi teszt változatlan; Python-tükör (sim_4_lepes.py) 47/47, a régi logika bukása minden kulcsesetre bizonyítva
+- Dátum: 2026-12-30
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód + tükör-szimuláció)
+
+## 0.3 terv, 4. lépés javítókör: Claude átnézése (JAVÍTANDÓ) alapján három pont javítva — (1) a hangulat „fáj” ága a tagadást a visszatérés előtt nézi („Nem fáj a fejem.” és „Már nem fáj a fejem.” már nem beteg) és az „az” névelős alak is számít („Fáj az orrom.” beteg); mindhárom mondatra külön teszt. (2) A brain.reply az előzmény másolatát kapja (history.toList()), így beszélőváltó koppintás nem ürítheti ki az agy háttérszála alatt. (3) Ajánlott pont: az előzmény-írás kapuja a beszélő neve helyett a kör elején rögzített beszélgetés-generációt nézi (HistoryGate tiszta döntés, külön teszttel) — oda-vissza koppintásnál a régi kör nem kerül az új beszélgetésbe. 6 új teszt, tesztszám 445 -> 451, régi teszt nem változott; Python-tükör (sim_4_lepes.py) 53/53, az 1. kör logikájának bukása mindhárom új mondatra bizonyítva
+- Dátum: 2026-12-30
+- Verdikt: Claude különbözet-átnézésére vár
+- Futtatta: ÉpítÉsz (kód + tükör-szimuláció)

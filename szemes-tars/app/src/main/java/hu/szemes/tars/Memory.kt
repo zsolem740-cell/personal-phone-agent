@@ -714,16 +714,29 @@ class Memory(context: Context) {
 
     fun clearEvents() = synchronized(lock) { db.delete("events", null, null); Unit }
 
-    /** A rendszerüzenetbe fűzött szöveg (üres, ha nincs mit hozzáfűzni). */
-    fun promptText(): String = synchronized(lock) {
+    /** A függőben lévő ellentmondás a mostani beszélőé-e (az előtag nélküli jegyzet a gazdáé). */
+    private fun pendingBelongsTo(p: PendingFact, speaker: Speaker?): Boolean {
+        if (speaker == null) return true
+        val (name, _) = FactRules.speakerSplit(p.text)
+        return if (name == null) speaker.owner else FactRules.norm(name) == FactRules.norm(speaker.name)
+    }
+
+    /**
+     * A rendszerüzenetbe fűzött szöveg (üres, ha nincs mit hozzáfűzni).
+     * A [speaker] a mostani beszélő: a gazda hangulata és a függőben lévő
+     * ellentmondás csak akkor kerül be, ha az övé (0.3 terv, 4. lépés).
+     * Speaker nélkül a régi viselkedés (minden bekerül).
+     */
+    fun promptText(speaker: Speaker? = null): String = synchronized(lock) {
         val facts = rows().takeLast(MAX).map { it.text }
         val ev = recentEvents()
         var out = ""
         if (facts.isNotEmpty()) {
-            out += " Amit a felhasználóról tudsz (a lista végén az újabb; ha két jegyzet ellentmond egymásnak, kérdezz rá, melyik az igaz, és ne dönts helyette): " +
+            out += " Amit a gazdáról tudsz (a lista végén az újabb; a „Név mondta:” kezdetű jegyzet azé, aki mondta, nem a gazdáé; ha két jegyzet ellentmond egymásnak, kérdezz rá, melyik az igaz, és ne dönts helyette): " +
                 facts.joinToString("; ") + "."
         }
-        if (pendingFactLocked() != null) {
+        val pending = pendingFactLocked()
+        if (pending != null && pendingBelongsTo(pending, speaker)) {
             out += " Függőben lévő kérdésed van egy jegyzetről: a felhasználó még nem válaszolt, melyik az igaz. Kérdezz rá újra, röviden."
         }
         val eps = recentEpisodes(5)
@@ -732,11 +745,13 @@ class Memory(context: Context) {
             out += " Korábbi beszélgetésekből (csak akkor hozd szóba, ha illik a mostani témához, és ne ismételd szó szerint): " +
                 eps.joinToString("; ") { fmt.format(Date(it.ts)) + ": " + it.text } + "."
         }
-        currentMood()?.let { m ->
-            val style = MOOD_STYLES[m.label].orEmpty()
-            val whenText = SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(Date(m.ts))
-            val notePart = if (m.note.isNotBlank()) " (ezt mondta: „${m.note}”)" else ""
-            out += " A felhasználó hangulata: ${m.label} ($whenText óta)$notePart. $style"
+        if (speaker == null || speaker.owner) {
+            currentMood()?.let { m ->
+                val style = MOOD_STYLES[m.label].orEmpty()
+                val whenText = SimpleDateFormat("MM. dd. HH:mm", Locale.forLanguageTag("hu-HU")).format(Date(m.ts))
+                val notePart = if (m.note.isNotBlank()) " (ezt mondta: „${m.note}”)" else ""
+                out += " A gazda hangulata: ${m.label} ($whenText óta)$notePart. $style"
+            }
         }
         val tasks = tasksPromptText()
         if (tasks.isNotEmpty()) out += tasks
