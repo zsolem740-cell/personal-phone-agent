@@ -80,9 +80,15 @@ private fun containsPhrase(words: List<String>, phrase: List<String>): Boolean {
 private fun moodInClause(clause: String): String? {
     val words = clause.split(Regex("[^\\p{L}]+")).filter { it.isNotBlank() }
     if (words.isEmpty()) return null
-    // „fáj a …m” alak: a beszélő saját testrésze fáj (beteg).
+    // „fáj a/az …m” alak: a beszélő saját testrésze fáj (beteg). A „fáj”
+    // előtti „nem” kizárja a találatot („Nem fáj a fejem.” nem hangulat),
+    // ezért a tagadás vizsgálata megelőzi a visszatérést; az „az” névelős
+    // alak is számít („Fáj az orrom.”) — javítókör, Claude-verdikt alapján.
     val faj = words.indexOf("fáj")
-    if (faj >= 0 && words.getOrNull(faj + 1) == "a" && words.getOrNull(faj + 2)?.endsWith("m") == true) {
+    if (faj >= 0 && "nem" !in words.subList(0, faj) &&
+        (words.getOrNull(faj + 1) == "a" || words.getOrNull(faj + 1) == "az") &&
+        words.getOrNull(faj + 2)?.endsWith("m") == true
+    ) {
         return "beteg"
     }
     // Csak hangulatszóból és fokozóból álló tagmondat („Nagyon fáradt.”).
@@ -148,6 +154,19 @@ object SpeakerTimeout {
 
     fun shouldResetToOwner(nowMs: Long, lastActivityMs: Long, currentIsOwner: Boolean): Boolean =
         !currentIsOwner && lastActivityMs > 0L && nowMs - lastActivityMs >= LIMIT_MS
+}
+
+/**
+ * Előzmény-írási kapu (0.3 terv, 4. lépés, javítókör): a körpár csak akkor
+ * kerül az előzménybe, ha a kör közben nem volt beszélőváltás. A döntés a
+ * kör elején rögzített beszélgetés-generációt hasonlítja, nem a beszélő
+ * nevét: oda-vissza koppintásnál (másik beszélő, majd vissza az eredetire)
+ * a név a kör végén már újra egyezne, a generáció viszont nem — a régi kör
+ * így nem szivárog be az új beszélgetés előzményébe. Tiszta döntés; a
+ * generációt a MainActivity lépteti minden tényleges váltáskor.
+ */
+object HistoryGate {
+    fun sameConversation(turnGen: Int, currentGen: Int): Boolean = turnGen == currentGen
 }
 
 private val WAKE_REGEX = Regex(

@@ -75,4 +75,22 @@ class MoodClauseTest {
     fun tagadottMaradNull() {
         assertNull(detectUserMood("Nem vagyok fáradt."))
     }
+
+    // Javítókör (Claude-verdikt): a „fáj” ág a tagadást is nézi, és az
+    // „az” névelős alak is számít.
+
+    @Test
+    fun tagadottFejfajasNemHangulat() {
+        assertNull(detectUserMood("Nem fáj a fejem."))
+    }
+
+    @Test
+    fun marNemFajNemHangulat() {
+        assertNull(detectUserMood("Már nem fáj a fejem."))
+    }
+
+    @Test
+    fun azNevelosFajdalomBeteg() {
+        assertEquals("beteg", detectUserMood("Fáj az orrom."))
+    }
 }

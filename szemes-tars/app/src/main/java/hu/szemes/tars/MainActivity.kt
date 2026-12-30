@@ -1554,12 +1554,15 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Körpár az előzménybe (legfeljebb 40 üzenet) — csak ha a beszélő a kör
-     * közben nem váltott: a váltáskor ürített history-ba a régi beszélgetés
-     * utolsó köre nem kerül vissza (0.3 terv, 4. lépés).
+     * Körpár az előzménybe (legfeljebb 40 üzenet) — csak ha a beszélgetés a
+     * kör közben nem váltott: a váltáskor ürített history-ba a régi
+     * beszélgetés utolsó köre nem kerül vissza (0.3 terv, 4. lépés). A kapu
+     * a kör elején rögzített generációt nézi (HistoryGate), nem a beszélő
+     * nevét: oda-vissza koppintásnál a név a kör végén már újra egyezne,
+     * a generáció viszont nem (javítókör, Claude ajánlása alapján).
      */
-    private fun addToHistory(turnSpeaker: Speaker, user: String, assistant: String) {
-        if (currentSpeaker != turnSpeaker) return
+    private fun addToHistory(turnGen: Int, user: String, assistant: String) {
+        if (!HistoryGate.sameConversation(turnGen, conversationGen)) return
         history += Message(true, user)
         history += Message(false, assistant)
         while (history.size > 40) history.removeAt(0)
@@ -1607,8 +1610,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         songPlayer.stop()
         // A kör a kezdetén rögzíti a beszélőt (0.3 terv, 4. lépés): a
         // hangulat-mentés, a biztosíték és az előzmény-írás is őt kapja,
-        // akkor is, ha a kör közben koppintással beszélőt váltanak.
+        // akkor is, ha a kör közben koppintással beszélőt váltanak. Az
+        // előzmény-írás kapujához a beszélgetés-generáció is rögzül.
         val turnSpeaker = currentSpeaker
+        val turnGen = conversationGen
         noteUserTurn(heard, turnSpeaker)
         // Feltérképezés csak kérésre: hangos kérésre elemzés indul, a javaslat
         // a Szerepek kártyára kerül jóváhagyásra, a beszélgetést nem szakítja meg.
@@ -1617,7 +1622,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         val teaching = FactRules.explicitNote(heard) != null
         if (!teaching && RoleMapping.isRequest(heard)) {
             val reply = requestRoleMapping()
-            addToHistory(turnSpeaker, heard, reply)
+            addToHistory(turnGen, heard, reply)
             speakReply(reply)
             awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
             return TurnResult.HEARD
@@ -1626,7 +1631,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         commands.handle(heard)?.let { reply ->
             _timing.value = "helyi parancs, modell nélkül"
             _reason.value = ""
-            addToHistory(turnSpeaker, heard, reply)
+            addToHistory(turnGen, heard, reply)
             if (history.size >= 20) maybeSummarizeSession()
             speakReply(reply)
             awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
@@ -1637,7 +1642,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         (if (teaching) null else TaleWorld.songFor(heard))?.let { song ->
             _timing.value = "dalbank, modell nélkül"
             _reason.value = ""
-            addToHistory(turnSpeaker, heard, "Eléneklem: ${song.cim}.")
+            addToHistory(turnGen, heard, "Eléneklem: ${song.cim}.")
             singSong(song)
             awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
             return TurnResult.HEARD
@@ -1681,7 +1686,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
         tools.startTurn(turnSpeaker)
         val brainAnswer = try {
-            brain.reply(history, heard)
+            // Az előzmény másolata megy az agynak: az élő listát beszélő-
+            // váltáskor a koppintás kiürítheti, miközben az agy háttérszálon
+            // még olvassa — üres előzmény vagy olvasási hiba lenne belőle
+            // (javítókör, Claude-verdikt alapján).
+            brain.reply(history.toList(), heard)
         } finally {
             TaleWorld.pendingTale = null
             TradeWorld.pendingBox = null
@@ -1695,7 +1704,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         val (emotion, answer) = parseEmotion(answerRaw)
         _reason.value = brain.lastError
         _timing.value = "agy összesen: %.1f s · %s".format((System.currentTimeMillis() - tBrain) / 1000.0, CloudBrain.lastTrace)
-        addToHistory(turnSpeaker, heard, answerRaw)
+        addToHistory(turnGen, heard, answerRaw)
         if (history.size >= 20) maybeSummarizeSession()
 
         speakReply(answer, emotion)
