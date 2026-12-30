@@ -65,6 +65,54 @@ class LiveTurnsTest {
     }
 
     @Test
+    fun felbeszakitasUtanUjKerdesTuleliARegiKorZarasat() {
+        // (a) eset: az új kérdés a félbeszakítás UTÁN érkezik, és csak
+        // utána jön meg a régi kör turnComplete üzenete. A régi logika az
+        // új kérdést üres válasszal zárta le, és a függő mondat elveszett.
+        val turns = LiveTurns()
+        turns.onUserText("Mesélj a téli erdőről")
+        turns.onModelText("Egyszer volt...")
+        turns.onModelAudio()
+        assertEquals(Pair("Mesélj a téli erdőről", "Egyszer volt..."), turns.onInterrupted())
+        turns.onUserText("És mi történt a medvével?")
+        // A régi kör késői zárása: elnyelődik, nem töröl semmit.
+        assertNull(turns.onTurnComplete())
+        assertEquals("És mi történt a medvével?", turns.pendingUser())
+        turns.onModelText("A medve...")
+        assertEquals(Pair("És mi történt a medvével?", "A medve..."), turns.onTurnComplete())
+    }
+
+    @Test
+    fun felbeszakitasElottErkezettUjKerdesAzUjKorElejeLesz() {
+        // (b) eset: az új kérdés átirata még a félbeszakítás ELŐTT, a társ
+        // hangja után érkezik. A régi logika a régi körhöz írta, és függő
+        // mondat sem maradt utána.
+        val turns = LiveTurns()
+        turns.onUserText("Mesélj a téli erdőről")
+        turns.onModelAudio()
+        turns.onUserText("És mi történt a medvével?")
+        turns.onModelText("Egyszer volt...")
+        assertEquals(Pair("Mesélj a téli erdőről", "Egyszer volt..."), turns.onInterrupted())
+        assertEquals("És mi történt a medvével?", turns.pendingUser())
+        assertNull(turns.onTurnComplete())
+        turns.onModelText("A medve...")
+        assertEquals(Pair("És mi történt a medvével?", "A medve..."), turns.onTurnComplete())
+    }
+
+    @Test
+    fun regiKorZarasanakElmaradasakorAzUjValaszOldjaAJelzot() {
+        // Ha a régi kör turnComplete üzenete elmarad, a társ új szövege
+        // oldja a jelzőt, különben az új kör valódi zárása is elnyelődne.
+        val turns = LiveTurns()
+        turns.onUserText("Első kérdés")
+        turns.onModelAudio()
+        assertEquals(Pair("Első kérdés", ""), turns.onInterrupted())
+        turns.onUserText("Második kérdés")
+        turns.onModelText("Második válasz")
+        assertEquals(Pair("Második kérdés", "Második válasz"), turns.onTurnComplete())
+    }
+
+    @Test
     fun lezarasUtanUjKorIndul() {
         val turns = LiveTurns()
         turns.onUserText("Első kérdés")

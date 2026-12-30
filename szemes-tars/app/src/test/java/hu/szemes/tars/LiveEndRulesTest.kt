@@ -11,10 +11,21 @@ class LiveEndRulesTest {
 
     @Test
     fun keretKodokEsOkok() {
-        assertEquals(LiveEnd.QUOTA, LiveEndRules.classify(1011, "", timedOut = false))
+        assertEquals(LiveEnd.QUOTA, LiveEndRules.classify(429, "", timedOut = false))
         assertEquals(LiveEnd.QUOTA, LiveEndRules.classify(1000, "RESOURCE_EXHAUSTED", timedOut = false))
         assertEquals(LiveEnd.QUOTA, LiveEndRules.classify(1000, "quota_exceeded", timedOut = false))
         assertEquals(LiveEnd.QUOTA, LiveEndRules.classify(1000, "rate_limit_exceeded", timedOut = false))
+    }
+
+    @Test
+    fun ezer11OnmagabanNemKeret() {
+        // Az 1011 belső hibát, átmeneti kiesést és lejárt munkamenetet is
+        // jelölhet: keretre utaló szöveg nélkül SERVER, szöveggel QUOTA.
+        assertEquals(LiveEnd.SERVER, LiveEndRules.classify(1011, "", timedOut = false))
+        assertEquals(LiveEnd.SERVER, LiveEndRules.classify(1011, "Internal error encountered", timedOut = false))
+        assertEquals(LiveEnd.QUOTA, LiveEndRules.classify(1011, "RESOURCE_EXHAUSTED: quota exceeded", timedOut = false))
+        assertEquals(LiveEnd.QUOTA, LiveEndRules.classify(1000, "too_many_requests", timedOut = false))
+        assertEquals(LiveEnd.QUOTA, LiveEndRules.classify(1000, "Rate_Limit hit for the project", timedOut = false))
     }
 
     @Test

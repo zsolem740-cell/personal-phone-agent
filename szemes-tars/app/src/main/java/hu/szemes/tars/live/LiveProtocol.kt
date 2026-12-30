@@ -106,6 +106,9 @@ object LiveProtocol {
         if (parts != null) {
             for (i in 0 until parts.length()) {
                 val part = parts.optJSONObject(i) ?: continue
+                // A thought jelölésű rész a modell gondolatmenete, nem a
+                // kimondott válasz: az átiratba nem kerülhet bele.
+                if (part.optBoolean("thought")) continue
                 part.optString("text").takeIf { it.isNotEmpty() }
                     ?.let { events += LiveEvent.ModelText(it) }
                 part.optJSONObject("inlineData")?.optString("data")

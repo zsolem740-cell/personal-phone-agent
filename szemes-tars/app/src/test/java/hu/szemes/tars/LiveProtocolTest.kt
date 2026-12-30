@@ -140,6 +140,27 @@ class LiveProtocolTest {
     }
 
     @Test
+    fun parseThoughtReszNemKerulAzAtiratba() {
+        // A thought jelölésű rész a modell gondolatmenete: sem szövegként,
+        // sem más eseményként nem kerülhet az átiratba.
+        val raw = """{"serverContent":{"modelTurn":{"parts":[
+            {"text":"Ezen még gondolkodom...","thought":true},
+            {"text":"A válasz szövege."},
+            {"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"QUJD"}}]},
+            "turnComplete":true}}"""
+        assertEquals(
+            listOf(
+                LiveEvent.ModelText("A válasz szövege."),
+                LiveEvent.ModelAudio("QUJD"),
+                LiveEvent.TurnComplete(true),
+            ),
+            LiveProtocol.parse(raw),
+        )
+        val csakThought = """{"serverContent":{"modelTurn":{"parts":[{"text":"rejtett","thought":true}]}}}"""
+        assertTrue(LiveProtocol.parse(csakThought).isEmpty())
+    }
+
+    @Test
     fun parseIsmeretlenMezoNemDobHibat() {
         val events = LiveProtocol.parse("""{"serverContent":{"valamiUj":{"x":1},"turnComplete":true},"masikUj":42}""")
         assertEquals(listOf(LiveEvent.TurnComplete(true)), events)

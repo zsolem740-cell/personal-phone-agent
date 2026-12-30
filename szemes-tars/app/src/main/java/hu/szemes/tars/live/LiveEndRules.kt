@@ -35,17 +35,24 @@ enum class LiveEnd {
  * alapján (tiszta, Android-függés nélkül, JVM-teszttel ellenőrizhető).
  * Az ismeretlen kód SERVER: a lánc minden hibánál átveszi, a társ sosem
  * marad néma.
+ *
+ * Keret csak a 429-es kódnál, vagy ha a záróok szövege keretre utal. Az
+ * 1011 önmagában NEM keret: a Google hibatáblája szerint belső hibát,
+ * átmeneti kiesést és lejárt munkamenetet is jelölhet — ilyen szöveg
+ * nélkül SERVER, különben két átmeneti hiba a várakozási szabály miatt
+ * csendes-óceáni éjfélig letiltaná a Live-ot.
  */
 object LiveEndRules {
 
     fun classify(code: Int, reason: String, timedOut: Boolean): LiveEnd {
         if (timedOut) return LiveEnd.SETUP_TIMEOUT
         val r = reason.lowercase()
-        if ("resource_exhausted" in r || "quota_exceeded" in r || "rate_limit_exceeded" in r) {
+        if (code == 429 || "quota" in r || "resource_exhausted" in r ||
+            "rate_limit" in r || "too_many_requests" in r
+        ) {
             return LiveEnd.QUOTA
         }
         return when (code) {
-            1011 -> LiveEnd.QUOTA
             401, 403, 1008 -> LiveEnd.AUTH
             404, 1007 -> LiveEnd.CONFIG
             1006 -> LiveEnd.NETWORK
