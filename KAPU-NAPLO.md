@@ -155,3 +155,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2026-12-30
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód + tükör-szimuláció)
+
+## Gemini Live PR A javítókör: Claude átnézése (JAVÍTANDÓ) alapján két hiba javítva — az 1011 már csak keretre utaló záróok-szöveggel vagy 429-es kóddal QUOTA (szöveg nélkül SERVER), a LiveTurns félbeszakításnál nem veszti el az új kérdést egyik átirat-sorrendben sem (külön gyűjtött késői szöveg + elnyelt régi körzárás), és a parse kihagyja a thought jelölésű részeket; 5 új teszt, tesztszám 400 -> 405, a korábbi tesztek közül csak az engedélyezett classify-sor módosult; a Python-tükrök 154/154 esettel zöldek, a régi LiveTurns-logika bukása mindkét esetre bizonyítva
+- Dátum: 2026-12-30
+- Verdikt: Claude különbözet-átnézésére vár
+- Futtatta: ÉpítÉsz (kód + tükör-szimuláció)
