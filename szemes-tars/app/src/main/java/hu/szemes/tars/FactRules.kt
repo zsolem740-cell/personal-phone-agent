@@ -137,6 +137,50 @@ object FactRules {
     fun notedFactText(note: String, speakerName: String, speakerIsOwner: Boolean): String =
         if (speakerIsOwner) note else "$speakerName mondta: $note"
 
+    /* ---------- beszélő szerinti jegyzetek (0.3 terv, 4. lépés) ---------- */
+
+    private val SAID_PREFIX = Regex("^([\\p{L}]+(?: [\\p{L}]+){0,2}) mondta:\\s*(.+)$", RegexOption.IGNORE_CASE)
+
+    /**
+     * A „Név mondta: …” előtag szétbontása beszélőre és tartalomra.
+     * Előtag nélkül (null, az eredeti szöveg) a jegyzet a gazdáé.
+     */
+    fun speakerSplit(text: String): Pair<String?, String> {
+        val m = SAID_PREFIX.find(text.trim()) ?: return null to text
+        val content = m.groupValues[2].trim()
+        if (content.isBlank()) return null to text
+        return m.groupValues[1].trim() to content
+    }
+
+    /** Két jegyzet ugyanattól a beszélőtől van-e (az előtag nélküli a gazdáé). */
+    fun sameSpeaker(a: String?, b: String?): Boolean =
+        if (a == null || b == null) a == null && b == null else norm(a) == norm(b)
+
+    /** Az első szó a beszélő neve-e (legfeljebb rövid raggal: „Annának”). */
+    private fun startsWithName(firstWord: String, speakerName: String): Boolean {
+        val name = wordList(speakerName).firstOrNull() ?: return false
+        val a = TaleWorld.fold(firstWord)
+        val b = TaleWorld.fold(name)
+        if (a == b) return true
+        val (longer, shorter) = if (a.length >= b.length) a to b else b to a
+        return longer.startsWith(shorter) && shorter.length >= 3 && longer.length - shorter.length <= 3
+    }
+
+    /**
+     * Egy mentendő jegyzet szövege beszélő szerint: nem-gazda beszélőnél a
+     * jegyzet a „Név mondta:” előtagot kapja — kivéve, ha már előtagos, vagy
+     * már a beszélő nevével kezdődik („Anna szereti a halat”). A gazda
+     * jegyzete előtag nélkül marad. Az agy remember_fact hívására és a
+     * mentési biztosítékra is ez vonatkozik (0.3 terv, 4. lépés).
+     */
+    fun factTextForSpeaker(fact: String, speakerName: String, speakerIsOwner: Boolean): String {
+        if (speakerIsOwner) return fact
+        if (speakerSplit(fact).first != null) return fact
+        val first = wordList(fact).firstOrNull() ?: return fact
+        if (startsWithName(first, speakerName)) return fact
+        return "$speakerName mondta: $fact"
+    }
+
     /**
      * Egy eszközhívás eredménye mentésnek számít-e a biztosíték
      * számlálójában. Az add_task csak „Felvettem” kezdetű eredménynél mentett
@@ -321,8 +365,21 @@ object FactRules {
         return x.owner == y.owner && x.thing == y.thing && !x.value.containsAll(y.value) && !y.value.containsAll(x.value)
     }
 
-    /** Két jegyzet ellentmond-e egymásnak (csak egyértelmű, szabályalapú esetekben jelez). */
+    /**
+     * Két jegyzet ellentmond-e egymásnak (csak egyértelmű, szabályalapú
+     * esetekben jelez). Eltérő beszélők jegyzetei sosem mondanak ellent
+     * egymásnak: Anna véleménye nem ütközhet a gazdáéval. Azonos beszélőnél
+     * a szabályok a tartalomra (előtag nélkül) futnak (0.3 terv, 4. lépés).
+     */
     fun conflictsWith(oldText: String, newText: String, knownNames: List<String> = emptyList()): Boolean {
+        val (oldSpeaker, oldContent) = speakerSplit(oldText)
+        val (newSpeaker, newContent) = speakerSplit(newText)
+        if (!sameSpeaker(oldSpeaker, newSpeaker)) return false
+        return conflictsOnContent(oldContent, newContent, knownNames)
+    }
+
+    /** Az ellentmondás-szabályok magja, azonos beszélő tartalmaira. */
+    private fun conflictsOnContent(oldText: String, newText: String, knownNames: List<String>): Boolean {
         if (!sameSubject(oldText, newText, knownNames) && !firstPersonLikes(oldText, newText)) return false
         val oldN = norm(oldText)
         val newN = norm(newText)
@@ -392,8 +449,20 @@ object FactRules {
      * MERGE = a régi az új részszövege (pontosított változat) — összevonás, az új szöveg marad;
      * NEW = független jegyzet — új beszúrás.
      * A 8 karakternél rövidebb részszöveg nem von össze (téves egyezés ellen).
+     * Eltérő beszélőnél a döntés mindig NEW: Anna mondata nem írhatja felül
+     * a gazdáét, és a gazda mondata sem veszhet el „már ismert” okkal
+     * (0.3 terv, 4. lépés — az élő hiba javítása). Azonos beszélőnél a
+     * szabályok a tartalomra (előtag nélkül) futnak.
      */
     fun dedupDecision(existing: String, newFact: String): DedupDecision {
+        val (eSpeaker, eContent) = speakerSplit(existing)
+        val (nSpeaker, nContent) = speakerSplit(newFact)
+        if (!sameSpeaker(eSpeaker, nSpeaker)) return DedupDecision.NEW
+        return dedupOnContent(eContent, nContent)
+    }
+
+    /** A dedup-szabályok magja, azonos beszélő tartalmaira. */
+    private fun dedupOnContent(existing: String, newFact: String): DedupDecision {
         val e = norm(existing)
         val n = norm(newFact)
         if (e == n || (n.length >= 8 && containsNote(e, n))) return DedupDecision.KNOWN

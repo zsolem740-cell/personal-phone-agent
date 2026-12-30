@@ -160,3 +160,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2026-12-30
 - Verdikt: Claude különbözet-átnézésére vár
 - Futtatta: ÉpítÉsz (kód + tükör-szimuláció)
+
+## 0.3 terv, 4. lépés (Beszélő és hangulat) megépítve Claude leírása szerint: beszélő szerinti jegyzetek (az élő „Anna mondta” felülírási hiba javítva mindkét irányban), tagmondatos hangulat csak a gazdáról, induláskor a lista gazdája, váltáskor új beszélgetés zárt „mindet” kapuval, szigorú váltóalakok („telefonon” nem vált), 10 perc csend után vissza a gazdára; 40 új teszt, tesztszám 405 -> 445, régi teszt változatlan; Python-tükör (sim_4_lepes.py) 47/47, a régi logika bukása minden kulcsesetre bizonyítva
+- Dátum: 2026-12-30
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód + tükör-szimuláció)

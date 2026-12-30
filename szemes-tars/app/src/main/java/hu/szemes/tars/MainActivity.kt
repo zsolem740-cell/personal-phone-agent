@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -598,6 +599,21 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { CloudBrain.warmUp() }
         viewModelScope.launch(Dispatchers.IO) { startLocalModelDownloadIfWifi() }
         cloud.onStatus = { msg -> _state.value = _state.value.copy(subtitle = msg) }
+        // Induláskor a beszélő a beszélőlista gazdája legyen (0.3 terv,
+        // 4. lépés): a Knowledge.init a HybridBrain létrehozásakor már
+        // lefutott, és ez akkor is él, ha a folyamat életben maradt. Csak a
+        // legfelső szintű currentSpeaker állítódik itt: a _speaker flow a
+        // saját inicializálásakor ebből az értékből indul.
+        val ownerAtStart = Knowledge.speakers.firstOrNull { it.owner } ?: Speaker.OWNER
+        if (currentSpeaker != ownerAtStart) currentSpeaker = ownerAtStart
+        // Beszélő-csend őr: félpercenként ellenőrzi, letelt-e a 10 perc
+        // nem-gazda beszélőnél (a döntés a SpeakerTimeout tiszta függvénye).
+        viewModelScope.launch {
+            while (true) {
+                delay(30_000)
+                checkSpeakerTimeout()
+            }
+        }
     }
 
     /** A helyi modell letöltési állapota a Beállítások-sorhoz. */
@@ -710,11 +726,59 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private val _speaker = MutableStateFlow(currentSpeaker)
     val speaker: StateFlow<Speaker> = _speaker
 
-    /** Beszélő állítása (hangparancsból vagy koppintással); váltáskor naplóbejegyzés, szöveg nélkül. */
+    /** A beszélőlista gazdája (importált névvel), ennek híján az általános Gazda. */
+    private fun ownerSpeaker(): Speaker =
+        Knowledge.speakers.firstOrNull { it.owner } ?: Speaker.OWNER
+
+    /**
+     * A beszélő visszaállítása a gazdára (0.3 terv, 4. lépés): induláskori
+     * rendrakás és a beszélőlista változása után. Ha a mostani beszélő nem a
+     * gazda volt, a váltás a setSpeaker szabályaival megy.
+     */
+    fun resetSpeakerToOwner() {
+        val owner = ownerSpeaker()
+        if (currentSpeaker != owner) {
+            setSpeaker(owner)
+        } else {
+            _speaker.value = owner
+        }
+        lastSpeakerActivityAt = SystemClock.elapsedRealtime()
+    }
+
+    /** Import vagy a privát emlékek kikapcsolása/törlése után: ha a mostani beszélő nincs a listában, a gazda jön. */
+    fun ensureSpeakerInList() {
+        if (Knowledge.speakers.none { it.name == currentSpeaker.name }) resetSpeakerToOwner()
+    }
+
+    /** 10 perc csend nem-gazda beszélőnél: kimondott szöveg nélkül vissza a gazdára, a váltás szabályaival. */
+    private fun checkSpeakerTimeout() {
+        if (SpeakerTimeout.shouldResetToOwner(
+                SystemClock.elapsedRealtime(), lastSpeakerActivityAt, currentSpeaker.owner
+            )
+        ) {
+            setSpeaker(ownerSpeaker())
+        }
+    }
+
+    /**
+     * Beszélő állítása (hangparancsból vagy koppintással). Más névre váltáskor
+     * új beszélgetés indul (0.3 terv, 4. lépés): ürül a history és a
+     * mappingTurns, nullázódik az ülés-számláló, és bezárul a „mindet” kapu
+     * (így Anna „mindet” válasza nem törli a gazda jegyzeteit). Ürítés előtt
+     * a gazda beszélgetéséből a szokásos feltételekkel készülhet összefoglaló;
+     * más beszélőéből soha. Azonos névnél semmi nem törlődik.
+     */
     fun setSpeaker(speaker: Speaker) {
         if (currentSpeaker != speaker) {
+            if (currentSpeaker.owner) maybeSummarizeSession()
             currentSpeaker = speaker
+            history.clear()
             mappingTurns.clear()
+            sessionUserTurns = 0
+            sessionSummarized = false
+            conversationGen++
+            tools.resetForgetGate()
+            lastSpeakerActivityAt = SystemClock.elapsedRealtime()
             DiagLog.add("beszélő váltás")
         }
         _speaker.value = speaker
@@ -791,6 +855,21 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private var sessionUserTurns = 0
     @Volatile private var sessionSummarized = false
     private var summarizingJob: Job? = null
+
+    /**
+     * Az utolsó beszélői aktivitás időbélyege (elapsedRealtime): a legutóbbi
+     * mondat, válasz vége vagy beszélőváltás közül a legkésőbbi. Nem-gazda
+     * beszélőnél 10 perc csend után a társ visszaáll a gazdára (4. lépés).
+     */
+    @Volatile
+    private var lastSpeakerActivityAt = 0L
+
+    /**
+     * Beszélgetés-generáció: beszélőváltáskor nő, hogy a késve elkészülő
+     * ülés-összefoglaló ne írja át az új beszélgetés állapotát (4. lépés).
+     */
+    @Volatile
+    private var conversationGen = 0
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
@@ -935,6 +1014,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             life.request(LifeEngine.State.IDLE, LifeEngine.Source.CONVERSATION)
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         }
+        // A válasz vége is beszélői aktivitás: a 10 perces csend innen ketyeg
+        // (0.3 terv, 4. lépés).
+        lastSpeakerActivityAt = SystemClock.elapsedRealtime()
     }
 
     /**
@@ -1019,10 +1101,13 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun maybeSummarizeSession() {
         if (!settings.summarizeChats || sessionSummarized) return
+        // Összefoglaló csak a gazda beszélgetéséből készülhet (0.3 terv, 4. lépés).
+        if (!currentSpeaker.owner) return
         if (sessionUserTurns < 4 || history.size < 8) return
         val think = tools.think ?: return
         if (summarizingJob?.isActive == true) return
         val snapshot = history.toList()
+        val gen = conversationGen
         summarizingJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val transcript = snapshot.takeLast(20).joinToString("\n") {
@@ -1043,7 +1128,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 var saved = 0
                 points.forEach { tools.addEpisode(it.take(200)); saved++ }
                 if (saved > 0) {
-                    sessionSummarized = true
+                    // A késve elkészülő összefoglaló az új beszélgetés
+                    // állapotát nem írja át: a jelző csak akkor áll be, ha
+                    // közben nem volt beszélőváltás (0.3 terv, 4. lépés).
+                    if (gen == conversationGen) sessionSummarized = true
                     DiagLog.add("beszélgetés összefoglalva: $saved epizód")
                 }
             } catch (e: CancellationException) {
@@ -1443,11 +1531,18 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      * is ezt hívja majd, körönként egyszer, hogy a hangulat és a számlálók
      * ott is ugyanúgy éljenek.
      */
-    private fun noteUserTurn(heard: String) {
+    private fun noteUserTurn(heard: String, speaker: Speaker) {
         // A felhasználó hangulatának érzékelése magyar kulcsszavakból (offline, sosem omolhat össze).
-        try {
-            detectUserMood(heard)?.let { tools.noteMood(it, heard.trim().take(100)) }
-        } catch (_: Exception) {}
+        // Menteni csak a gazda hangulatát szabad (0.3 terv, 4. lépés): más
+        // beszélő hangulata nem a gazdáé; a detektálás maga a hangulat-kérdés
+        // válaszához attól még él.
+        if (speaker.owner) {
+            try {
+                detectUserMood(heard)?.let { tools.noteMood(it, heard.trim().take(100)) }
+            } catch (_: Exception) {}
+        }
+        // Minden mondat beszélői aktivitás: innen ketyeg a 10 perces csend.
+        lastSpeakerActivityAt = SystemClock.elapsedRealtime()
         // Új ülés kezdete egy korábbi összegzés után: a számlálók nullázódnak.
         if (sessionSummarized) {
             sessionSummarized = false
@@ -1459,6 +1554,18 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Körpár az előzménybe (legfeljebb 40 üzenet) — csak ha a beszélő a kör
+     * közben nem váltott: a váltáskor ürített history-ba a régi beszélgetés
+     * utolsó köre nem kerül vissza (0.3 terv, 4. lépés).
+     */
+    private fun addToHistory(turnSpeaker: Speaker, user: String, assistant: String) {
+        if (currentSpeaker != turnSpeaker) return
+        history += Message(true, user)
+        history += Message(false, assistant)
+        while (history.size > 40) history.removeAt(0)
+    }
+
+    /**
      * Egy meghallott vagy begépelt mondat teljes feldolgozása — a közös belépési
      * pont: a hangos kör (turn) és a gépelt beküldés (submitTyped) is ide fut be,
      * ezért a beszélő-/üléslogika, a mentési biztosíték és a témaválasztás mindkét
@@ -1466,6 +1573,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      * a gépelés maga a szándék, ott nincs ébresztő szó.
      */
     private suspend fun processHeard(heardIn: String, wakeMode: Boolean): TurnResult {
+        // Új mondat feldolgozása előtt is él a csend-szabály: ha az előző
+        // aktivitás óta 10 perc telt el nem-gazda beszélőnél, ez a mondat
+        // már a gazdához érkezik (0.3 terv, 4. lépés, 6. pont).
+        checkSpeakerTimeout()
         var heard = heardIn
         if (wakeMode && System.currentTimeMillis() >= awakeUntil) {
             // Kilépő szó ébresztő szó nélkül is érvényes.
@@ -1494,7 +1605,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Új beszéd érkezett: ha dal szólt, az leáll.
         songPlayer.stop()
-        noteUserTurn(heard)
+        // A kör a kezdetén rögzíti a beszélőt (0.3 terv, 4. lépés): a
+        // hangulat-mentés, a biztosíték és az előzmény-írás is őt kapja,
+        // akkor is, ha a kör közben koppintással beszélőt váltanak.
+        val turnSpeaker = currentSpeaker
+        noteUserTurn(heard, turnSpeaker)
         // Feltérképezés csak kérésre: hangos kérésre elemzés indul, a javaslat
         // a Szerepek kártyára kerül jóváhagyásra, a beszélgetést nem szakítja meg.
         // Tanításnál („jegyezd meg, hogy …”) a mondat szavai nem indíthatnak
@@ -1502,9 +1617,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         val teaching = FactRules.explicitNote(heard) != null
         if (!teaching && RoleMapping.isRequest(heard)) {
             val reply = requestRoleMapping()
-            history += Message(true, heard)
-            history += Message(false, reply)
-            while (history.size > 40) history.removeAt(0)
+            addToHistory(turnSpeaker, heard, reply)
             speakReply(reply)
             awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
             return TurnResult.HEARD
@@ -1513,9 +1626,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         commands.handle(heard)?.let { reply ->
             _timing.value = "helyi parancs, modell nélkül"
             _reason.value = ""
-            history += Message(true, heard)
-            history += Message(false, reply)
-            while (history.size > 40) history.removeAt(0)
+            addToHistory(turnSpeaker, heard, reply)
             if (history.size >= 20) maybeSummarizeSession()
             speakReply(reply)
             awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
@@ -1526,9 +1637,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         (if (teaching) null else TaleWorld.songFor(heard))?.let { song ->
             _timing.value = "dalbank, modell nélkül"
             _reason.value = ""
-            history += Message(true, heard)
-            history += Message(false, "Eléneklem: ${song.cim}.")
-            while (history.size > 40) history.removeAt(0)
+            addToHistory(turnSpeaker, heard, "Eléneklem: ${song.cim}.")
             singSong(song)
             awakeUntil = System.currentTimeMillis() + AWAKE_WINDOW_MS
             return TurnResult.HEARD
@@ -1570,7 +1679,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             }
             null -> null
         }
-        tools.startTurn()
+        tools.startTurn(turnSpeaker)
         val brainAnswer = try {
             brain.reply(history, heard)
         } finally {
@@ -1582,13 +1691,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Mentési biztosíték: ha a kimondott jegyzetkérésre az agy nem mentett,
         // a társ maga menti, és a biztosíték sora kerül a válaszba (D lépés).
-        val answerRaw = notedReply(brainAnswer, tools.ensureNoted(heard))
+        val answerRaw = notedReply(brainAnswer, tools.ensureNoted(heard, turnSpeaker))
         val (emotion, answer) = parseEmotion(answerRaw)
         _reason.value = brain.lastError
         _timing.value = "agy összesen: %.1f s · %s".format((System.currentTimeMillis() - tBrain) / 1000.0, CloudBrain.lastTrace)
-        history += Message(true, heard)
-        history += Message(false, answerRaw)
-        while (history.size > 40) history.removeAt(0)
+        addToHistory(turnSpeaker, heard, answerRaw)
         if (history.size >= 20) maybeSummarizeSession()
 
         speakReply(answer, emotion)
@@ -2136,7 +2243,7 @@ private fun SectionHeader(icon: String, accent: Color, title: String, subtitle: 
 
 
 @Composable
-fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, localModelState: StateFlow<LocalModelStatus>, localDownloadedBytes: StateFlow<Long>, localBytesToDownload: StateFlow<Long>, onLocalDownload: () -> Unit, roleMappingStatus: StateFlow<String>, onRoleMapping: () -> String, onDone: () -> Unit) {
+fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voiceNote: String, onPreview: () -> Unit, localModelState: StateFlow<LocalModelStatus>, localDownloadedBytes: StateFlow<Long>, localBytesToDownload: StateFlow<Long>, onLocalDownload: () -> Unit, roleMappingStatus: StateFlow<String>, onRoleMapping: () -> String, onSpeakersChanged: () -> Unit = {}, onDone: () -> Unit) {
     val ctx = LocalContext.current
     var key by remember { mutableStateOf(settings.apiKey) }
     var model by remember { mutableStateOf(settings.model) }
@@ -2214,6 +2321,9 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     settings.privateImportedAt = System.currentTimeMillis()
                     privateCount = Knowledge.privateData.entryCount
                     privateStatus = "Import kész: $privateCount bejegyzés, csak ezen a telefonon."
+                    // A beszélőlista változott: ha a mostani beszélő nincs
+                    // benne, a ViewModel visszaáll a gazdára (4. lépés).
+                    onSpeakersChanged()
                 } else privateStatus = err
             } catch (_: Exception) { privateStatus = "A fájl olvasása nem sikerült." }
         }
@@ -2872,6 +2982,9 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     privateOn = !privateOn
                     settings.privateKnowledge = privateOn
                     Knowledge.privateEnabled = privateOn
+                    // Kikapcsolva a beszélőlista kiürül: ha a mostani beszélő
+                    // nem a gazda volt, a ViewModel visszaáll rá (4. lépés).
+                    onSpeakersChanged()
                 }.padding(vertical = 6.dp),
             )
             BasicText(
@@ -2888,6 +3001,9 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                         privateCount = 0
                         confirmDeletePrivate = false
                         privateStatus = "Privát emlékek törölve."
+                        // A beszélőlista kiürült: a ViewModel visszaáll a
+                        // gazdára, ha nem ő beszélt (4. lépés).
+                        onSpeakersChanged()
                     } else confirmDeletePrivate = true
                 }.padding(vertical = 6.dp),
             )
@@ -3262,7 +3378,7 @@ class MainActivity : ComponentActivity() {
             var showSettings by remember { mutableStateOf(settings.apiKey.isBlank()) }
             var typedText by remember { mutableStateOf("") }
             if (showSettings) {
-                SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }, vm.localModelState, vm.localDownloadedBytes, vm.localBytesToDownload, { vm.startLocalModelDownload() }, vm.roleMappingStatus, { vm.requestRoleMapping() }) {
+                SettingsScreen(settings, Memory(this@MainActivity), vm.voiceList(), voiceNote, { vm.previewVoice() }, vm.localModelState, vm.localDownloadedBytes, vm.localBytesToDownload, { vm.startLocalModelDownload() }, vm.roleMappingStatus, { vm.requestRoleMapping() }, onSpeakersChanged = { vm.ensureSpeakerInList() }) {
                     showSettings = false
                     vm.applyWake(micGranted)
                 }

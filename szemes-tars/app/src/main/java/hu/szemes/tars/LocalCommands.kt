@@ -53,7 +53,10 @@ class LocalCommands(
     }
 
     /** Bemutatkozás („X vagyok”, „Most X beszél”): a nevek a privát listából jönnek.
-     *  Tagadás és harmadik személy említése nem vált. */
+     *  Tagadás és harmadik személy említése nem vált. A „beszél/kérdez” alakok
+     *  csak a mondat végén, vessző előtt vagy „veled/hozzád” folytatással
+     *  váltanak: a „Most Anna beszél telefonon” említés, nem bemutatkozás
+     *  (0.3 terv, 4. lépés). Az „X vagyok” alakok a régiek maradnak. */
     private fun speakerIntro(t: String): String? {
         if (t.startsWith("nem ") || t.contains(" nem vagyok")) return null
         if (t == "most én beszélek" || t == "én beszélek") {
@@ -63,8 +66,17 @@ class LocalCommands(
         for (speaker in speakers()) {
             for (name in speaker.allNames) {
                 val n = name.lowercase(hu)
-                val forms = listOf("$n vagyok", "én vagyok $n", "én $n vagyok", "most $n beszél", "most $n kérdez", "$n kérdez")
-                if (forms.any { t == it || t.startsWith("$it,") || t.startsWith("$it ") }) return switchSpeaker(speaker)
+                val vagyokForms = listOf("$n vagyok", "én vagyok $n", "én $n vagyok")
+                if (vagyokForms.any { t == it || t.startsWith("$it,") || t.startsWith("$it ") }) {
+                    return switchSpeaker(speaker)
+                }
+                val beszelForms = listOf("most $n beszél", "most $n kérdez", "$n kérdez")
+                if (beszelForms.any {
+                        t == it || t.startsWith("$it,") || t.startsWith("$it veled") || t.startsWith("$it hozzád")
+                    }
+                ) {
+                    return switchSpeaker(speaker)
+                }
             }
         }
         return null
