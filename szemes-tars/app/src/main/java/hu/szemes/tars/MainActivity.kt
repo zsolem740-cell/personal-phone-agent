@@ -202,6 +202,24 @@ const val TOOL_RULES =
         "A címkét nem kell kimondani."
 
 /**
+ * Az élő mód (Gemini Live) szabályai a TOOL_RULES helyére: abban a módban
+ * nincsenek eszközök, ezért a társ nem ígérhet mentést vagy parancsot —
+ * a szokásos módba irányít. A gomba- és veszélymondat azért kell, mert a
+ * témadobozok ÁLLJ-határai élő módban nem kerülnek a promptba.
+ * (Szövege a Live-specifikáció 2. szakaszából, szó szerint.)
+ */
+const val LIVE_RULES =
+    "Most élő beszélgetésben vagy, KIZÁRÓLAG MAGYARUL beszélsz. Ebben a módban nincsenek eszközeid: " +
+        "nem tudsz jegyzetet menteni, feladatot, időzítőt, ébresztőt felvenni, naptárt vagy értesítést nézni, " +
+        "appot nyitni, hívni, időjárást vagy friss hírt lekérni. Soha ne állítsd, hogy ilyet megtettél vagy " +
+        "meg fogsz tenni. Ha ilyet kérnek, mondd röviden: »Ezt a szokásos módban tudom, lépj ki az élő " +
+        "beszélgetésből, és mondd újra.« Jegyzetek közti ellentmondásra most ne kérdezz rá. Hangulatcímkét " +
+        "és szögletes zárójelet soha ne mondj. Gomba ehetőségéről soha ne mondj ítéletet, " +
+        "gombaszakellenőrhöz küldd. Mérgezésnél, sérülésnél, harapásnál, áram- vagy gázveszélynél ne adj " +
+        "javítási vagy kezelési lépést: mondd, hogy hívja a 112-t vagy szakembert. Ha a gazda életéről nem " +
+        "tudsz valamit, ne találd ki, kérdezz. Ha megkérdezik, ember vagy-e, mondd meg őszintén, hogy nem."
+
+/**
  * Az aktuális beszélő (munkamenet-állapot, nem tartós tény: appindításkor a gazda).
  * Legfelső szinten él, mert a SYSTEM_PROMPT is az — így a felhős agyak és a helyi
  * modell is ugyanazt a beszélő-mondatot kapják, új bekötés nélkül.
@@ -747,7 +765,12 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Fut-e bármelyik kör (hangos vagy gépelt)? */
     private fun anyTurnActive(): Boolean =
-        TurnBusy.isBusy(voiceActive = job?.isActive == true, typedActive = typedJob?.isActive == true)
+        TurnBusy.isBusy(
+            voiceActive = job?.isActive == true,
+            typedActive = typedJob?.isActive == true,
+            // Élő mód még nincs bekötve (a Live PR B hozza); addig sosem aktív.
+            liveActive = false,
+        )
 
     /** Foglalt-e a társ: hangos kör, gépelt kör vagy önálló reakció fut éppen. */
     private fun isBusy(): Boolean =
@@ -755,6 +778,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             voiceActive = job?.isActive == true,
             typedActive = typedJob?.isActive == true,
             reactActive = reactJob?.isActive == true,
+            // Élő mód még nincs bekötve (a Live PR B hozza); addig sosem aktív.
+            liveActive = false,
         )
 
     /** Beszélgetés-mód (egyszeri / folyamatos / ébresztő szó). */
@@ -1412,6 +1437,28 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Egy felhasználói kör könyvelése: hangulatérzékelés és -jegyzetelés,
+     * az ülés-számláló és a feltérképezési körlista frissítése. A processHeard
+     * elejéről kiemelve, viselkedésváltozás nélkül; az élő mód (Gemini Live)
+     * is ezt hívja majd, körönként egyszer, hogy a hangulat és a számlálók
+     * ott is ugyanúgy éljenek.
+     */
+    private fun noteUserTurn(heard: String) {
+        // A felhasználó hangulatának érzékelése magyar kulcsszavakból (offline, sosem omolhat össze).
+        try {
+            detectUserMood(heard)?.let { tools.noteMood(it, heard.trim().take(100)) }
+        } catch (_: Exception) {}
+        // Új ülés kezdete egy korábbi összegzés után: a számlálók nullázódnak.
+        if (sessionSummarized) {
+            sessionSummarized = false
+            sessionUserTurns = 0
+        }
+        sessionUserTurns++
+        mappingTurns += heard
+        while (mappingTurns.size > 20) mappingTurns.removeAt(0)
+    }
+
+    /**
      * Egy meghallott vagy begépelt mondat teljes feldolgozása — a közös belépési
      * pont: a hangos kör (turn) és a gépelt beküldés (submitTyped) is ide fut be,
      * ezért a beszélő-/üléslogika, a mentési biztosíték és a témaválasztás mindkét
@@ -1447,18 +1494,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Új beszéd érkezett: ha dal szólt, az leáll.
         songPlayer.stop()
-        // A felhasználó hangulatának érzékelése magyar kulcsszavakból (offline, sosem omolhat össze).
-        try {
-            detectUserMood(heard)?.let { tools.noteMood(it, heard.trim().take(100)) }
-        } catch (_: Exception) {}
-        // Új ülés kezdete egy korábbi összegzés után: a számlálók nullázódnak.
-        if (sessionSummarized) {
-            sessionSummarized = false
-            sessionUserTurns = 0
-        }
-        sessionUserTurns++
-        mappingTurns += heard
-        while (mappingTurns.size > 20) mappingTurns.removeAt(0)
+        noteUserTurn(heard)
         // Feltérképezés csak kérésre: hangos kérésre elemzés indul, a javaslat
         // a Szerepek kártyára kerül jóváhagyásra, a beszélgetést nem szakítja meg.
         // Tanításnál („jegyezd meg, hogy …”) a mondat szavai nem indíthatnak

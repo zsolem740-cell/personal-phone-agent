@@ -76,8 +76,13 @@ object Personality {
     /** A rendszerüzenet: személyiség + eszközszabályok. */
     fun prompt(): String = promptFor(current)
 
-    /** Paraméteres változat (tesztelhető, globális állapot nélkül). */
-    internal fun promptFor(p: Persona): String {
+    /**
+     * Paraméteres változat (tesztelhető, globális állapot nélkül).
+     * A rules az eszközszabályok szövege: alapból a TOOL_RULES, az élő
+     * módban a LIVE_RULES kerül a helyére — a személyiség része betűre
+     * azonos marad, csak a záró szabályblokk cserélődik.
+     */
+    internal fun promptFor(p: Persona, rules: String = TOOL_RULES): String {
         val traits = p.traits.joinToString(", ").replaceFirstChar { it.uppercase() }
         val modesText = listOf("jatekos", "bolcs", "vagany").mapNotNull { key ->
             p.modok[key]
@@ -88,6 +93,6 @@ object Personality {
             "$traits telefonos társ vagy. $modes" +
             "Magyarul beszélsz, röviden (1-${p.maxSentences} mondat), " +
             "természetesen, felolvasásra alkalmas módon (nincs felsorolás, nincs emoji, nincs formázás). " +
-            TOOL_RULES
+            rules
     }
 }
