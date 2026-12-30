@@ -1,0 +1,158 @@
+package hu.szemes.tars
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * A Gemini Live (BidiGenerateContent) üzeneteinek JSON-formája (tiszta,
+ * hálózat nélkül, JVM-teszttel ellenőrizhető). A setup alakja a 2026-12-30-i
+ * telefonos próbalap (live-proba.html) bizonyított formája: csak AUDIO
+ * kimenet, mindkét irányú átirat bekapcsolva, csúszóablakos tömörítés,
+ * eszközök (tools) nélkül — az első változat csak beszélget. Az API-kulcs
+ * sosem kerül üzenetbe: az a WebSocket fejlécében utazik.
+ */
+object LiveProtocol {
+
+    /** Bemeneti hang formátuma: 16 bites PCM mono, 16 kHz (a Live API előírása). */
+    const val INPUT_MIME = "audio/pcm;rate=16000"
+
+    /**
+     * A kapcsolódás setup üzenete. Ha a seedHistory igaz, a setup jelzi,
+     * hogy az előzményt a kliens adja a clientContent üzenetben (ezt csak
+     * a gemini-4-live tudja); a history() üzenetet a hívó küldi utána.
+     */
+    fun setup(model: String, voice: String, system: String, seedHistory: Boolean): String {
+        val setup = JSONObject()
+        setup.put("model", if (model.startsWith("models/")) model else "models/$model")
+        val voiceConfig = JSONObject()
+            .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice))
+        val generationConfig = JSONObject()
+            .put("responseModalities", JSONArray().put("AUDIO"))
+            .put("speechConfig", JSONObject().put("voiceConfig", voiceConfig))
+        setup.put("generationConfig", generationConfig)
+        setup.put(
+            "systemInstruction",
+            JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))),
+        )
+        setup.put("inputAudioTranscription", JSONObject())
+        setup.put("outputAudioTranscription", JSONObject())
+        setup.put(
+            "contextWindowCompression",
+            JSONObject().put("slidingWindow", JSONObject()),
+        )
+        if (seedHistory) {
+            setup.put(
+                "historyConfig",
+                JSONObject().put("initialHistoryInClientContent", true),
+            )
+        }
+        return JSONObject().put("setup", setup).toString()
+    }
+
+    /** Az előzmény átadása induláskor, lezárt körlistaként. */
+    fun history(turns: List<Message>): String {
+        val arr = JSONArray()
+        for (turn in turns) {
+            arr.put(
+                JSONObject()
+                    .put("role", if (turn.fromUser) "user" else "model")
+                    .put("parts", JSONArray().put(JSONObject().put("text", turn.text))),
+            )
+        }
+        val clientContent = JSONObject()
+            .put("turns", arr)
+            .put("turnComplete", true)
+        return JSONObject().put("clientContent", clientContent).toString()
+    }
+
+    /** Egy mikrofon-darab elküldése (base64 kódolt PCM). */
+    fun audio(base64Pcm: String): String {
+        val audio = JSONObject()
+            .put("data", base64Pcm)
+            .put("mimeType", INPUT_MIME)
+        return JSONObject().put("realtimeInput", JSONObject().put("audio", audio)).toString()
+    }
+
+    /**
+     * Egy szerverüzenet eseményekre bontása. Egy üzenetben több esemény is
+     * lehet (átirat, hang és körvég együtt); az ismeretlen mezőket
+     * átugorjuk, a hibás JSON üres listát ad — a kapcsolat emiatt nem
+     * omolhat össze.
+     */
+    fun parse(raw: String): List<LiveEvent> {
+        val root = try {
+            JSONObject(raw)
+        } catch (e: Exception) {
+            return emptyList()
+        }
+        val events = mutableListOf<LiveEvent>()
+        if (root.has("setupComplete")) events += LiveEvent.SetupComplete
+        if (root.has("goAway")) events += LiveEvent.GoAway
+        root.optJSONObject("usageMetadata")?.let { usage ->
+            events += LiveEvent.Usage(
+                promptTokens = usage.optInt("promptTokenCount"),
+                responseTokens = usage.optInt("responseTokenCount"),
+                totalTokens = usage.optInt("totalTokenCount"),
+            )
+        }
+        val content = root.optJSONObject("serverContent") ?: return events
+        content.optJSONObject("inputTranscription")?.optString("text")
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { events += LiveEvent.UserText(it) }
+        content.optJSONObject("outputTranscription")?.optString("text")
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { events += LiveEvent.ModelText(it) }
+        val parts = content.optJSONObject("modelTurn")?.optJSONArray("parts")
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                // A thought jelölésű rész a modell gondolatmenete, nem a
+                // kimondott válasz: az átiratba nem kerülhet bele.
+                if (part.optBoolean("thought")) continue
+                part.optString("text").takeIf { it.isNotEmpty() }
+                    ?.let { events += LiveEvent.ModelText(it) }
+                part.optJSONObject("inlineData")?.optString("data")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { events += LiveEvent.ModelAudio(it) }
+            }
+        }
+        if (content.optBoolean("interrupted")) events += LiveEvent.Interrupted
+        if (content.optBoolean("turnComplete")) {
+            // A gemini-4-live-nál a turnComplete önmagában nem elég: ha az
+            // interactionStatus szerepel, csak IDLE állapotban kész a kör.
+            val status = content.optString("interactionStatus")
+            events += LiveEvent.TurnComplete(finished = status.isEmpty() || status == "IDLE")
+        }
+        return events
+    }
+}
+
+/** A Live szerverüzenetek eseményei, a LiveProtocol.parse kimenete. */
+sealed class LiveEvent {
+    /** A setup kész, a beszélgetés indulhat. */
+    object SetupComplete : LiveEvent()
+
+    /** A szerver bontást jelez előre (kb. 10 percenként); a kör végén kezelendő. */
+    object GoAway : LiveEvent()
+
+    /** Tokenhasználat a naplóhoz (szöveg sosem). */
+    data class Usage(val promptTokens: Int, val responseTokens: Int, val totalTokens: Int) : LiveEvent()
+
+    /** A felhasználó mondatának átirata (darabokban érkezhet). */
+    data class UserText(val text: String) : LiveEvent()
+
+    /** A társ válaszának átirata (darabokban érkezhet). */
+    data class ModelText(val text: String) : LiveEvent()
+
+    /** A társ hangja: egy base64 kódolt PCM-darab (24 kHz). */
+    data class ModelAudio(val base64Pcm: String) : LiveEvent()
+
+    /** A felhasználó a társ szavába vágott: a lejátszás azonnal áll. */
+    object Interrupted : LiveEvent()
+
+    /**
+     * Kör vége. A finished csak akkor igaz, ha a kör valóban lezárult
+     * (interactionStatus hiányában vagy IDLE értékkel).
+     */
+    data class TurnComplete(val finished: Boolean) : LiveEvent()
+}
