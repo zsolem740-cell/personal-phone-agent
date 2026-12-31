@@ -113,6 +113,28 @@ class Settings(context: Context) {
         get() = prefs.getString("tts_model", DEFAULT_TTS_MODEL).orEmpty().ifBlank { DEFAULT_TTS_MODEL }
         set(v) = prefs.edit().putString("tts_model", v.trim()).apply()
 
+    /** Élő beszélgetés (Gemini Live, kísérleti): a főképernyőn megjelenik az Élő gomb. Alapból KI —
+     *  élő módban a nyers hang folyamatosan a Google-hoz megy, ezért a gazda kapcsolja be tudatosan. */
+    var liveMode: Boolean
+        get() = prefs.getBoolean("live_mode", false)
+        set(v) = prefs.edit().putBoolean("live_mode", v).apply()
+
+    /** Az élő mód modellje (szerkeszthető, mint a ttsModel: a modellsor gyorsan változik). */
+    var liveModel: String
+        get() = prefs.getString("live_model", DEFAULT_LIVE_MODEL).orEmpty().ifBlank { DEFAULT_LIVE_MODEL }
+        set(v) = prefs.edit().putString("live_model", v.trim()).apply()
+
+    /** Az élő mód hangja a nyolc jelölt közül; üresen a Gemini TTS hangja (geminiVoice) él. */
+    var liveVoice: String
+        get() = prefs.getString("live_voice", "").orEmpty()
+        set(v) = prefs.edit().putString("live_voice", v).apply()
+
+    /** Élő módban a társ szavába lehet vágni. KI állásban lejátszás közben a mikrofon helyett
+     *  csend megy, így a társ nem válaszol a saját hangjára (önmeghallás-védelem). Alapból BE. */
+    var liveInterruptible: Boolean
+        get() = prefs.getBoolean("live_interruptible", true)
+        set(v) = prefs.edit().putBoolean("live_interruptible", v).apply()
+
     /** 0 = robotszem, 1 = maci arc. */
     var face: Int
         get() = prefs.getInt("face", 0)
@@ -261,6 +283,7 @@ class Settings(context: Context) {
         const val DEFAULT_WAITING_SIGNAL = true
         const val DEFAULT_GROQ = "openai/gpt-oss-120b"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+        const val DEFAULT_LIVE_MODEL = "gemini-4-live"
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
         /** Alapértelmezett értesítés-appok (csomagnevek, vesszővel elválasztva). */
         const val DEFAULT_NOTIF_APPS = "com.facebook.orca,com.whatsapp,com.viber.voip,com.google.android.apps.messaging,com.google.android.gm,com.google.android.dialer"

@@ -36,9 +36,15 @@ object LiveProtocol {
         )
         setup.put("inputAudioTranscription", JSONObject())
         setup.put("outputAudioTranscription", JSONObject())
+        // Korlátozott előzménytömörítés (PR B feltétel): a csúszóablak
+        // konkrét kiváltó- és célértéket kap, hogy egy kör bemenete
+        // tartósan a percenkénti keret alatt maradjon (LiveCompression).
         setup.put(
             "contextWindowCompression",
-            JSONObject().put("slidingWindow", JSONObject()),
+            JSONObject()
+                .put("triggerTokens", LiveCompression.TRIGGER_TOKENS)
+                .put("targetTokens", LiveCompression.TARGET_TOKENS)
+                .put("slidingWindow", JSONObject()),
         )
         if (seedHistory) {
             setup.put(

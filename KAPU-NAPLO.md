@@ -170,3 +170,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2026-12-30
 - Verdikt: Claude különbözet-átnézésére vár
 - Futtatta: ÉpítÉsz (kód + tükör-szimuláció)
+
+## Gemini Live PR B (bekötés) megépítve a specifikáció 9. szakasza szerint: új LiveSession (WebSocket okhttp-val, kulcs a fejlécben; mikrofon, lejátszás, hangfókusz, 6 mp-es setup-időtúllépés), az Élő gomb a fejlécben (csak feliratot és színt vált) és a Hang szakasz új beállításai (liveMode alapból KI, liveModel szerkeszthető, liveVoice a nyolc hanggal — a váltás a következő munkamenettől él —, liveInterruptible); visszaesés a láncra a függő mondattal, hálózat nélkül helyi agy és gépelős mező, éjszakai átadás (a futó mondat legfeljebb 30 mp-ig fejeződhet be); körönkénti tokenmérés a naplóba, beszélgetés-szöveg és kulcs nélkül. A kötelező feltételek: korlátozott tömörítés (triggerTokens 10 000 / targetTokens 6 000, a LiveProtocol setupjában), a beszélő és a conversationGen rögzítése a kör elején (a noteUserTurn/addToHistory ezeket kapja), a 10 perces beszélő-visszaállás futó Live-nál kilép. 29 új teszt 7 új fájlban, tesztszám 451 -> 480, régi teszt nem változott; Python-tükör (~/workspace/szemes-tars-live/sim_live_pr_b.py) 33/33, a naiv változatok bukása minden szakasznál bizonyítva; a mérvadó Kotlin-tesztfutás a CI
+- Dátum: 2026-12-31
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód + tükör-szimuláció)

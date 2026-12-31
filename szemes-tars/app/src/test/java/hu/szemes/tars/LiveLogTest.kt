@@ -1,0 +1,51 @@
+package hu.szemes.tars
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+/**
+ * A LiveLog naplósorai: a kulcs szó szerinti értéke sosem kerülhet a
+ * naplóba (a szerver záróoka elvben tartalmazhatná), a kör- és zárósorok
+ * pedig szerkezetüknél fogva csak számokat és az ok nevét tartalmazzák —
+ * beszélgetés-szöveget nem.
+ */
+class LiveLogTest {
+
+    @Test
+    fun `a kulcs szo szerinti erteke kicserelodik`() {
+        val key = "AIza-pelda-kulcs-ertek"
+        val cleaned = LiveLog.redact("hiba tortent: $key miatt", key)
+        assertFalse(cleaned.contains(key))
+        assertEquals("hiba tortent: *** miatt", cleaned)
+    }
+
+    @Test
+    fun `ures kulcsnal a szoveg valtozatlan`() {
+        assertEquals("bármi", LiveLog.redact("bármi", ""))
+        assertEquals("bármi", LiveLog.redact("bármi", "   "))
+    }
+
+    @Test
+    fun `a kulcs minden elofordulasa kicserelodik`() {
+        val cleaned = LiveLog.redact("x kulcs y kulcs", "kulcs")
+        assertFalse(cleaned.contains("kulcs"))
+    }
+
+    @Test
+    fun `a korsor csak a kort es a tokenszamot tartalmazza`() {
+        assertEquals("élő kör 3: bemenet 8123 token", LiveLog.turnTokens(3, 8123))
+    }
+
+    @Test
+    fun `a zarosor koddal es kod nelkul`() {
+        assertEquals(
+            "élő mód vége: QUOTA (kód 1011), 4 kör, 65 mp",
+            LiveLog.endLine(LiveEnd.QUOTA, 1011, 4, 65_000L),
+        )
+        assertEquals(
+            "élő mód vége: USER, 0 kör, 3 mp",
+            LiveLog.endLine(LiveEnd.USER, -1, 0, 3_400L),
+        )
+    }
+}
