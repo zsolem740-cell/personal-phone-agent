@@ -167,6 +167,15 @@ object SpeakerTimeout {
  */
 object HistoryGate {
     fun sameConversation(turnGen: Int, currentGen: Int): Boolean = turnGen == currentGen
+
+    /**
+     * Melyik fél kerüljön az előzménybe (PR #64 javítókör, Claude
+     * 7. pontja): az üres fél kimarad. A LiveTurns adhat olyan párt,
+     * amelynek egyik fele üres; üres szövegrészre a Gemini hibát
+     * adhat, és az a láncot is elronthatja. A szóközös fél is üres.
+     */
+    fun halvesToAdd(user: String, assistant: String): Pair<Boolean, Boolean> =
+        Pair(user.isNotBlank(), assistant.isNotBlank())
 }
 
 private val WAKE_REGEX = Regex(

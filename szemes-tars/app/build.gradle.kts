@@ -67,6 +67,9 @@ dependencies {
     // API-kulcsok titkosított tárolása (EncryptedSharedPreferences)
     implementation("androidx.security:security-crypto:1.1.0")
 
+    // Gemini Live WebSocket-kapcsolat (okhttp; naplózó interceptor nem kerül bele)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
     // Gemini Nano (helyi tartalék agy)
     implementation("com.google.mlkit:genai-prompt:1.0.0")
     implementation("com.google.mlkit:face-detection:16.1.7")

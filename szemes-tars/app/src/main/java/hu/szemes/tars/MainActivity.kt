@@ -89,6 +89,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -153,6 +154,13 @@ data class UiState(
     val online: Boolean = true,
     val continuous: Boolean = false,
     val emotion: Mood = Mood.NEUTRAL,
+    /**
+     * A fejléc mindig látható állapotsorában megjelenő jelzés (a
+     * „nincs internet” üzenet): a subtitle csak bekapcsolt szöveges
+     * kijelzésnél látszik, ez a mező viszont kijelzéstől függetlenül
+     * megjelenik a fejlécben (PR #64 javítókör, Claude 8. pontja).
+     */
+    val notice: String = "",
 )
 
 data class Message(val fromUser: Boolean, val text: String)
@@ -770,6 +778,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun setSpeaker(speaker: Speaker) {
         if (currentSpeaker != speaker) {
+            // Beszélőváltásnál a futó élő mód előbb kilép: a rendszerüzenete
+            // még a régi beszélőről szól. Ez a 10 perces csend utáni
+            // automatikus visszaállásra is él (az is a setSpeaker útján jön).
+            exitLive()
             if (currentSpeaker.owner) maybeSummarizeSession()
             currentSpeaker = speaker
             history.clear()
@@ -806,6 +818,38 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private var typedJob: Job? = null
     private var continuous = false
 
+    /* ===================== Élő mód (Gemini Live, PR B) ===================== */
+
+    /** A futó élő munkamenet (null, ha nincs): a foglaltság-jelzések is ezt nézik. */
+    @Volatile
+    private var liveSession: LiveSession? = null
+
+    /** Az élő indítás job-ja: a felismerő ciklusának megvárása aszinkron lépés. */
+    private var liveStartJob: Job? = null
+
+    /** Indítási generáció: kilépéskor nő, így a késve elkészülő indítás nem élesít ülést. */
+    @Volatile
+    private var liveStartGen = 0
+
+    /** Az élő körök elején rögzített beszélő és generáció (a 4. lépés mintája):
+     *  a körök könyvelése (noteUserTurn) és előzmény-írása (addToHistory) ezeket kapja. */
+    private var liveSpeaker: Speaker = Speaker.OWNER
+    private var liveGen: Int = 0
+
+    /** Kerethiba utáni várakozás (csak memóriában; újraindításkor nullázódik). */
+    private val liveCooldown = LiveCooldown()
+
+    /** Hitelesítési/beállítási hiba utáni zárolás ugyanarra a kulcsra és modellre. */
+    private val liveBlock = LiveBlock()
+
+    private val _livePhase = MutableStateFlow(LiveButton.Phase.OFF)
+
+    /** Az Élő gomb állapota a felületnek: a gomb csak feliratot és színt vált vele. */
+    val livePhase: StateFlow<LiveButton.Phase> = _livePhase
+
+    /** Mikrofon-engedély kérése az Activity meglévő indítójával (az Activity állítja be). */
+    var onNeedMicPermission: (() -> Unit)? = null
+
     /**
      * A legutóbbi gépelt kör befejeződésének időbélyege (0, ha még nem futott).
      * A hallgatási ciklus ebből látja, hogy gépelt kör zárult — akár a turn()
@@ -832,8 +876,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         TurnBusy.isBusy(
             voiceActive = job?.isActive == true,
             typedActive = typedJob?.isActive == true,
-            // Élő mód még nincs bekötve (a Live PR B hozza); addig sosem aktív.
-            liveActive = false,
+            liveActive = liveSession?.isActive == true,
         )
 
     /** Foglalt-e a társ: hangos kör, gépelt kör vagy önálló reakció fut éppen. */
@@ -842,8 +885,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             voiceActive = job?.isActive == true,
             typedActive = typedJob?.isActive == true,
             reactActive = reactJob?.isActive == true,
-            // Élő mód még nincs bekötve (a Live PR B hozza); addig sosem aktív.
-            liveActive = false,
+            liveActive = liveSession?.isActive == true,
         )
 
     /** Beszélgetés-mód (egyszeri / folyamatos / ébresztő szó). */
@@ -906,6 +948,13 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onBackground() {
+        // Élő módban a sorrend: félkész kör az előzménybe, összefoglaló,
+        // és csak utána bomlik a kapcsolat (előtér-szolgáltatás nincs).
+        if (liveSession?.isActive == true) {
+            liveSession?.flushTurn()
+            maybeSummarizeSession()
+            exitLive()
+        }
         maybeSummarizeSession()
         songPlayer.stop()
         // A gépelt kör is leáll: háttérben a gépelt válasz sem szólhat tovább.
@@ -929,11 +978,279 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         return MicroBehavior.isNight(hour)
     }
 
+    /** A mostani helyi idő szövege az élő rendszerüzenethez (a CloudBrain formátumával egyezően). */
+    private fun liveNowText(): String =
+        java.text.SimpleDateFormat("yyyy. MM. dd., EEEE, HH:mm", java.util.Locale.forLanguageTag("hu-HU"))
+            .format(java.util.Date())
+
+    /**
+     * Az Élő gomb: futó (vagy induló) ülésnél kilépés; különben a LiveGate
+     * tiszta döntése szerint indul az élő mód, vagy a gomb a mai láncot
+     * nyitja (éjszaka, kikapcsolt beállítás, zárolás és kulcshiány esetén —
+     * éjjel a lánc hang nélkül válaszol). Engedélyhiánynál az Activity
+     * meglévő indítója kéri el a mikrofont.
+     */
+    fun onLiveButton(hasMicPermission: Boolean) {
+        lastMicGranted = hasMicPermission
+        if (liveSession?.isActive == true || liveStartJob?.isActive == true) {
+            exitLive()
+            return
+        }
+        when (
+            LiveGate.decide(
+                enabled = settings.liveMode,
+                hasKey = settings.apiKey.isNotBlank(),
+                hasMic = hasMicPermission,
+                hasNet = input.hasNetwork(),
+                night = isNight(),
+                blocked = liveCooldown.blocked(System.currentTimeMillis()) ||
+                    liveBlock.blocked(settings.apiKey, settings.liveModel),
+            )
+        ) {
+            LiveGate.Start.NEED_MIC -> {
+                val ask = onNeedMicPermission
+                if (ask != null) {
+                    ask()
+                } else {
+                    viewModelScope.launch { say("Engedélyezd a mikrofont a beállításokban.", Mood.SAD) }
+                }
+            }
+            LiveGate.Start.CHAIN -> {
+                talkMode = TalkMode.CONTINUOUS
+                continuous = true
+                start(hasMicPermission)
+            }
+            LiveGate.Start.LIVE -> startLive()
+        }
+    }
+
+    /** A Beállítások megnyitása élő módban: az élő mód előbb kilép. */
+    fun onOpenSettings() {
+        exitLive()
+    }
+
+    /**
+     * Élő indítás: a futó felismerő ciklusának lezárását megvárjuk (a
+     * megszakítás a függő hallgatást zárja, a lánc job-jának vége a
+     * mikrofont is felszabadítja), csak utána készül a munkamenet. A
+     * beszélő és a generáció itt, a kör elején rögzül.
+     */
+    private fun startLive() {
+        if (liveSession != null || liveStartJob?.isActive == true) return
+        _livePhase.value = LiveButton.Phase.CONNECTING
+        val gen = ++liveStartGen
+        liveStartJob = viewModelScope.launch {
+            input.interruptListening()
+            job?.cancelAndJoin()
+            typedJob?.cancel()
+            if (gen != liveStartGen) {
+                _livePhase.value = LiveButton.Phase.OFF
+                return@launch
+            }
+            continuous = false
+            talkMode = TalkMode.IDLE
+            songPlayer.stop()
+            liveSpeaker = currentSpeaker
+            liveGen = conversationGen
+            val model = settings.liveModel
+            val prompt = LivePrompt.build(
+                persona = Personality.promptFor(Personality.current, LIVE_RULES),
+                knowledge = Knowledge.promptText(),
+                speaker = speakerSentence(),
+                role = Knowledge.rolePrompt(currentSpeaker),
+                now = " A mostani helyi idő: " + liveNowText() + ".",
+                memory = tools.memoryText(),
+            )
+            // Magozás csak nem üres előzménynél (javítókör, Claude
+            // 3. pontja): üres listánál a szerver a sosem érkező lezárt
+            // clientContentre várna, és a társ süket maradna.
+            val seedTurns = history.takeLast(10)
+            val session = LiveSession(
+                context = getApplication(),
+                apiKey = settings.apiKey,
+                model = model,
+                voice = LiveConfig.effectiveVoice(settings.liveVoice, settings.geminiVoice),
+                systemPrompt = prompt,
+                seedHistory = LiveConfig.seedsHistory(model, seedTurns.isNotEmpty()),
+                historyTurns = seedTurns,
+                interruptible = settings.liveInterruptible,
+                isNightNow = { isNight() },
+                listener = liveListener,
+            )
+            liveSession = session
+            DiagLog.add("élő mód indul")
+            session.start()
+        }
+    }
+
+    /**
+     * Élő kilépés felhasználói vagy rendszeroldalról (gomb, hosszú nyomás,
+     * beszélőváltás, gépelés, háttér, beállítások, leállító út). A lezárás
+     * rendezése a munkamenet onEnded visszahívásán át történik.
+     */
+    private fun exitLive() {
+        liveStartGen++
+        liveStartJob?.cancel()
+        val session = liveSession
+        if (session == null) {
+            _livePhase.value = LiveButton.Phase.OFF
+            return
+        }
+        session.close()
+    }
+
+    /**
+     * A munkamenet jelzései: arcállapot, felirat, körkönyvelés, lezárulás.
+     * Minden hívás a főszálon fut (Dispatchers.Main.immediate): a
+     * visszahívások okhttp- és IO-szálról érkeznek, és a history, a
+     * mappingTurns meg a jobok értékét módosítják, miközben a főszál is
+     * használja őket (PR #64 javítókör, Claude 6. pontja). A főszálról
+     * hívott exitLive() ettől továbbra is szinkron marad: az csak a
+     * munkamenet egyszeri lezárását indítja, a rendezés ide, a
+     * visszahívásba érkezik.
+     */
+    private val liveListener = object : LiveSession.Listener {
+        override fun onConnected() {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                _livePhase.value = LiveButton.Phase.ACTIVE
+                _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous = true)
+            }
+        }
+
+        override fun onSpeakingChanged(speaking: Boolean) {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                if (liveSession != null) {
+                    _state.value = _state.value.copy(
+                        mood = if (speaking) Mood.SPEAKING else Mood.LISTENING,
+                        continuous = true,
+                    )
+                }
+            }
+        }
+
+        override fun onModelText(text: String) {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                // Az átirat csak a szöveges kijelzés bekapcsolásakor látszik,
+                // a meglévő felirat-úton; naplóba sosem kerül.
+                if (settings.showText) {
+                    _state.value = _state.value.copy(subtitle = text)
+                }
+            }
+        }
+
+        override fun onTurnDone(user: String, model: String) {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                // A könyvelés és az előzmény-írás a kör elején rögzített
+                // beszélőt és generációt kapja (a 4. lépés mintája).
+                noteUserTurn(user, liveSpeaker)
+                addToHistory(liveGen, user, model)
+                if (history.size >= 20) maybeSummarizeSession()
+            }
+        }
+
+        override fun onEnded(end: LiveEnd, pendingUser: String?, turns: Int, durationMs: Long) {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                handleLiveEnd(end, pendingUser)
+            }
+        }
+    }
+
+    /**
+     * Az élő mód lezárulásának rendezése: várakozás vagy zárolás a hiba
+     * fajtája szerint, majd a LiveFallback terve — hibánál a lánc veszi át
+     * a függő mondatot, felhasználói kilépésnél az ébresztő mód áll vissza.
+     */
+    private fun handleLiveEnd(end: LiveEnd, pendingUser: String?) {
+        liveSession = null
+        _livePhase.value = LiveButton.Phase.OFF
+        when (end) {
+            LiveEnd.QUOTA -> liveCooldown.onQuota(System.currentTimeMillis())
+            LiveEnd.AUTH, LiveEnd.CONFIG -> liveBlock.block(settings.apiKey, settings.liveModel)
+            else -> {}
+        }
+        val plan = LiveFallback.plan(end, pendingUser, input.hasNetwork())
+        when (plan.next) {
+            LiveFallback.Next.STOP -> {
+                continuous = false
+                talkMode = TalkMode.IDLE
+                _state.value = UiState(online = brain.lastUsedOnline)
+                applyWake(lastMicGranted)
+            }
+            LiveFallback.Next.LISTEN -> {
+                // A lánc veszi át, folyamatos módban: a függő mondat előbb
+                // feldolgozódik (a gépelt kör útján, a hallgatás megvárja),
+                // utána a ciklus hallgat tovább.
+                val replay = plan.replay
+                if (replay != null) launchLiveReplay(replay)
+                talkMode = TalkMode.CONTINUOUS
+                continuous = true
+                start(lastMicGranted)
+            }
+            LiveFallback.Next.TYPED_ONLY -> {
+                // Hálózat nélkül hallgatás nem nyílik: a függő mondatra a
+                // helyi agy válaszol, a folytatás a gépelős mező.
+                continuous = false
+                talkMode = TalkMode.IDLE
+                val replay = plan.replay
+                if (LiveFallback.noticeAfterAnswer(plan)) {
+                    // A jelzés a függő mondat válasza után kerül ki: a
+                    // processHeard állapotírásai a közben kitett jelzést
+                    // azonnal felülírnák, és a jelzés eltűnne (PR #64
+                    // 2. javítókör, Claude kisebb pontja). A válaszig a
+                    // fejléc a szokásos választ mutatja.
+                    _state.value = UiState(online = brain.lastUsedOnline)
+                    val replayJob = launchLiveReplay(replay!!)
+                    viewModelScope.launch {
+                        replayJob.join()
+                        // Ha közben új élő ülés vagy beszélgetés indult,
+                        // a jelzés már nem erre az állapotra vonatkozik.
+                        if (liveSession == null && talkMode == TalkMode.IDLE) {
+                            _state.value = _state.value.copy(
+                                subtitle = "nincs internet · írj a mezőbe",
+                                notice = "nincs internet · írj a mezőbe",
+                            )
+                        }
+                    }
+                } else {
+                    _state.value = UiState(
+                        online = brain.lastUsedOnline,
+                        subtitle = "nincs internet · írj a mezőbe",
+                        notice = "nincs internet · írj a mezőbe",
+                    )
+                    if (replay != null) launchLiveReplay(replay)
+                }
+            }
+        }
+    }
+
+    /**
+     * A függő mondat feldolgozása a lánc útján (a gépelt kör job-jában, a
+     * kör-zárral). A jobot visszaadja: a hívó a válasz elkészültéhez
+     * köthet utólagos rendezést (pl. a „nincs internet” jelzés
+     * időzítését).
+     */
+    private fun launchLiveReplay(text: String): Job {
+        val job = viewModelScope.launch {
+            try {
+                turnMutex.withLock { processHeard(text, wakeMode = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                say("Hopp, valami elromlott. Próbáld újra!", Mood.SAD)
+            } finally {
+                typedDoneAt = System.currentTimeMillis()
+            }
+        }
+        typedJob = job
+        return job
+    }
+
     /**
      * Beszélgetés-mód leállítása hallható + látható jelzéssel és naplóbejegyzéssel.
      * Éjszaka a megerősítés néma. Ciklusból hívva a hívó azonnal térjen vissza utána.
      */
     private fun stopTalk(message: String) {
+        exitLive()
         continuous = false
         talkMode = TalkMode.IDLE
         songPlayer.stop()
@@ -1031,11 +1348,17 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun announceOfflineNotice() {
         val text = "Most nincs internet, így nem hallak. Írj nekem a mezőbe, azt elolvasom."
         if (isNight()) {
-            _state.value = UiState(Mood.NEUTRAL, text, brain.lastUsedOnline, continuous)
+            // A jelzés a fejléc mindig látható sorába is kerül (notice):
+            // a felirat önmagában csak bekapcsolt szöveges kijelzésnél
+            // látszana (PR #64 javítókör, Claude 8. pontja).
+            _state.value = UiState(Mood.NEUTRAL, text, brain.lastUsedOnline, continuous, notice = text)
             delay(4000)
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         } else {
             say(text, Mood.NEUTRAL)
+            // Kimondva is elhangzott, de a fejléc sorában is maradjon
+            // látható a következő állapotváltásig.
+            _state.value = _state.value.copy(notice = text)
         }
     }
 
@@ -1320,6 +1643,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     /** Koppintás: egyszeri beszélgetés indítása; futó beszélgetés közben nem állít le, csak „felébreszt”. */
     fun onTap(hasMicPermission: Boolean) {
         lastMicGranted = hasMicPermission
+        // Élő módban az arcra koppintás semmit nem tesz (a kilépés az Élő
+        // gomb vagy a hosszú nyomás dolga).
+        if (liveSession?.isActive == true) return
         // A koppintás a gépelt kört is megszakítja (a gépelt válasz/dal leáll),
         // utána a koppintás a szokásos módon folytatódik.
         typedJob?.cancel()
@@ -1345,6 +1671,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     /** Hosszú nyomás: folyamatos beszélgetés be/ki (második hosszú nyomás leállítja). */
     fun onLongPress(hasMicPermission: Boolean) {
         lastMicGranted = hasMicPermission
+        // Élő módban a hosszú nyomás kilép az élő módból (nem indít láncot).
+        if (liveSession?.isActive == true) {
+            exitLive()
+            return
+        }
         if (job?.isActive == true) {
             stopTalk("A folyamatos beszélgetést leállítottam.")
             return
@@ -1380,6 +1711,9 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             stopTalk("Rendben, abbahagyom.")
             return
         }
+        // Gépelt mondat élő módban: az élő mód előbb lezárul, a mondat a
+        // szokásos gépelt úton megy tovább.
+        exitLive()
         // Önmeghallás-védelem: a függő hallgatást megszakítjuk, hogy a gépelt
         // kör válaszát a felismerő ne vehesse fel új mondatként. Csak a
         // hallgatás áll le: a ciklus és egy esetleg futó hangos válasz nem;
@@ -1563,8 +1897,12 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun addToHistory(turnGen: Int, user: String, assistant: String) {
         if (!HistoryGate.sameConversation(turnGen, conversationGen)) return
-        history += Message(true, user)
-        history += Message(false, assistant)
+        // Az üres fél kimarad (PR #64 javítókör, Claude 7. pontja): a
+        // LiveTurns adhat félig üres párt, üres szövegrészre pedig a
+        // Gemini hibát adhat — a döntés a HistoryGate tiszta függvénye.
+        val (addUser, addAssistant) = HistoryGate.halvesToAdd(user, assistant)
+        if (addUser) history += Message(true, user)
+        if (addAssistant) history += Message(false, assistant)
         while (history.size > 40) history.removeAt(0)
     }
 
@@ -1724,6 +2062,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        liveSession?.close()
         output.shutdown()
     }
 }
@@ -2298,6 +2637,10 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
     var gTts by remember { mutableStateOf(settings.geminiTts) }
     var gVoice by remember { mutableStateOf(settings.geminiVoice) }
     var ttsModel by remember { mutableStateOf(settings.ttsModel) }
+    var liveMode by remember { mutableStateOf(settings.liveMode) }
+    var liveModel by remember { mutableStateOf(settings.liveModel) }
+    var liveVoice by remember { mutableStateOf(settings.liveVoice) }
+    var liveInterruptible by remember { mutableStateOf(settings.liveInterruptible) }
     var rate by remember { mutableStateOf(settings.ttsRate) }
     var pitch by remember { mutableStateOf(settings.ttsPitch) }
     var voiceStyles by remember { mutableStateOf(settings.voiceStyles) }
@@ -2423,7 +2766,7 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     )
                 }
             }
-            if (qNorm.isNotBlank() && !secMatch("társ arc robotszem maci drótvázas szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás hang gemini hang rendszerhang sebesség hangmagasság agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek feladatok emlékeztetők feladatkövetés értesítések olvasása messenger whatsapp viber sms gmail telefon rendszer adatvédelem diagnosztikai napló privát emlékek import")) BasicText(
+            if (qNorm.isNotBlank() && !secMatch("társ arc robotszem maci drótvázas szöveg hibajelzés arckövetés kamera élő viselkedés beköszönés köszöntés reggeli értesítés ébresztő szó hé szem koppintás hosszú nyomás csipogás élő live hang gemini hang rendszerhang sebesség hangmagasság agyak api kulcs gemini groq openrouter nagy agy tartalék modell helyi modell nano letöltés teszt mentés beszélgetés memória összegzés ellentmondás hangulat korábbi beszélgetések jegyzetek feljegyzett műveletek feladatok emlékeztetők feladatkövetés értesítések olvasása messenger whatsapp viber sms gmail telefon rendszer adatvédelem diagnosztikai napló privát emlékek import")) BasicText(
                 "Nincs ilyen beállítás",
                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp),
             )
@@ -2554,17 +2897,17 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
             }
                 }
             }
-            if (secMatch("hang gemini hang rendszerhang sebesség hangmagasság hangkarakter")) {
+            if (secMatch("hang gemini hang rendszerhang sebesség hangmagasság hangkarakter élő live")) {
                 SectionHeader(
                     icon = "📡",
                     accent = Color(0xFF6FB7FF),
                     title = "Hang",
                     subtitle = "Hangbeállítások és hangerő",
                     summary = "hang: " + if (gTts) "Gemini" else "rendszer",
-                    open = secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság hangkarakter"),
+                    open = secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság hangkarakter élő live"),
                     onToggle = { toggleSection(2) },
                 )
-                if (secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság")) {
+                if (secOpen(2, "hang gemini hang rendszerhang sebesség hangmagasság élő live")) {
             if (rowMatch("gemini hang természetes kvóta")) {
             BasicText(
                 "Gemini hang (természetesebb, de a Gemini-kvótát használja): " + if (gTts) "BE" else "KI",
@@ -2654,6 +2997,58 @@ fun SettingsScreen(settings: Settings, memory: Memory, voices: List<String>, voi
                     if (voiceStyles) onPreview()
                 }.padding(vertical = 6.dp),
             )
+            }
+            if (rowMatch("élő beszélgetés kísérleti live")) {
+            BasicText(
+                "Élő beszélgetés (kísérleti): " + if (liveMode) "BE" else "KI",
+                style = TextStyle(color = if (liveMode) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                modifier = Modifier.clickable {
+                    liveMode = !liveMode
+                    settings.liveMode = liveMode
+                }.padding(vertical = 6.dp),
+            )
+            BasicText(
+                "Bekapcsolva a főképernyőn megjelenik az Élő gomb. Élő módban a hangod folyamatosan a Google-hoz megy.",
+                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+            )
+            }
+            if (liveMode) {
+            if (rowMatch("élő modell live modell")) {
+            BasicText("Élő modellje", style = label)
+            BasicTextField(
+                value = liveModel, onValueChange = { liveModel = it; settings.liveModel = it }, singleLine = true,
+                textStyle = fieldStyle, cursorBrush = SolidColor(Color.White),
+                modifier = Modifier.fillMaxWidth().background(Color(0xFF222222)).padding(12.dp),
+            )
+            }
+            if (rowMatch("élő hang live hang kore puck zephyr charon leda aoede fenrir orus")) {
+            BasicText("Élő hang kiválasztása (a következő élő beszélgetéstől él)", style = label)
+            LiveConfig.VOICES.forEach { g ->
+                val chosen = g == LiveConfig.effectiveVoice(liveVoice, gVoice)
+                BasicText(
+                    (if (chosen) "✓ " else "   ") + g,
+                    style = TextStyle(color = if (chosen) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                    modifier = Modifier.clickable {
+                        liveVoice = g
+                        settings.liveVoice = g
+                    }.padding(vertical = 4.dp),
+                )
+            }
+            }
+            if (rowMatch("élő szavába vágás félbeszakítás önmeghallás")) {
+            BasicText(
+                "Élő módban a társ szavába lehet vágni: " + if (liveInterruptible) "BE" else "KI",
+                style = TextStyle(color = if (liveInterruptible) Color(0xFF7CFFB2) else Color.White, fontSize = 15.sp),
+                modifier = Modifier.clickable {
+                    liveInterruptible = !liveInterruptible
+                    settings.liveInterruptible = liveInterruptible
+                }.padding(vertical = 6.dp),
+            )
+            BasicText(
+                "Kikapcsolva lejátszás közben a mikrofon helyett csend megy, így a társ nem válaszol a saját hangjára.",
+                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp),
+            )
+            }
             }
                 }
             }
@@ -3313,9 +3708,13 @@ class MainActivity : ComponentActivity() {
             .filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
         if (wanted.isNotEmpty()) permissions.launch(wanted.toTypedArray())
 
+        // Az Élő gomb engedélykérése a meglévő indítón át megy.
+        vm.onNeedMicPermission = { permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }
+
         setContent {
             val ui by vm.state.collectAsState()
             val speaker by vm.speaker.collectAsState()
+            val livePhase by vm.livePhase.collectAsState()
             val reason by vm.reason.collectAsState()
             val timing by vm.timing.collectAsState()
             val voiceNote by vm.voiceNote.collectAsState()
@@ -3452,7 +3851,10 @@ class MainActivity : ComponentActivity() {
                                 BasicText(
                                     text = "beállítások",
                                     style = TextStyle(color = Color.White.copy(alpha = 0.35f), fontSize = 14.sp),
-                                    modifier = Modifier.clickable { showSettings = true },
+                                    modifier = Modifier.clickable {
+                                        vm.onOpenSettings()
+                                        showSettings = true
+                                    },
                                 )
                             }
                             // Mindig látható állapotjelzés: a szem hallgatáskor kéken is jelez,
@@ -3462,6 +3864,51 @@ class MainActivity : ComponentActivity() {
                                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp),
                                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp),
                             )
+                            // A „nincs internet” jelzés sora: a fejlécben,
+                            // a szöveges diagnosztikától függetlenül mindig
+                            // látszik, ha van jelzés (a felirat egyedül a
+                            // #59-es hibát ismételte volna, Claude 8. pontja).
+                            if (ui.notice.isNotBlank()) BasicText(
+                                text = ui.notice,
+                                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp),
+                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp),
+                            )
+                            // Az Élő gomb saját sora a beszélősor alatt, jobbra
+                            // igazítva (csak bekapcsolt élő beállításnál látszik).
+                            // Állapotváltáskor csak a felirata és a színe változik,
+                            // a szerkezet sosem (a #60 tanulsága); az érintési
+                            // felülete legalább 48 dp magas.
+                            if (settings.liveMode) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    Box(
+                                        Modifier.heightIn(min = 48.dp)
+                                            .clickable { vm.onLiveButton(micGranted) }
+                                            .padding(horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        BasicText(
+                                            text = LiveButton.label(
+                                                livePhase,
+                                                MicroBehavior.isNight(
+                                                    java.util.Calendar.getInstance()
+                                                        .get(java.util.Calendar.HOUR_OF_DAY)
+                                                ),
+                                            ),
+                                            style = TextStyle(
+                                                color = if (livePhase == LiveButton.Phase.ACTIVE) {
+                                                    Color(0xFF7CFFB2)
+                                                } else {
+                                                    Color.White.copy(alpha = 0.6f)
+                                                },
+                                                fontSize = 14.sp,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 

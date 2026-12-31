@@ -12,4 +12,12 @@ object LiveIdle {
 
     fun shouldStop(lastUserMs: Long, nowMs: Long): Boolean =
         nowMs - lastUserMs >= LIMIT_MS
+
+    /**
+     * A leállás beszédfigyelemmel (PR #64 javítókör, Claude ajánlott
+     * 10. pontja): a határ nem jár le, amíg a társ beszél — a hosszú
+     * válasz közbeni felhasználói csend nem tétlenség.
+     */
+    fun shouldStop(lastUserMs: Long, nowMs: Long, speaking: Boolean): Boolean =
+        !speaking && shouldStop(lastUserMs, nowMs)
 }
