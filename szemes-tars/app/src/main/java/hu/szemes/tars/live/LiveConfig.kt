@@ -31,4 +31,14 @@ object LiveConfig {
      */
     fun seedsHistory(model: String): Boolean =
         model.trim().removePrefix("models/") == Settings.DEFAULT_LIVE_MODEL
+
+    /**
+     * Magozás a tényleges indulásnál (PR #64 javítókör, Claude 3. pontja):
+     * bekapcsolt historyConfig mellett a szerver előbb a lezárt
+     * clientContent üzenetre vár, üres előzménynél viszont a kliens nem
+     * küld ilyet — a társ süket maradna. Magozás ezért csak nem üres
+     * előzménynél van; appindítás után (üres előzmény) ez az alaphelyzet.
+     */
+    fun seedsHistory(model: String, hasHistory: Boolean): Boolean =
+        hasHistory && seedsHistory(model)
 }

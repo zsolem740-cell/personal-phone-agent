@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import okhttp3.ByteString
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -104,9 +105,16 @@ class LiveSession(
     @Volatile
     private var trackRef: AudioTrack? = null
 
-    /** A lejátszónak írt képkockák összesen (a lejátszott mennyiség a track fejpozíciója). */
-    @Volatile
-    private var writtenFrames = 0L
+    /**
+     * A lejátszási számláló közös zárja: az írás, az ürítés és az
+     * olvasás is ez alatt fut, különben a félbeszakítás ürítése és egy
+     * egyidejű írás számlálása egymásba csúszna (PR #64 javítókör,
+     * Claude 4. pontja).
+     */
+    private val playLock = Any()
+
+    /** A lejátszónak ténylegesen beírt képkockák számlálója (a döntés a LivePlayCounteré). */
+    private val playCounter = LivePlayCounter()
 
     private val audioChannel = Channel<ByteArray>(Channel.UNLIMITED)
 
@@ -209,7 +217,20 @@ class LiveSession(
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            for (event in LiveProtocol.parse(text)) {
+            handleMessage(webSocket, text)
+        }
+
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            // A szerver válaszai bináris keretben jönnek (a valódi
+            // végponton mérve): az okhttp ezt külön metódusnak adja át.
+            // A csak szöveges onMessage-szel minden válasz elveszett, és
+            // minden indítás setup-időtúllépéssel halt volna el (PR #64
+            // javítókör, Claude 1. pontja). A feldolgozás közös.
+            handleMessage(webSocket, bytes.utf8())
+        }
+
+        private fun handleMessage(webSocket: WebSocket, raw: String) {
+            for (event in LiveProtocol.parse(raw)) {
                 when (event) {
                     LiveEvent.SetupComplete -> {
                         setupDone.set(true)
@@ -250,13 +271,18 @@ class LiveSession(
                     }
                     is LiveEvent.TurnComplete -> {
                         if (event.finished) {
+                            // Csak átadás: goAway esetén sem zárunk itt —
+                            // a hang nagy része még lejátszásra várhat, a
+                            // zárás az őr dolga (Claude 5. pontja).
                             deliver(synchronized(turnsLock) { turns.onTurnComplete() })
-                            if (goAway.get()) finish(LiveEnd.GO_AWAY, -1)
                         }
                     }
                     LiveEvent.GoAway -> {
+                        // Csak jelzés: a zárást az őr végzi, amikor a
+                        // válasz kész és a hangja is lement — az azonnali
+                        // zárás az utolsó választ vágná le (Claude
+                        // 5. pontja).
                         goAway.set(true)
-                        if (!responseInFlight.get()) finish(LiveEnd.GO_AWAY, -1)
                     }
                 }
             }
@@ -380,13 +406,18 @@ class LiveSession(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         trackRef = track
-        writtenFrames = 0L
         track.play()
         playJob = scope.launch {
             try {
                 for (bytes in audioChannel) {
-                    track.write(bytes, 0, bytes.size)
-                    writtenFrames += bytes.size / 2
+                    // Csak a write visszatérési értéke számít: részleges
+                    // írásnál a régi kód a teljes darabot számolta, és a
+                    // számláló tartósan a fejpozíció fölött maradt
+                    // (beragadó beszédállapot, Claude 4. pontja). Az írás
+                    // és a számlálás az ürítéssel közös zár alatt fut.
+                    synchronized(playLock) {
+                        playCounter.onWrite(track.write(bytes, 0, bytes.size))
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -402,10 +433,15 @@ class LiveSession(
         }
         val track = trackRef ?: return
         try {
-            track.pause()
-            track.flush()
-            writtenFrames = track.playbackHeadPosition.toLong()
-            track.play()
+            // Az ürítés és a számláló visszaállítása közös zár alatt:
+            // egyidejű írás nem csúszhat közéjük, és a régi darab az
+            // ürítés után nem számít bele (Claude 4. pontja).
+            synchronized(playLock) {
+                track.pause()
+                track.flush()
+                playCounter.onFlush(track.playbackHeadPosition.toLong())
+                track.play()
+            }
         } catch (_: Exception) {
         }
     }
@@ -413,7 +449,8 @@ class LiveSession(
     private fun isSpeakingNow(): Boolean {
         val track = trackRef ?: return false
         return try {
-            writtenFrames > track.playbackHeadPosition.toLong()
+            val head = track.playbackHeadPosition.toLong()
+            synchronized(playLock) { playCounter.isSpeaking(head) }
         } catch (_: Exception) {
             false
         }
@@ -430,7 +467,10 @@ class LiveSession(
                 lastSpeakingSent = speaking
                 listener.onSpeakingChanged(speaking)
             }
-            if (LiveIdle.shouldStop(lastUserActivityElapsed, now)) {
+            // A tétlenségi határ beszéd közben nem jár le (Claude
+            // ajánlott 10. pontja): a hosszú válasz alatti csend nem
+            // felhasználói tétlenség.
+            if (LiveIdle.shouldStop(lastUserActivityElapsed, now, speaking)) {
                 finish(LiveEnd.USER, -1)
                 break
             }
@@ -445,7 +485,9 @@ class LiveSession(
                 }
                 LiveNight.Action.CONTINUE -> {}
             }
-            if (goAway.get() && !responseInFlight.get() && !speaking) {
+            // A goAway zárása az őr dolga (LiveGoAway): csak ha a válasz
+            // kész és a hangja is lement (Claude 5. pontja).
+            if (LiveGoAway.shouldClose(goAway.get(), responseInFlight.get(), speaking)) {
                 finish(LiveEnd.GO_AWAY, -1)
                 break
             }

@@ -154,6 +154,13 @@ data class UiState(
     val online: Boolean = true,
     val continuous: Boolean = false,
     val emotion: Mood = Mood.NEUTRAL,
+    /**
+     * A fejléc mindig látható állapotsorában megjelenő jelzés (a
+     * „nincs internet” üzenet): a subtitle csak bekapcsolt szöveges
+     * kijelzésnél látszik, ez a mező viszont kijelzéstől függetlenül
+     * megjelenik a fejlécben (PR #64 javítókör, Claude 8. pontja).
+     */
+    val notice: String = "",
 )
 
 data class Message(val fromUser: Boolean, val text: String)
@@ -1054,14 +1061,18 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 now = " A mostani helyi idő: " + liveNowText() + ".",
                 memory = tools.memoryText(),
             )
+            // Magozás csak nem üres előzménynél (javítókör, Claude
+            // 3. pontja): üres listánál a szerver a sosem érkező lezárt
+            // clientContentre várna, és a társ süket maradna.
+            val seedTurns = history.takeLast(10)
             val session = LiveSession(
                 context = getApplication(),
                 apiKey = settings.apiKey,
                 model = model,
                 voice = LiveConfig.effectiveVoice(settings.liveVoice, settings.geminiVoice),
                 systemPrompt = prompt,
-                seedHistory = LiveConfig.seedsHistory(model),
-                historyTurns = history.takeLast(10),
+                seedHistory = LiveConfig.seedsHistory(model, seedTurns.isNotEmpty()),
+                historyTurns = seedTurns,
                 interruptible = settings.liveInterruptible,
                 isNightNow = { isNight() },
                 listener = liveListener,
@@ -1088,39 +1099,59 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         session.close()
     }
 
-    /** A munkamenet jelzései: arcállapot, felirat, körkönyvelés, lezárulás. */
+    /**
+     * A munkamenet jelzései: arcállapot, felirat, körkönyvelés, lezárulás.
+     * Minden hívás a főszálon fut (Dispatchers.Main.immediate): a
+     * visszahívások okhttp- és IO-szálról érkeznek, és a history, a
+     * mappingTurns meg a jobok értékét módosítják, miközben a főszál is
+     * használja őket (PR #64 javítókör, Claude 6. pontja). A főszálról
+     * hívott exitLive() ettől továbbra is szinkron marad: az csak a
+     * munkamenet egyszeri lezárását indítja, a rendezés ide, a
+     * visszahívásba érkezik.
+     */
     private val liveListener = object : LiveSession.Listener {
         override fun onConnected() {
-            _livePhase.value = LiveButton.Phase.ACTIVE
-            _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous = true)
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                _livePhase.value = LiveButton.Phase.ACTIVE
+                _state.value = UiState(Mood.LISTENING, "", brain.lastUsedOnline, continuous = true)
+            }
         }
 
         override fun onSpeakingChanged(speaking: Boolean) {
-            if (liveSession == null) return
-            _state.value = _state.value.copy(
-                mood = if (speaking) Mood.SPEAKING else Mood.LISTENING,
-                continuous = true,
-            )
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                if (liveSession != null) {
+                    _state.value = _state.value.copy(
+                        mood = if (speaking) Mood.SPEAKING else Mood.LISTENING,
+                        continuous = true,
+                    )
+                }
+            }
         }
 
         override fun onModelText(text: String) {
-            // Az átirat csak a szöveges kijelzés bekapcsolásakor látszik,
-            // a meglévő felirat-úton; naplóba sosem kerül.
-            if (settings.showText) {
-                _state.value = _state.value.copy(subtitle = text)
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                // Az átirat csak a szöveges kijelzés bekapcsolásakor látszik,
+                // a meglévő felirat-úton; naplóba sosem kerül.
+                if (settings.showText) {
+                    _state.value = _state.value.copy(subtitle = text)
+                }
             }
         }
 
         override fun onTurnDone(user: String, model: String) {
-            // A könyvelés és az előzmény-írás a kör elején rögzített
-            // beszélőt és generációt kapja (a 4. lépés mintája).
-            noteUserTurn(user, liveSpeaker)
-            addToHistory(liveGen, user, model)
-            if (history.size >= 20) maybeSummarizeSession()
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                // A könyvelés és az előzmény-írás a kör elején rögzített
+                // beszélőt és generációt kapja (a 4. lépés mintája).
+                noteUserTurn(user, liveSpeaker)
+                addToHistory(liveGen, user, model)
+                if (history.size >= 20) maybeSummarizeSession()
+            }
         }
 
         override fun onEnded(end: LiveEnd, pendingUser: String?, turns: Int, durationMs: Long) {
-            handleLiveEnd(end, pendingUser)
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                handleLiveEnd(end, pendingUser)
+            }
         }
     }
 
@@ -1160,7 +1191,11 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 // helyi agy válaszol, a folytatás a gépelős mező.
                 continuous = false
                 talkMode = TalkMode.IDLE
-                _state.value = UiState(online = brain.lastUsedOnline, subtitle = "nincs internet · írj a mezőbe")
+                _state.value = UiState(
+                    online = brain.lastUsedOnline,
+                    subtitle = "nincs internet · írj a mezőbe",
+                    notice = "nincs internet · írj a mezőbe",
+                )
                 val replay = plan.replay
                 if (replay != null) launchLiveReplay(replay)
             }
@@ -1285,11 +1320,17 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun announceOfflineNotice() {
         val text = "Most nincs internet, így nem hallak. Írj nekem a mezőbe, azt elolvasom."
         if (isNight()) {
-            _state.value = UiState(Mood.NEUTRAL, text, brain.lastUsedOnline, continuous)
+            // A jelzés a fejléc mindig látható sorába is kerül (notice):
+            // a felirat önmagában csak bekapcsolt szöveges kijelzésnél
+            // látszana (PR #64 javítókör, Claude 8. pontja).
+            _state.value = UiState(Mood.NEUTRAL, text, brain.lastUsedOnline, continuous, notice = text)
             delay(4000)
             _state.value = UiState(Mood.NEUTRAL, "", brain.lastUsedOnline, continuous)
         } else {
             say(text, Mood.NEUTRAL)
+            // Kimondva is elhangzott, de a fejléc sorában is maradjon
+            // látható a következő állapotváltásig.
+            _state.value = _state.value.copy(notice = text)
         }
     }
 
@@ -1828,8 +1869,12 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun addToHistory(turnGen: Int, user: String, assistant: String) {
         if (!HistoryGate.sameConversation(turnGen, conversationGen)) return
-        history += Message(true, user)
-        history += Message(false, assistant)
+        // Az üres fél kimarad (PR #64 javítókör, Claude 7. pontja): a
+        // LiveTurns adhat félig üres párt, üres szövegrészre pedig a
+        // Gemini hibát adhat — a döntés a HistoryGate tiszta függvénye.
+        val (addUser, addAssistant) = HistoryGate.halvesToAdd(user, assistant)
+        if (addUser) history += Message(true, user)
+        if (addAssistant) history += Message(false, assistant)
         while (history.size > 40) history.removeAt(0)
     }
 
@@ -3788,6 +3833,15 @@ class MainActivity : ComponentActivity() {
                             // de ez a sor akkor is látszik, ha a szöveges diagnosztika KI van.
                             if (ui.continuous || ui.mood == Mood.LISTENING) BasicText(
                                 text = if (ui.mood == Mood.LISTENING) "● hallgatlak…" else "folyamatos beszélgetés · kilépés: hosszú nyomás vagy „elég”",
+                                style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp),
+                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp),
+                            )
+                            // A „nincs internet” jelzés sora: a fejlécben,
+                            // a szöveges diagnosztikától függetlenül mindig
+                            // látszik, ha van jelzés (a felirat egyedül a
+                            // #59-es hibát ismételte volna, Claude 8. pontja).
+                            if (ui.notice.isNotBlank()) BasicText(
+                                text = ui.notice,
                                 style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp),
                                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp),
                             )
