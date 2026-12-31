@@ -11,7 +11,7 @@ import org.junit.Test
  * 1. A track.write(ByteArray, …) a beírt BÁJTOK számát adja vissza, a
  *    számláló viszont képkockában számol — az 1. javítókör a bájtértéket
  *    adta át képkockaként, 16 bites monó hangnál ez kétszeres érték:
- *    az első válasz után a társ végig „beszélt" volna (az arc SPEAKING
+ *    az első válasz után a társ végig „beszélt” volna (az arc SPEAKING
  *    marad, kikapcsolt félbeszakításnál a mikrofon végig csendet küld,
  *    a goAway nem zár, a 150 mp-es leállás sem fut le). Az átváltás a
  *    tiszta osztályé: egy képkocka 2 bájt.

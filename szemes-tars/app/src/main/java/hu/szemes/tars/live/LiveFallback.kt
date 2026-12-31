@@ -33,7 +33,7 @@ object LiveFallback {
     }
 
     /**
-     * A „nincs internet" jelzés időzítése a TYPED_ONLY ágban: függő
+     * A „nincs internet” jelzés időzítése a TYPED_ONLY ágban: függő
      * mondatnál a jelzést a válasz után kell kitenni — a processHeard
      * állapotírásai a közben kitett jelzést azonnal felülírnák, és a
      * jelzés eltűnne (PR #64 2. javítókör, Claude kisebb pontja).

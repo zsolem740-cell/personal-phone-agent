@@ -14,7 +14,7 @@ package hu.szemes.tars
  * A ByteArray-os track.write a beírt BÁJTOK számát adja vissza, a
  * számláló viszont képkockában számol: az átváltás is itt történik
  * (16 bites monó hangnál egy képkocka 2 bájt). Bájtértéket képkockaként
- * számolva az első válasz után a társ végig „beszélt" volna — a goAway
+ * számolva az első válasz után a társ végig „beszélt” volna — a goAway
  * nem zárt és a 150 mp-es leállás sem futott le, a mikrofon nyitva
  * maradt (PR #64 2. javítókör, Claude 1. blokkolója).
  *

@@ -428,11 +428,12 @@ class LiveSession(
                         // Ürítés után a régi sorszámú darab maradéka
                         // eldobódik: a folytatódó írás a számlálót a
                         // fejpozíció fölé tornázná (beragadó
-                        // beszédállapot, Claude 2. blokkolója).
-                        val current = synchronized(playLock) {
-                            playCounter.isCurrent(chunk.generation)
-                        }
-                        if (!current) break
+                        // beszédállapot, Claude 2. blokkolója). Az
+                        // érvényesség-ellenőrzés ezért ugyanabban a
+                        // zárblokkban fut, mint maga az írás: a két
+                        // külön zár közötti résbe csúszó ürítés sem
+                        // enged át régi sorszámú írást (Claude
+                        // 3. miniköri feltétele).
                         // Nem blokkoló írás rövid zár alatt, a
                         // könyveléssel együtt: tele puffernél a write
                         // azonnal 0-val tér vissza, a zár nem fogja a
@@ -440,17 +441,21 @@ class LiveSession(
                         // 2. blokkolója). A könyvelés bájtból számol
                         // képkockát (LivePlayCounter.onWriteBytes) —
                         // bájtértéket képkockaként számolva a társ az
-                        // első válasz után végig „beszélt" volna
+                        // első válasz után végig „beszélt” volna
                         // (Claude 1. blokkolója).
                         val written = synchronized(playLock) {
-                            val w = track.write(
-                                chunk.bytes, offset, chunk.bytes.size - offset,
-                                AudioTrack.WRITE_NON_BLOCKING,
-                            )
-                            playCounter.onWriteBytes(w)
-                            w
+                            if (!playCounter.isCurrent(chunk.generation)) {
+                                null
+                            } else {
+                                val w = track.write(
+                                    chunk.bytes, offset, chunk.bytes.size - offset,
+                                    AudioTrack.WRITE_NON_BLOCKING,
+                                )
+                                playCounter.onWriteBytes(w)
+                                w
+                            }
                         }
-                        if (written < 0) break
+                        if (written == null || written < 0) break
                         if (written == 0) {
                             // A puffer tele: zár nélkül rövid várakozás,
                             // utána újabb próbálkozás a maradékkal.

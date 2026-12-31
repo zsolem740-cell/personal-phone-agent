@@ -195,3 +195,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2026-12-31
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód + tükör-szimuláció)
+
+## Gemini Live PR B 3. minikör: Claude feltétele a RENDBEN-hez (a 152d28f fej átnézésekor: az új fejen csak két pont változhat, és a codechecknek tisztának kell lennie) — (1) a codecheck MEGÁLLNI-t adott a megjegyzésekben lévő hibás záró idézőjelek miatt: hat helyen a magyar idézőjelpár záró tagja ASCII idézőjel (U+0022) volt a repó többségi magyar záró alakja (U+201D) helyett; fájlonként pontosan egy karakter cserélődött, kizárólag megjegyzésben (LiveNoticeTimingTest.kt, LivePlayCounterBytesTest.kt, MainActivity.kt, LiveSession.kt, LivePlayCounter.kt, LiveFallback.kt) — a csere karakterre ellenőrizve, kód, sztringliterál és viselkedés nem változott. (2) A startPlayback-ben az isCurrent (sorszám-érvényességi) ellenőrzés bekerült ugyanabba a synchronized(playLock) blokkba, amelyben a track.write fut: az ellenőrzés és az írás atomi a záron belül, a két külön zár közötti résbe csúszó ürítés sem enged át régi sorszámú írást; érvénytelen sorszámnál a blokk null értékkel tér vissza, és a darab maradéka írás nélkül eldobódik — a viselkedés egyébként változatlan. Semmi más nem változott. Kotlin-teszt nem készült és nem módosult: a zárszerkezetet JVM-teszt nem fedi, a Python-tükör (sim_live_pr_b.py) új szakasza modellezi az esetet bukás-előbb bizonyítással (81/81; az összes sim_live_* tükör együtt 239/239); tesztszám változatlanul 512; a mérvadó Kotlin-tesztfutás a CI
+- Dátum: 2026-12-31
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód + tükör-szimuláció)

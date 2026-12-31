@@ -1226,7 +1226,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * A függő mondat feldolgozása a lánc útján (a gépelt kör job-jában, a
      * kör-zárral). A jobot visszaadja: a hívó a válasz elkészültéhez
-     * köthet utólagos rendezést (pl. a „nincs internet" jelzés
+     * köthet utólagos rendezést (pl. a „nincs internet” jelzés
      * időzítését).
      */
     private fun launchLiveReplay(text: String): Job {

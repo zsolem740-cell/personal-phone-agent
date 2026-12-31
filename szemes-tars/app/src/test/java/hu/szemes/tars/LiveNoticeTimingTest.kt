@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A „nincs internet" jelzés időzítése a Live visszaesés TYPED_ONLY
+ * A „nincs internet” jelzés időzítése a Live visszaesés TYPED_ONLY
  * ágában (PR #64 2. javítókör, Claude kisebb pontja): ha van függő
  * mondat, a jelzést a válasz UTÁN kell kitenni — a processHeard
  * állapotírásai (UiState notice nélkül) a közben kitett jelzést azonnal
