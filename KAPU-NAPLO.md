@@ -175,3 +175,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2026-12-31
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód + tükör-szimuláció)
+
+## Gemini Live PR B javítókör: a PR #64 CI „checks” jobja két Android Lint MissingPermission hibával bukott a LiveSession mikrofonútján (az AudioRecord létrehozása és a startRecording hívás); javítás: kifejezett RECORD_AUDIO-ellenőrzés a hívási ponton — a kapu (LiveGate) döntése szerint a munkamenet amúgy is csak megadott engedéllyel indul, engedély hiányában a lezárás változatlanul LiveEnd.SERVER — és külön SecurityException-ág a meglévő általános kivételág előtt. Viselkedésváltozás nincs, a NEED_MIC engedélykérő út érintetlen; a javítás tisztán hívási pont körüli őr, döntési logika nem változott, ezért új teszt nem készült. Tesztszám változatlanul 480, régi teszt nem változott; a mérvadó ellenőrzés a CI újrafutása
+- Dátum: 2026-12-31
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód)

@@ -1,6 +1,8 @@
 package hu.szemes.tars
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -296,6 +298,18 @@ class LiveSession(
             var record: AudioRecord? = null
             var aec: AcousticEchoCanceler? = null
             try {
+                // Az engedélyt a kapu (LiveGate) már ellenőrizte — a
+                // munkamenet csak megadott engedéllyel indul —, de a
+                // hívási ponton is kifejezett őr kell (lint:
+                // MissingPermission); ha az engedélyt közben
+                // visszavonták, a lezárás ugyanaz, mintha a létrehozás
+                // SecurityExceptiont dobott volna.
+                if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    finish(LiveEnd.SERVER, -1)
+                    return@launch
+                }
                 val minBuf = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE_IN, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
                 )
@@ -327,6 +341,10 @@ class LiveSession(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: SecurityException) {
+                // Az engedélyt az ellenőrzés és a hívás között vonták
+                // vissza: ugyanaz a lezárás, mint más munkamenet-hibánál.
+                if (!ended.get()) finish(LiveEnd.SERVER, -1)
             } catch (e: Exception) {
                 if (!ended.get()) finish(LiveEnd.SERVER, -1)
             } finally {
