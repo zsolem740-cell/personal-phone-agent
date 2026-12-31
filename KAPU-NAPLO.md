@@ -185,3 +185,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2026-12-31
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód + tükör-szimuláció)
+
+## Gemini Live PR B javítókör (3.): a PR #64 CI „checks” futása a :app:compileReleaseKotlin lépésben bukott — LiveSession.kt: „Unresolved reference 'ByteString'”, az onMessage „overrides nothing” és „Unresolved reference 'utf8'”. Az ok: a LiveSession az okhttp3.ByteString osztályt importálta, amely az okhttp 4.12.0-ban nem létezik; a WebSocketListener.onMessage paramétere okio.ByteString. Javítás: az import okio.ByteStringre cserélve (egy sor); a bytes.utf8() az okio.ByteString tagja, az onMessage így valóban felülír. Más változtatás nem történt, tesztszám változatlanul 502; helyi fordítás ezen a gépen nem futtatható (a Gradle-daemon környezeti korlát miatt nem indul), a mérvadó ellenőrzés a CI újrafutása
+- Dátum: 2026-12-31
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód)
