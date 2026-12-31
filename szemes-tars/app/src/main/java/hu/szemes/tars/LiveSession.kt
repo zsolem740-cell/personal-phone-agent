@@ -106,17 +106,24 @@ class LiveSession(
     private var trackRef: AudioTrack? = null
 
     /**
-     * A lejátszási számláló közös zárja: az írás, az ürítés és az
-     * olvasás is ez alatt fut, különben a félbeszakítás ürítése és egy
-     * egyidejű írás számlálása egymásba csúszna (PR #64 javítókör,
-     * Claude 4. pontja).
+     * A lejátszási számláló közös zárja: az írás könyvelése, az ürítés
+     * és az olvasás ez alatt fut, különben a félbeszakítás ürítése és
+     * egy egyidejű írás számlálása egymásba csúszna (PR #64 javítókör,
+     * Claude 4. pontja). A zár alatt csak rövid, nem blokkoló művelet
+     * futhat: a blokkoló write tele puffernél hosszan fogná a zárat,
+     * és a mikrofonhurok (20 ms-onként olvas beszédállapotot) meg az
+     * ürítés is erre várna — a közbeszólás eleje elveszne (PR #64
+     * 2. javítókör, Claude 2. blokkolója).
      */
     private val playLock = Any()
 
     /** A lejátszónak ténylegesen beírt képkockák számlálója (a döntés a LivePlayCounteré). */
     private val playCounter = LivePlayCounter()
 
-    private val audioChannel = Channel<ByteArray>(Channel.UNLIMITED)
+    /** Egy sorba került hangdarab az ürítési sorszámával: ürítés után a régi sorszámú darab eldobandó. */
+    private class PlayChunk(val bytes: ByteArray, val generation: Long)
+
+    private val audioChannel = Channel<PlayChunk>(Channel.UNLIMITED)
 
     private val turnsLock = Any()
     private val turns = LiveTurns()
@@ -263,7 +270,13 @@ class LiveSession(
                         } catch (_: Exception) {
                             null
                         }
-                        if (bytes != null && bytes.isNotEmpty()) audioChannel.trySend(bytes)
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            // A darab a sorba kerüléskor érvényes ürítési
+                            // sorszámot kapja: egy közbeni félbeszakítás
+                            // után az író már nem írja be (LivePlayCounter).
+                            val generation = synchronized(playLock) { playCounter.generation() }
+                            audioChannel.trySend(PlayChunk(bytes, generation))
+                        }
                     }
                     LiveEvent.Interrupted -> {
                         flushPlayback()
@@ -409,14 +422,42 @@ class LiveSession(
         track.play()
         playJob = scope.launch {
             try {
-                for (bytes in audioChannel) {
-                    // Csak a write visszatérési értéke számít: részleges
-                    // írásnál a régi kód a teljes darabot számolta, és a
-                    // számláló tartósan a fejpozíció fölött maradt
-                    // (beragadó beszédállapot, Claude 4. pontja). Az írás
-                    // és a számlálás az ürítéssel közös zár alatt fut.
-                    synchronized(playLock) {
-                        playCounter.onWrite(track.write(bytes, 0, bytes.size))
+                for (chunk in audioChannel) {
+                    var offset = 0
+                    while (offset < chunk.bytes.size) {
+                        // Ürítés után a régi sorszámú darab maradéka
+                        // eldobódik: a folytatódó írás a számlálót a
+                        // fejpozíció fölé tornázná (beragadó
+                        // beszédállapot, Claude 2. blokkolója).
+                        val current = synchronized(playLock) {
+                            playCounter.isCurrent(chunk.generation)
+                        }
+                        if (!current) break
+                        // Nem blokkoló írás rövid zár alatt, a
+                        // könyveléssel együtt: tele puffernél a write
+                        // azonnal 0-val tér vissza, a zár nem fogja a
+                        // mikrofonhurkot és az ürítést (Claude
+                        // 2. blokkolója). A könyvelés bájtból számol
+                        // képkockát (LivePlayCounter.onWriteBytes) —
+                        // bájtértéket képkockaként számolva a társ az
+                        // első válasz után végig „beszélt" volna
+                        // (Claude 1. blokkolója).
+                        val written = synchronized(playLock) {
+                            val w = track.write(
+                                chunk.bytes, offset, chunk.bytes.size - offset,
+                                AudioTrack.WRITE_NON_BLOCKING,
+                            )
+                            playCounter.onWriteBytes(w)
+                            w
+                        }
+                        if (written < 0) break
+                        if (written == 0) {
+                            // A puffer tele: zár nélkül rövid várakozás,
+                            // utána újabb próbálkozás a maradékkal.
+                            delay(WRITE_RETRY_MS)
+                        } else {
+                            offset += written
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -434,8 +475,11 @@ class LiveSession(
         val track = trackRef ?: return
         try {
             // Az ürítés és a számláló visszaállítása közös zár alatt:
-            // egyidejű írás nem csúszhat közéjük, és a régi darab az
-            // ürítés után nem számít bele (Claude 4. pontja).
+            // egyidejű íráskönyvelés nem csúszhat közéjük, és a régi
+            // darab az ürítés után nem számít bele (Claude 4. pontja).
+            // Az éppen írás alatt lévő darabot a sorszámváltás állítja
+            // meg: az író a maradékát már nem írja be (Claude
+            // 2. blokkolója).
             synchronized(playLock) {
                 track.pause()
                 track.flush()
@@ -557,5 +601,8 @@ class LiveSession(
         private const val CHUNK_BYTES = 640
         private const val SETUP_TIMEOUT_MS = 6_000L
         private const val TICK_MS = 250L
+
+        /** Tele lejátszási puffernél ennyi várakozás két nem blokkoló íráspróbálkozás között. */
+        private const val WRITE_RETRY_MS = 10L
     }
 }

@@ -1191,20 +1191,46 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 // helyi agy válaszol, a folytatás a gépelős mező.
                 continuous = false
                 talkMode = TalkMode.IDLE
-                _state.value = UiState(
-                    online = brain.lastUsedOnline,
-                    subtitle = "nincs internet · írj a mezőbe",
-                    notice = "nincs internet · írj a mezőbe",
-                )
                 val replay = plan.replay
-                if (replay != null) launchLiveReplay(replay)
+                if (LiveFallback.noticeAfterAnswer(plan)) {
+                    // A jelzés a függő mondat válasza után kerül ki: a
+                    // processHeard állapotírásai a közben kitett jelzést
+                    // azonnal felülírnák, és a jelzés eltűnne (PR #64
+                    // 2. javítókör, Claude kisebb pontja). A válaszig a
+                    // fejléc a szokásos választ mutatja.
+                    _state.value = UiState(online = brain.lastUsedOnline)
+                    val replayJob = launchLiveReplay(replay!!)
+                    viewModelScope.launch {
+                        replayJob.join()
+                        // Ha közben új élő ülés vagy beszélgetés indult,
+                        // a jelzés már nem erre az állapotra vonatkozik.
+                        if (liveSession == null && talkMode == TalkMode.IDLE) {
+                            _state.value = _state.value.copy(
+                                subtitle = "nincs internet · írj a mezőbe",
+                                notice = "nincs internet · írj a mezőbe",
+                            )
+                        }
+                    }
+                } else {
+                    _state.value = UiState(
+                        online = brain.lastUsedOnline,
+                        subtitle = "nincs internet · írj a mezőbe",
+                        notice = "nincs internet · írj a mezőbe",
+                    )
+                    if (replay != null) launchLiveReplay(replay)
+                }
             }
         }
     }
 
-    /** A függő mondat feldolgozása a lánc útján (a gépelt kör job-jában, a kör-zárral). */
-    private fun launchLiveReplay(text: String) {
-        typedJob = viewModelScope.launch {
+    /**
+     * A függő mondat feldolgozása a lánc útján (a gépelt kör job-jában, a
+     * kör-zárral). A jobot visszaadja: a hívó a válasz elkészültéhez
+     * köthet utólagos rendezést (pl. a „nincs internet" jelzés
+     * időzítését).
+     */
+    private fun launchLiveReplay(text: String): Job {
+        val job = viewModelScope.launch {
             try {
                 turnMutex.withLock { processHeard(text, wakeMode = false) }
             } catch (e: CancellationException) {
@@ -1215,6 +1241,8 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
                 typedDoneAt = System.currentTimeMillis()
             }
         }
+        typedJob = job
+        return job
     }
 
     /**

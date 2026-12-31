@@ -31,4 +31,15 @@ object LiveFallback {
             next = if (hasNet) Next.LISTEN else Next.TYPED_ONLY,
         )
     }
+
+    /**
+     * A „nincs internet" jelzés időzítése a TYPED_ONLY ágban: függő
+     * mondatnál a jelzést a válasz után kell kitenni — a processHeard
+     * állapotírásai a közben kitett jelzést azonnal felülírnák, és a
+     * jelzés eltűnne (PR #64 2. javítókör, Claude kisebb pontja).
+     * Függő mondat nélkül nincs válasz, ami felülírná: a jelzés
+     * azonnal kimehet. A LISTEN és STOP ágban nincs ilyen jelzés.
+     */
+    fun noticeAfterAnswer(plan: Plan): Boolean =
+        plan.next == Next.TYPED_ONLY && plan.replay != null
 }
