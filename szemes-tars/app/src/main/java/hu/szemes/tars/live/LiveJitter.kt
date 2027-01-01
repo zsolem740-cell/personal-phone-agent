@@ -71,9 +71,9 @@ class LiveJitter {
 
     companion object {
         /** Ennyi összegyűlt hangnál a lejátszás késés nélkül indul. */
-        const val START_MS = 200L
+        const val START_MS = 300L
 
         /** Az első darabtól számított leghosszabb várakozás az indulásig. */
-        const val MAX_WAIT_MS = 300L
+        const val MAX_WAIT_MS = 400L
     }
 }

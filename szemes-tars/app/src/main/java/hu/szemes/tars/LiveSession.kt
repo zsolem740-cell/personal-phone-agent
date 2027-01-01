@@ -399,8 +399,19 @@ class LiveSession(
                         // Csak jelzés: a zárást az őr végzi, amikor a
                         // válasz kész és a hangja is lement — az azonnali
                         // zárás az utolsó választ vágná le (Claude
-                        // 5. pontja).
+                        // 5. pontja). Az érkezés ideje külön naplósorba
+                        // kerül (LiveGoAwayTime): a PR C újrakapcsoló-
+                        // dásának időzítése erre a mérésre épül.
                         goAway.set(true)
+                        val reading = LiveGoAwayTime.read(
+                            raw,
+                            startedAtElapsed,
+                            SystemClock.elapsedRealtime(),
+                        )
+                        DiagLog.add(
+                            "goAway jelzés: eltelt ${reading.elapsedSeconds ?: "ismeretlen"} mp, " +
+                                "timeLeft ${reading.timeLeftSeconds ?: "ismeretlen"} mp",
+                        )
                     }
                 }
             }

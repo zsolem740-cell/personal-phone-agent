@@ -21,19 +21,19 @@ class LiveJitterTest {
     }
 
     @Test
-    fun `ketszaz ms hangnal azonnal indul`() {
+    fun `haromszaz ms hangnal azonnal indul`() {
         val j = LiveJitter()
         j.onChunk(1_000)
-        assertFalse(j.shouldStart(1_000, 199, turnClosed = false))
-        assertTrue(j.shouldStart(1_000, 200, turnClosed = false))
+        assertFalse(j.shouldStart(1_000, 299, turnClosed = false))
+        assertTrue(j.shouldStart(1_000, 300, turnClosed = false))
     }
 
     @Test
-    fun `haromszaz ms varakozas utan kevesebb hanggal is indul`() {
+    fun `negyszaz ms varakozas utan kevesebb hanggal is indul`() {
         val j = LiveJitter()
         j.onChunk(1_000)
-        assertFalse(j.shouldStart(1_299, 50, turnClosed = false))
-        assertTrue(j.shouldStart(1_300, 50, turnClosed = false))
+        assertFalse(j.shouldStart(1_399, 50, turnClosed = false))
+        assertTrue(j.shouldStart(1_400, 50, turnClosed = false))
     }
 
     @Test
@@ -47,7 +47,7 @@ class LiveJitterTest {
     fun `nyitott kapunal mindig indul`() {
         val j = LiveJitter()
         j.onChunk(0)
-        assertTrue(j.shouldStart(0, 200, turnClosed = false))
+        assertTrue(j.shouldStart(0, 300, turnClosed = false))
         j.onStarted()
         assertTrue(j.shouldStart(10, 10, turnClosed = false))
     }
@@ -56,29 +56,29 @@ class LiveJitterTest {
     fun `kiurules utan ujra gyujt`() {
         val j = LiveJitter()
         j.onChunk(0)
-        assertTrue(j.shouldStart(0, 250, turnClosed = false))
+        assertTrue(j.shouldStart(0, 350, turnClosed = false))
         j.onStarted()
         j.onUnderrun()
         // A régi időzítő nem él: kevés hanggal, frissen nem indul.
         assertFalse(j.shouldStart(100, 50, turnClosed = false))
         // Az új gyűjtés első darabjától ketyeg újra az időzítő.
         j.onChunk(1_000)
-        assertFalse(j.shouldStart(1_299, 50, turnClosed = false))
-        assertTrue(j.shouldStart(1_300, 50, turnClosed = false))
+        assertFalse(j.shouldStart(1_399, 50, turnClosed = false))
+        assertTrue(j.shouldStart(1_400, 50, turnClosed = false))
         // Elég hanggal viszont várakozás nélkül indul.
-        assertTrue(j.shouldStart(1_100, 200, turnClosed = false))
+        assertTrue(j.shouldStart(1_100, 300, turnClosed = false))
     }
 
     @Test
     fun `felbeszakitas nullaz`() {
         val j = LiveJitter()
         j.onChunk(0)
-        assertTrue(j.shouldStart(0, 250, turnClosed = false))
+        assertTrue(j.shouldStart(0, 350, turnClosed = false))
         j.onStarted()
         j.onFlush()
         // A flush előtti időzítő és állapot nem szivárog át.
         assertFalse(j.shouldStart(10_000, 50, turnClosed = false))
         j.onChunk(20_000)
-        assertTrue(j.shouldStart(20_000, 200, turnClosed = false))
+        assertTrue(j.shouldStart(20_000, 300, turnClosed = false))
     }
 }
