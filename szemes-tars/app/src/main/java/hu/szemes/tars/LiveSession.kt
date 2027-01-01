@@ -18,7 +18,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okio.ByteString
@@ -127,8 +126,15 @@ class LiveSession(
     @Volatile
     private var trackNeedsStart = true
 
-    /** A sorban álló, még be nem írt hang bájtjai: a beszédállapotba ez is beleszámít. */
-    private val pendingPlayBytes = java.util.concurrent.atomic.AtomicInteger(0)
+    /**
+     * Az írási sor: a darabok a saját írási pozíciójukat hordozzák
+     * (LiveWriteQueue), a beszédállapot és a tartalékmérés a sorban
+     * álló bájtokból dolgozik. Minden elérése a playLock alatt.
+     */
+    private val writeQueue = LiveWriteQueue()
+
+    /** A modell a kör tartalmát legenerálta (generationComplete): a kapu és a mérés ezt használja. */
+    private val generationDone = AtomicBoolean(false)
 
     /**
      * A körök kijelzési sorszáma (a tokensoré és a hang-mérősoré közös):
@@ -148,11 +154,10 @@ class LiveSession(
     private var statLastChunkAtMs = -1L
     private var statLongestGapMs = 0L
     private var statMinReserveMs = Long.MAX_VALUE
+    private var statFrozen = false
+    private var statUnderrunFrozen = 0
 
     /** Egy sorba került hangdarab az ürítési sorszámával: ürítés után a régi sorszámú darab eldobandó. */
-    private class PlayChunk(val bytes: ByteArray, val generation: Long)
-
-    private val audioChannel = Channel<PlayChunk>(Channel.UNLIMITED)
 
     private val turnsLock = Any()
     private val turns = LiveTurns()
@@ -339,11 +344,10 @@ class LiveSession(
                             // A darab a sorba kerüléskor érvényes ürítési
                             // sorszámot kapja: egy közbeni félbeszakítás
                             // után az író már nem írja be (LivePlayCounter).
-                            val generation = synchronized(playLock) { playCounter.generation() }
-                            if (audioChannel.trySend(PlayChunk(bytes, generation)).isSuccess) {
-                                pendingPlayBytes.addAndGet(bytes.size)
-                                noteAudioArrival()
+                            synchronized(playLock) {
+                                writeQueue.offer(bytes, playCounter.generation())
                             }
+                            noteAudioArrival()
                         }
                     }
                     LiveEvent.Interrupted -> {
@@ -352,7 +356,26 @@ class LiveSession(
                         }
                         flushPlayback()
                         deliver(synchronized(turnsLock) { turns.onInterrupted() })
+                        // A válaszjelzés félbeszakításkor mindig leáll:
+                        // ha a körhöz még nem érkezett szöveg, a deliver
+                        // önmagában nem nullázná, és a következő kör
+                        // sorszáma sem lépne (Claude ajánlott pontja).
+                        responseInFlight.set(false)
+                        generationDone.set(false)
                         emitAudioStats()
+                    }
+                    LiveEvent.GenerationComplete -> {
+                        generationDone.set(true)
+                        // A mérés itt megáll: a kör természetes végén a
+                        // puffer rendes módon kiürül, és a késve érkező
+                        // turnComplete-ig gyűlő kiürülések már nem a
+                        // kör számlájára mennének (Claude 3. pontja).
+                        synchronized(statsLock) {
+                            if (statHasAudio && !statFrozen) {
+                                statUnderrunFrozen = currentUnderrunDelta()
+                                statFrozen = true
+                            }
+                        }
                     }
                     is LiveEvent.TurnComplete -> {
                         if (event.finished) {
@@ -474,6 +497,7 @@ class LiveSession(
     /** A kör első tartalmi eseménye: a kijelzési sorszám itt lép, a válaszjelzés itt áll. */
     private fun noteResponseActivity() {
         if (!responseInFlight.getAndSet(true)) {
+            generationDone.set(false)
             synchronized(turnsLock) { displayTurn++ }
         }
     }
@@ -503,20 +527,22 @@ class LiveSession(
      * A hangos kör mérősorának naplózása és a mérőszámok nullázása
      * (körzáráskor és félbeszakításkor; hang nélküli körnél nem ír sort).
      */
+    /** A kör eddigi kiürülései a lejátszó számlálójából (mérési segéd, -1 alapnál 0). */
+    private fun currentUnderrunDelta(): Int {
+        if (statUnderrunStart < 0) return 0
+        val endCount = try {
+            trackRef?.underrunCount ?: -1
+        } catch (_: Exception) {
+            -1
+        }
+        return if (endCount >= statUnderrunStart) endCount - statUnderrunStart else 0
+    }
+
     private fun emitAudioStats() {
         val turn = synchronized(turnsLock) { displayTurn }
         val line = synchronized(statsLock) {
             if (!statHasAudio) return
-            val underruns = if (statUnderrunStart >= 0) {
-                val endCount = try {
-                    trackRef?.underrunCount ?: -1
-                } catch (_: Exception) {
-                    -1
-                }
-                if (endCount >= statUnderrunStart) endCount - statUnderrunStart else 0
-            } else {
-                0
-            }
+            val underruns = if (statFrozen) statUnderrunFrozen else currentUnderrunDelta()
             val minReserve = if (statMinReserveMs == Long.MAX_VALUE) 0L else statMinReserveMs
             val built = LiveLog.audioLine(turn, statInterruptions, underruns, statLongestGapMs, minReserve)
             statHasAudio = false
@@ -525,6 +551,8 @@ class LiveSession(
             statLastChunkAtMs = -1
             statLongestGapMs = 0
             statMinReserveMs = Long.MAX_VALUE
+            statFrozen = false
+            statUnderrunFrozen = 0
             built
         }
         DiagLog.add(line)
@@ -565,125 +593,113 @@ class LiveSession(
         // így nem termel hamis kiürülést a mérősorba.
         trackNeedsStart = true
         playJob = scope.launch {
-            val pending = ArrayDeque<PlayChunk>()
             try {
                 while (!ended.get()) {
-                    // A csatorna kiürítése a helyi sorba; az első új
-                    // darab indítja a tartalék gyűjtési időzítőjét.
-                    var drainedAny = false
-                    while (true) {
-                        val result = audioChannel.tryReceive()
-                        if (!result.isSuccess) break
-                        pending.addLast(result.getOrThrow())
-                        drainedAny = true
-                    }
-                    if (drainedAny) {
-                        synchronized(playLock) { jitter.onChunk(SystemClock.elapsedRealtime()) }
-                    }
-                    // Ürítés utáni régi sorszámú darabok eldobása: a
-                    // be nem írt hang könyvelése is visszaáll.
-                    val generation = synchronized(playLock) { playCounter.generation() }
-                    val iter = pending.iterator()
-                    while (iter.hasNext()) {
-                        val chunk = iter.next()
-                        if (chunk.generation != generation) {
-                            iter.remove()
-                            pendingPlayBytes.addAndGet(-chunk.bytes.size)
-                        }
-                    }
+                    // Ürítés utáni régi sorszámú darabok eldobása.
+                    synchronized(playLock) { writeQueue.dropStale(playCounter.generation()) }
                     // A kapu döntése a sorban álló hangmennyiség és a
-                    // kör állapota alapján (LiveJitter).
-                    val queuedBytes = pending.sumOf { it.bytes.size }
-                    val queuedMs = queuedBytes.toLong() * 1000 /
+                    // generálás állapota alapján (LiveJitter). A döntés,
+                    // a track indítása és a jelző egyetlen zárblokkban
+                    // fut: egy közé eső félbeszakítás sem hagyhat
+                    // szünetelő lejátszót hamis jelzővel, amely miatt a
+                    // következő félbeszakításig nem szólna hang
+                    // (Claude 2. pontja).
+                    val queuedMs = synchronized(playLock) { writeQueue.queuedBytes() }.toLong() * 1000 /
                         (SAMPLE_RATE_OUT * LivePlayCounter.BYTES_PER_FRAME)
                     val gateOpen = synchronized(playLock) {
                         if (!jitter.isPlaying() &&
-                            jitter.shouldStart(SystemClock.elapsedRealtime(), queuedMs, !responseInFlight.get())
+                            jitter.shouldStart(SystemClock.elapsedRealtime(), queuedMs, generationDone.get())
                         ) {
                             jitter.onStarted()
                         }
+                        if (jitter.isPlaying() && trackNeedsStart) {
+                            try {
+                                track.play()
+                            } catch (_: Exception) {
+                            }
+                            trackNeedsStart = false
+                        }
                         jitter.isPlaying()
                     }
-                    if (gateOpen && trackNeedsStart) {
-                        try {
-                            track.play()
-                        } catch (_: Exception) {
+                    if (!gateOpen) {
+                        // Zárt kapunál a sorban álló első darab indítja a
+                        // gyűjtési időzítőt (a LiveJitter csak az első
+                        // hívást jegyzi meg, az ismétlés ártalmatlan).
+                        synchronized(playLock) {
+                            if (!writeQueue.isEmpty()) jitter.onChunk(SystemClock.elapsedRealtime())
                         }
-                        trackNeedsStart = false
                     }
                     // Írás nyitott kapunál: nem blokkoló, rövid zár alatt,
-                    // a könyveléssel együtt — ahogy eddig (a sorszám-
-                    // ellenőrzés és az írás atomi a záron belül marad).
+                    // a könyveléssel együtt. A darab a saját írási
+                    // pozícióját hordozza (LiveWriteQueue): részleges
+                    // írás után a folytatás onnan megy tovább, ahol a
+                    // puffer megtelt — a darab sosem íródik elölről
+                    // (Claude blokkolója).
                     var wroteAny = false
                     if (gateOpen) {
-                        while (pending.isNotEmpty()) {
-                            val chunk = pending.first()
-                            var offset = 0
-                            var drop = false
-                            var stalled = false
-                            while (offset < chunk.bytes.size) {
-                                val w = synchronized(playLock) {
-                                    if (!playCounter.isCurrent(chunk.generation)) {
-                                        null
-                                    } else {
-                                        val r = track.write(
-                                            chunk.bytes, offset, chunk.bytes.size - offset,
-                                            AudioTrack.WRITE_NON_BLOCKING,
-                                        )
-                                        if (r > 0) playCounter.onWriteBytes(r)
-                                        r
+                        while (true) {
+                            val w = synchronized(playLock) {
+                                val head = writeQueue.head()
+                                if (head == null || !playCounter.isCurrent(head.generation)) {
+                                    null
+                                } else {
+                                    val r = track.write(
+                                        head.bytes, head.offset, head.remaining,
+                                        AudioTrack.WRITE_NON_BLOCKING,
+                                    )
+                                    if (r > 0) {
+                                        playCounter.onWriteBytes(r)
+                                        writeQueue.onWritten(r)
                                     }
+                                    r
                                 }
-                                if (w == null || w < 0) {
-                                    drop = true
-                                    break
-                                }
-                                if (w == 0) {
-                                    stalled = true
-                                    break
-                                }
-                                offset += w
-                                wroteAny = true
                             }
-                            if (drop || offset >= chunk.bytes.size) {
-                                pending.removeFirst()
-                                pendingPlayBytes.addAndGet(-chunk.bytes.size)
-                            }
-                            if (stalled) break
+                            if (w == null || w <= 0) break
+                            wroteAny = true
+                            if (synchronized(playLock) { writeQueue.isEmpty() }) break
                         }
                     }
-                    // A tartalék mintavétele a mérősorhoz: a sorban álló
-                    // és a beírt, de le nem játszott hang együtt.
+                    // A tartalék mintavétele ÍRÁS UTÁN, csak nyitott
+                    // kapunál, és amíg a generálás tart: a gyűjtés alatti
+                    // minta szinte mindig 0 közeli lenne, az írás előtti
+                    // sorméret és az írás utáni írottmennyiség együtt
+                    // pedig kétszer számolna (Claude 3. pontja).
                     synchronized(statsLock) {
-                        if (statHasAudio) {
-                            val head = try {
+                        if (statHasAudio && gateOpen && !statFrozen) {
+                            val headPos = try {
                                 track.playbackHeadPosition.toLong()
                             } catch (_: Exception) {
                                 0L
                             }
-                            val written = synchronized(playLock) { playCounter.writtenFrames() }
-                            val unplayedBytes = (written - head).coerceAtLeast(0) *
-                                LivePlayCounter.BYTES_PER_FRAME
-                            val reserveMs = (queuedBytes + unplayedBytes) * 1000 /
-                                (SAMPLE_RATE_OUT * LivePlayCounter.BYTES_PER_FRAME)
+                            val reserveMs = synchronized(playLock) {
+                                val unplayedBytes = (playCounter.writtenFrames() - headPos)
+                                    .coerceAtLeast(0) * LivePlayCounter.BYTES_PER_FRAME
+                                (writeQueue.queuedBytes() + unplayedBytes) * 1000 /
+                                    (SAMPLE_RATE_OUT * LivePlayCounter.BYTES_PER_FRAME)
+                            }
                             if (reserveMs < statMinReserveMs) statMinReserveMs = reserveMs
                         }
                     }
-                    // Kiürülés nyitott kör közben (a sor üres, a track
-                    // lejátszott mindent, de a kör még nem zárult): a
-                    // kapu bezár, a tartalék újra gyűlik.
-                    if (gateOpen && pending.isEmpty() && responseInFlight.get()) {
-                        val head = try {
-                            track.playbackHeadPosition.toLong()
-                        } catch (_: Exception) {
-                            -1L
+                    // Kiürülés: a sor üres, a lejátszó mindent lejátszott —
+                    // a kapu bezár, a következő kör újra gyűjt. (A mérést
+                    // ez nem torzítja: a kiürülésszámláló a
+                    // generationComplete-nél már megállt.)
+                    if (gateOpen) {
+                        val drained = synchronized(playLock) {
+                            val headPos = try {
+                                track.playbackHeadPosition.toLong()
+                            } catch (_: Exception) {
+                                -1L
+                            }
+                            writeQueue.isEmpty() && headPos >= 0 && !playCounter.isSpeaking(headPos)
                         }
-                        val written = synchronized(playLock) { playCounter.writtenFrames() }
-                        if (head >= 0 && written <= head) {
-                            synchronized(playLock) { jitter.onUnderrun() }
-                        }
+                        if (drained) synchronized(playLock) { jitter.onUnderrun() }
                     }
-                    if (!wroteAny) delay(WRITER_POLL_MS) else if (gateOpen && pending.isNotEmpty()) delay(WRITE_RETRY_MS)
+                    if (!wroteAny) {
+                        delay(WRITER_POLL_MS)
+                    } else if (gateOpen && synchronized(playLock) { !writeQueue.isEmpty() }) {
+                        delay(WRITE_RETRY_MS)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -694,12 +710,6 @@ class LiveSession(
 
     /** Félbeszakítás: a lejátszás azonnal áll, a sorban álló hang eldobódik. */
     private fun flushPlayback() {
-        while (true) {
-            val drained = audioChannel.tryReceive()
-            if (!drained.isSuccess) break
-            // a függő hangdarabok eldobása, a könyvelés visszaállításával
-            pendingPlayBytes.addAndGet(-drained.getOrThrow().bytes.size)
-        }
         val track = trackRef ?: return
         try {
             // Az ürítés és a számláló visszaállítása közös zár alatt:
@@ -709,6 +719,7 @@ class LiveSession(
             // meg: az író a maradékát már nem írja be (Claude
             // 2. blokkolója).
             synchronized(playLock) {
+                writeQueue.clear()
                 track.pause()
                 track.flush()
                 playCounter.onFlush(track.playbackHeadPosition.toLong())
@@ -727,11 +738,12 @@ class LiveSession(
         // gyűjtése alatt a mikrofon már csendet küld, különben a társ
         // a saját, még meg sem szólalt hangjára is reagálhatna, és a
         // beszédállapot-jelzés sem villogna (Claude 4. pontja).
-        if (pendingPlayBytes.get() > 0) return true
         val track = trackRef ?: return false
         return try {
             val head = track.playbackHeadPosition.toLong()
-            synchronized(playLock) { playCounter.isSpeaking(head) }
+            synchronized(playLock) {
+                writeQueue.queuedBytes() > 0 || playCounter.isSpeaking(head)
+            }
         } catch (_: Exception) {
             false
         }

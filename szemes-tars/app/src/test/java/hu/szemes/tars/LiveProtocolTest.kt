@@ -123,6 +123,20 @@ class LiveProtocolTest {
     }
 
     @Test
+    @Test
+    fun parseGenerationComplete() {
+        assertEquals(
+            listOf(LiveEvent.GenerationComplete),
+            LiveProtocol.parse("""{"serverContent":{"generationComplete":true}}"""),
+        )
+        // A generationComplete a turnComplete előtt áll a sorban.
+        assertEquals(
+            listOf(LiveEvent.GenerationComplete, LiveEvent.TurnComplete(true)),
+            LiveProtocol.parse("""{"serverContent":{"generationComplete":true,"turnComplete":true}}"""),
+        )
+    }
+
+    @Test
     fun parseTurnCompleteInteractionStatus() {
         // interactionStatus nélkül a kör kész; IDLE-lel is; mással még nem.
         assertEquals(
