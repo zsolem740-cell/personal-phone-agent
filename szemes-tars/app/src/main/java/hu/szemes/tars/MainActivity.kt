@@ -781,7 +781,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             // Beszélőváltásnál a futó élő mód előbb kilép: a rendszerüzenete
             // még a régi beszélőről szól. Ez a 10 perces csend utáni
             // automatikus visszaállásra is él (az is a setSpeaker útján jön).
-            exitLive()
+            exitLive("beszélőváltás")
             if (currentSpeaker.owner) maybeSummarizeSession()
             currentSpeaker = speaker
             history.clear()
@@ -953,7 +953,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         if (liveSession?.isActive == true) {
             liveSession?.flushTurn()
             maybeSummarizeSession()
-            exitLive()
+            exitLive("háttér")
         }
         maybeSummarizeSession()
         songPlayer.stop()
@@ -993,7 +993,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     fun onLiveButton(hasMicPermission: Boolean) {
         lastMicGranted = hasMicPermission
         if (liveSession?.isActive == true || liveStartJob?.isActive == true) {
-            exitLive()
+            exitLive("gomb")
             return
         }
         when (
@@ -1026,7 +1026,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A Beállítások megnyitása élő módban: az élő mód előbb kilép. */
     fun onOpenSettings() {
-        exitLive()
+        exitLive("beállítások")
     }
 
     /**
@@ -1088,7 +1088,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      * beszélőváltás, gépelés, háttér, beállítások, leállító út). A lezárás
      * rendezése a munkamenet onEnded visszahívásán át történik.
      */
-    private fun exitLive() {
+    private fun exitLive(source: String) {
         liveStartGen++
         liveStartJob?.cancel()
         val session = liveSession
@@ -1096,7 +1096,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             _livePhase.value = LiveButton.Phase.OFF
             return
         }
-        session.close()
+        session.close(source)
     }
 
     /**
@@ -1250,7 +1250,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      * Éjszaka a megerősítés néma. Ciklusból hívva a hívó azonnal térjen vissza utána.
      */
     private fun stopTalk(message: String) {
-        exitLive()
+        exitLive("leállítás")
         continuous = false
         talkMode = TalkMode.IDLE
         songPlayer.stop()
@@ -1673,7 +1673,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         lastMicGranted = hasMicPermission
         // Élő módban a hosszú nyomás kilép az élő módból (nem indít láncot).
         if (liveSession?.isActive == true) {
-            exitLive()
+            exitLive("hosszú nyomás")
             return
         }
         if (job?.isActive == true) {
@@ -1713,7 +1713,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Gépelt mondat élő módban: az élő mód előbb lezárul, a mondat a
         // szokásos gépelt úton megy tovább.
-        exitLive()
+        exitLive("gépelés")
         // Önmeghallás-védelem: a függő hallgatást megszakítjuk, hogy a gépelt
         // kör válaszát a felismerő ne vehesse fel új mondatként. Csak a
         // hallgatás áll le: a ciklus és egy esetleg futó hangos válasz nem;
@@ -2062,7 +2062,7 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        liveSession?.close()
+        liveSession?.close("app leállás")
         output.shutdown()
     }
 }

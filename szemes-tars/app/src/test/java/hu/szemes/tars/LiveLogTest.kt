@@ -38,6 +38,18 @@ class LiveLogTest {
     }
 
     @Test
+    fun `a zarosor forrassal es forras nelkul`() {
+        assertEquals(
+            "élő mód vége: USER, 0 kör, 0 mp [forrás: hangfókusz elutasítva]",
+            LiveLog.endLine(LiveEnd.USER, -1, 0, 400L, "hangfókusz elutasítva"),
+        )
+        assertEquals(
+            "élő mód vége: USER, 2 kör, 61 mp",
+            LiveLog.endLine(LiveEnd.USER, -1, 2, 61_000L, "   "),
+        )
+    }
+
+    @Test
     fun `a zarosor koddal es kod nelkul`() {
         assertEquals(
             "élő mód vége: QUOTA (kód 1011), 4 kör, 65 mp",
