@@ -216,3 +216,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód)
 - Javítókör (Claude verdiktje a c8f8ef6b fejre: JAVÍTANDÓ, egy pont): BE (félbeszakítható) módban nincs utóablak — közbevágáskor a lejátszás ürülése után a kapu 400 ms csendje a gazda mondatának közepébe vágna, és a szerver a csendet a mondat végének vehetné. A LiveMicGate.sendReal félbeszakítható módban azonnal valódi hangot enged; az „utóablak félbeszakítható módban” teszt megfordult (a beszéd vége után 1 ms-mal is valódi hang). KI módban az utóablak változatlan. Claude megjegyzése a próbához: a KI állás már a #121-ben is működik, a próba a javítást nem kell, hogy megvárja.
+
+## Gemini Live hívás-kör (PR #68): fókusz nélküli ülésben a bejövő hívás kilépteti a társat (2027-01-01). A #65-tel beépült fókusz nélküli indulás résnyire nyitva hagyta: ilyen ülésben nincs hangfókusz-figyelő, így hívás közben a társ a hívásba is bebeszélhetett volna — a kilépés csak gombbal ment. Claude kis köre a próbától függetlenül: új LiveCallWatch tiszta döntés (kilépés csak fókusz nélküli ülésben és nem MODE_NORMAL módban; fókuszos ülésben a szabály sosem lép közbe, ott a fókuszfigyelő az illetékes), 3 új teszt. A LiveSession a fókusz megszerzésének eredményét mezőben tartja (requestFocus állítja, mindkét próbálkozásra), az őr (ticker, 250 ms) a döntés alapján „hívás" forrással zár. Ismeretlen mód (nincs AudioManager) nem léptet ki. Tesztszám 532 -> 535; a mérvadó ellenőrzés a CI
+- Dátum: 2027-01-01
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód)
