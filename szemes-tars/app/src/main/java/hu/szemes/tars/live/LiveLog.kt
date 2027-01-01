@@ -24,10 +24,14 @@ object LiveLog {
 
     /**
      * Az ülés lezárulásának sora. A zárókód csak akkor szerepel, ha a
-     * WebSocket adott ilyet (felhasználói kilépésnél nincs).
+     * WebSocket adott ilyet (felhasználói kilépésnél nincs). A forrás a
+     * zárást kiváltó ág rövid, kódban rögzített neve (sosem felhasználói
+     * vagy szerveroldali szöveg): a USER-okú zárásoknál csak ebből derül
+     * ki, hogy a fókusz, a háttérbe lépés vagy a gomb zárta-e az ülést.
      */
-    fun endLine(end: LiveEnd, code: Int, turns: Int, durationMs: Long): String =
+    fun endLine(end: LiveEnd, code: Int, turns: Int, durationMs: Long, source: String = ""): String =
         "élő mód vége: ${end.name}" +
             (if (code >= 0) " (kód $code)" else "") +
-            ", $turns kör, ${durationMs / 1000} mp"
+            ", $turns kör, ${durationMs / 1000} mp" +
+            (if (source.isNotBlank()) " [forrás: $source]" else "")
 }

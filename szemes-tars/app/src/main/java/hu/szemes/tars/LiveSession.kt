@@ -147,7 +147,7 @@ class LiveSession(
         if (change == AudioManager.AUDIOFOCUS_LOSS ||
             change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
         ) {
-            finish(LiveEnd.USER, -1)
+            finish(LiveEnd.USER, -1, "hangfókusz elveszett ($change)")
         }
     }
 
@@ -157,10 +157,36 @@ class LiveSession(
         isActive = true
         startedAtElapsed = SystemClock.elapsedRealtime()
         lastUserActivityElapsed = startedAtElapsed
-        if (!requestFocus()) {
-            finish(LiveEnd.USER, -1)
-            return
+        if (requestFocus()) {
+            connect()
+        } else {
+            // Egyetlen rövid újrapróbálás: az imént leállított felismerő
+            // vagy egy másik alkalmazás átmenetileg még tarthatja a
+            // fókuszt; ha másodszorra sem kapjuk meg, a zárás oka a
+            // naplóban is elkülönül a többi USER-zárástól.
+            scope.launch {
+                delay(FOCUS_RETRY_MS)
+                if (ended.get()) return@launch
+                if (requestFocus()) {
+                    connect()
+                } else if (audioManager?.mode == AudioManager.MODE_NORMAL) {
+                    // Második elutasításnál is indulás fókusz nélkül, ha
+                    // nincs folyamatban hívás (Claude javaslata, Zsolt
+                    // jóváhagyásával): a lánc sem kér hangfókuszt, és az
+                    // elutasítás oka így nem öli meg az ülést. Az ág a
+                    // naplóban elkülönül, hogy a telefonos próba lássa.
+                    DiagLog.add("élő mód fókusz nélkül indul")
+                    connect()
+                } else {
+                    finish(LiveEnd.USER, -1, "hangfókusz elutasítva")
+                }
+            }
         }
+        tickerJob = scope.launch { ticker() }
+    }
+
+    /** A WebSocket felépítése megadott hangfókusszal. */
+    private fun connect() {
         val httpClient = OkHttpClient.Builder()
             .pingInterval(20, TimeUnit.SECONDS)
             .build()
@@ -173,14 +199,19 @@ class LiveSession(
         // Setup-időtúllépés: 6 mp alatt nincs setupComplete → a lánc veszi át.
         scope.launch {
             delay(SETUP_TIMEOUT_MS)
-            if (!setupDone.get()) finish(LiveEnd.SETUP_TIMEOUT, -1)
+            if (!setupDone.get()) finish(LiveEnd.SETUP_TIMEOUT, -1, "setup időtúllépés")
         }
-        tickerJob = scope.launch { ticker() }
+        // Ha a felépítés közben zárás érkezett (pl. a fókusz-újrapróbálás
+        // várakozása alatt), a finish() takarítása már lefutott: az
+        // újonnan létrejött kapcsolatot is bontani kell, különben
+        // gazdátlanul marad és fogja a fókuszt (PR #65 javítókör,
+        // Claude 1. pontja).
+        if (ended.get()) teardown()
     }
 
     /** Felhasználói vagy rendszerkilépés kívülről (gomb, beszélőváltás, háttér, beállítások). */
-    fun close() {
-        finish(LiveEnd.USER, -1)
+    fun close(source: String = "külső zárás") {
+        finish(LiveEnd.USER, -1, source)
     }
 
     /**
@@ -237,6 +268,9 @@ class LiveSession(
         }
 
         private fun handleMessage(webSocket: WebSocket, raw: String) {
+            // Lezárt ülésen érkező üzenet már nem indíthat semmit
+            // (PR #65 javítókör, Claude 1. pontja).
+            if (ended.get()) return
             for (event in LiveProtocol.parse(raw)) {
                 when (event) {
                     LiveEvent.SetupComplete -> {
@@ -303,7 +337,7 @@ class LiveSession(
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             val safeReason = LiveLog.redact(reason, apiKey)
-            finish(LiveEndRules.classify(code, safeReason, timedOut = false), code)
+            finish(LiveEndRules.classify(code, safeReason, timedOut = false), code, "szerveroldali zárás")
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -311,7 +345,7 @@ class LiveSession(
             // hordozza a hitelesítési/beállítási hibát is (401/403/404).
             val code = response?.code ?: 1006
             val safeReason = LiveLog.redact(response?.message ?: t.message ?: "", apiKey)
-            finish(LiveEndRules.classify(code, safeReason, timedOut = false), code)
+            finish(LiveEndRules.classify(code, safeReason, timedOut = false), code, "hálózati hiba")
         }
     }
 
@@ -324,7 +358,7 @@ class LiveSession(
         responseInFlight.set(false)
         synchronized(turnsLock) { modelTextBuf.setLength(0) }
         if (LiveStop.isStop(pair.first)) {
-            finish(LiveEnd.USER, -1)
+            finish(LiveEnd.USER, -1, "leállító szó")
             return
         }
         turnCount++
@@ -346,7 +380,7 @@ class LiveSession(
                 if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
                     PackageManager.PERMISSION_GRANTED
                 ) {
-                    finish(LiveEnd.SERVER, -1)
+                    finish(LiveEnd.SERVER, -1, "mikrofonengedély hiányzik")
                     return@launch
                 }
                 val minBuf = AudioRecord.getMinBufferSize(
@@ -362,7 +396,7 @@ class LiveSession(
                 record = rec
                 recordRef = rec
                 if (rec.state != AudioRecord.STATE_INITIALIZED) {
-                    finish(LiveEnd.SERVER, -1)
+                    finish(LiveEnd.SERVER, -1, "mikrofon nem indult")
                     return@launch
                 }
                 if (AcousticEchoCanceler.isAvailable()) {
@@ -383,9 +417,9 @@ class LiveSession(
             } catch (e: SecurityException) {
                 // Az engedélyt az ellenőrzés és a hívás között vonták
                 // vissza: ugyanaz a lezárás, mint más munkamenet-hibánál.
-                if (!ended.get()) finish(LiveEnd.SERVER, -1)
+                if (!ended.get()) finish(LiveEnd.SERVER, -1, "mikrofonhiba")
             } catch (e: Exception) {
-                if (!ended.get()) finish(LiveEnd.SERVER, -1)
+                if (!ended.get()) finish(LiveEnd.SERVER, -1, "mikrofonhiba")
             } finally {
                 try {
                     record?.stop()
@@ -520,7 +554,7 @@ class LiveSession(
             // ajánlott 10. pontja): a hosszú válasz alatti csend nem
             // felhasználói tétlenség.
             if (LiveIdle.shouldStop(lastUserActivityElapsed, now, speaking)) {
-                finish(LiveEnd.USER, -1)
+                finish(LiveEnd.USER, -1, "tétlenség")
                 break
             }
             val night = isNightNow()
@@ -529,7 +563,7 @@ class LiveSession(
             when (LiveNight.action(night, speaking, nightSinceElapsed, now)) {
                 LiveNight.Action.FINISH_TURN -> micHushed.set(true)
                 LiveNight.Action.HAND_OVER -> {
-                    finish(LiveEnd.NIGHT, -1)
+                    finish(LiveEnd.NIGHT, -1, "éjszakai átadás")
                     break
                 }
                 LiveNight.Action.CONTINUE -> {}
@@ -537,7 +571,7 @@ class LiveSession(
             // A goAway zárása az őr dolga (LiveGoAway): csak ha a válasz
             // kész és a hangja is lement (Claude 5. pontja).
             if (LiveGoAway.shouldClose(goAway.get(), responseInFlight.get(), speaking)) {
-                finish(LiveEnd.GO_AWAY, -1)
+                finish(LiveEnd.GO_AWAY, -1, "goAway jelzés")
                 break
             }
         }
@@ -548,7 +582,7 @@ class LiveSession(
      * mondat a láncé, a megkezdett válasz előzménybe kerül), a hardver
      * felszabadítása minden ágon, naplósor, és a hívó értesítése.
      */
-    private fun finish(end: LiveEnd, code: Int) {
+    private fun finish(end: LiveEnd, code: Int, source: String) {
         if (!ended.compareAndSet(false, true)) return
         isActive = false
         val pending = synchronized(turnsLock) { turns.pendingUser() }
@@ -561,7 +595,7 @@ class LiveSession(
         }
         teardown()
         val durationMs = SystemClock.elapsedRealtime() - startedAtElapsed
-        DiagLog.add(LiveLog.endLine(end, code, turnCount, durationMs))
+        DiagLog.add(LiveLog.endLine(end, code, turnCount, durationMs, source))
         listener.onEnded(end, if (end == LiveEnd.USER) null else pending, turnCount, durationMs)
     }
 
@@ -605,6 +639,9 @@ class LiveSession(
         /** 20 ms hang 16 kHz-en, 16 bites monóban: 640 bájt. */
         private const val CHUNK_BYTES = 640
         private const val SETUP_TIMEOUT_MS = 6_000L
+
+        /** Fókuszelutasításnál az egyetlen újrapróbálás késleltetése. */
+        private const val FOCUS_RETRY_MS = 350L
         private const val TICK_MS = 250L
 
         /** Tele lejátszási puffernél ennyi várakozás két nem blokkoló íráspróbálkozás között. */
