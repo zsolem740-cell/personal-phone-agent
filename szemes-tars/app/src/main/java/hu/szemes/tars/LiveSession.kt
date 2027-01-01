@@ -179,6 +179,10 @@ class LiveSession(
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
 
+    /** Megkaptuk-e a hangfókuszt (a requestFocus állítja): fókusz nélküli ülésben a hívásfigyelésnek kell. */
+    @Volatile
+    private var focusHeld = false
+
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         // Hangfókusz elvesztése (pl. bejövő hívás): a Live kilép.
         if (change == AudioManager.AUDIOFOCUS_LOSS ||
@@ -272,7 +276,9 @@ class LiveSession(
             .setOnAudioFocusChangeListener(focusListener)
             .build()
         focusRequest = req
-        return am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        val granted = am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        focusHeld = granted
+        return granted
     }
 
     private fun abandonFocus() {
@@ -788,6 +794,16 @@ class LiveSession(
                     break
                 }
                 LiveNight.Action.CONTINUE -> {}
+            }
+            // Fókusz nélküli ülésben nincs fókuszfigyelő, amely
+            // híváskor kiléptetne: a hívásmódot az őr nézi, a döntés
+            // a LiveCallWatché (Claude kis köre, PR #68). Ismeretlen
+            // mód (nincs AudioManager) nem léptet ki.
+            val am = audioManager
+            val modeNormal = am == null || am.mode == AudioManager.MODE_NORMAL
+            if (LiveCallWatch.shouldExit(focusHeld, modeNormal)) {
+                finish(LiveEnd.USER, -1, "hívás")
+                break
             }
             // A goAway zárása az őr dolga (LiveGoAway): csak ha a válasz
             // kész és a hangja is lement (Claude 5. pontja).
