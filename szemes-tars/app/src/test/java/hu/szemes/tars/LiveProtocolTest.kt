@@ -123,7 +123,6 @@ class LiveProtocolTest {
     }
 
     @Test
-    @Test
     fun parseGenerationComplete() {
         assertEquals(
             listOf(LiveEvent.GenerationComplete),
