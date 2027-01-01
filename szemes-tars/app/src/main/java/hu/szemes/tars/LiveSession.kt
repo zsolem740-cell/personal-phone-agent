@@ -169,6 +169,14 @@ class LiveSession(
                 if (ended.get()) return@launch
                 if (requestFocus()) {
                     connect()
+                } else if (audioManager?.mode == AudioManager.MODE_NORMAL) {
+                    // Második elutasításnál is indulás fókusz nélkül, ha
+                    // nincs folyamatban hívás (Claude javaslata, Zsolt
+                    // jóváhagyásával): a lánc sem kér hangfókuszt, és az
+                    // elutasítás oka így nem öli meg az ülést. Az ág a
+                    // naplóban elkülönül, hogy a telefonos próba lássa.
+                    DiagLog.add("élő mód fókusz nélkül indul")
+                    connect()
                 } else {
                     finish(LiveEnd.USER, -1, "hangfókusz elutasítva")
                 }
@@ -193,6 +201,12 @@ class LiveSession(
             delay(SETUP_TIMEOUT_MS)
             if (!setupDone.get()) finish(LiveEnd.SETUP_TIMEOUT, -1, "setup időtúllépés")
         }
+        // Ha a felépítés közben zárás érkezett (pl. a fókusz-újrapróbálás
+        // várakozása alatt), a finish() takarítása már lefutott: az
+        // újonnan létrejött kapcsolatot is bontani kell, különben
+        // gazdátlanul marad és fogja a fókuszt (PR #65 javítókör,
+        // Claude 1. pontja).
+        if (ended.get()) teardown()
     }
 
     /** Felhasználói vagy rendszerkilépés kívülről (gomb, beszélőváltás, háttér, beállítások). */
@@ -254,6 +268,9 @@ class LiveSession(
         }
 
         private fun handleMessage(webSocket: WebSocket, raw: String) {
+            // Lezárt ülésen érkező üzenet már nem indíthat semmit
+            // (PR #65 javítókör, Claude 1. pontja).
+            if (ended.get()) return
             for (event in LiveProtocol.parse(raw)) {
                 when (event) {
                     LiveEvent.SetupComplete -> {
@@ -565,7 +582,7 @@ class LiveSession(
      * mondat a láncé, a megkezdett válasz előzménybe kerül), a hardver
      * felszabadítása minden ágon, naplósor, és a hívó értesítése.
      */
-    private fun finish(end: LiveEnd, code: Int, source: String = "") {
+    private fun finish(end: LiveEnd, code: Int, source: String) {
         if (!ended.compareAndSet(false, true)) return
         isActive = false
         val pending = synchronized(turnsLock) { turns.pendingUser() }

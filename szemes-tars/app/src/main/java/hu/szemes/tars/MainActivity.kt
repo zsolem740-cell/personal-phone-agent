@@ -954,6 +954,12 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             liveSession?.flushTurn()
             maybeSummarizeSession()
             exitLive("háttér")
+        } else if (liveStartJob?.isActive == true) {
+            // Indítás közbeni háttérbe lépés: a munkamenet még nem
+            // létezik, de a függő indítást meg kell szakítani, különben
+            // a Live a háttérben indulna el (PR #65 javítókör,
+            // Claude 3. pontja).
+            exitLive("háttér")
         }
         maybeSummarizeSession()
         songPlayer.stop()
@@ -996,6 +1002,10 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
             exitLive("gomb")
             return
         }
+        // A kérés nyoma a kapudöntés előtt: a telefonos próba naplójából
+        // így látszik, hogy a lánc futott-e a gombnyomáskor (PR #65
+        // javítókör, Claude 2. pontja).
+        DiagLog.add("élő mód kérve, lánc fut: " + if (job?.isActive == true || continuous) "igen" else "nem")
         when (
             LiveGate.decide(
                 enabled = settings.liveMode,
@@ -1089,10 +1099,15 @@ class ConversationViewModel(app: Application) : AndroidViewModel(app) {
      * rendezése a munkamenet onEnded visszahívásán át történik.
      */
     private fun exitLive(source: String) {
+        val startInFlight = liveStartJob?.isActive == true
         liveStartGen++
         liveStartJob?.cancel()
         val session = liveSession
         if (session == null) {
+            // Munkamenet még nincs, de függő indítás volt: a megszakítás
+            // nyoma a naplóba kerül, különben az indulás előtti kilépés
+            // megfejthetetlen marad (PR #65 javítókör, Claude 2. pontja).
+            if (startInFlight) DiagLog.add("élő indítás megszakítva [forrás: $source]")
             _livePhase.value = LiveButton.Phase.OFF
             return
         }
