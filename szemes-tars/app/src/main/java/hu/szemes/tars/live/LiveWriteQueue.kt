@@ -60,6 +60,16 @@ class LiveWriteQueue {
         if (head.remaining == 0) chunks.removeFirst()
     }
 
+    /**
+     * A sor elején álló darab eldobása. Írási hibánál kell: a hibás
+     * darab a sorban maradva a beszédállapotot is beragasztaná, mert
+     * a sorban álló hang beszédnek számít (Claude ajánlása a PR #66
+     * RENDBEN verdiktjében).
+     */
+    fun dropHead() {
+        if (chunks.isNotEmpty()) chunks.removeFirst()
+    }
+
     /** A régi ürítési sorszámú darabok eldobása (félbeszakítás után). */
     fun dropStale(currentGeneration: Long) {
         val iter = chunks.iterator()

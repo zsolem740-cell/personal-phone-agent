@@ -130,9 +130,11 @@ class Settings(context: Context) {
         set(v) = prefs.edit().putString("live_voice", v).apply()
 
     /** Élő módban a társ szavába lehet vágni. KI állásban lejátszás közben a mikrofon helyett
-     *  csend megy, így a társ nem válaszol a saját hangjára (önmeghallás-védelem). Alapból BE. */
+     *  csend megy, így a társ nem válaszol a saját hangjára (önmeghallás-védelem). Alapból KI:
+     *  a #121-es telefonos próba mérősora minden körben önmeghallást mutatott BE állásban
+     *  (Claude 6. pontja). Aki már beállította, annak a mentett értéke él tovább. */
     var liveInterruptible: Boolean
-        get() = prefs.getBoolean("live_interruptible", true)
+        get() = prefs.getBoolean("live_interruptible", false)
         set(v) = prefs.edit().putBoolean("live_interruptible", v).apply()
 
     /** 0 = robotszem, 1 = maci arc. */

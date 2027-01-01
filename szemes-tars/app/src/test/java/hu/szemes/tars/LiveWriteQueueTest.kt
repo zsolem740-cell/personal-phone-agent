@@ -79,6 +79,22 @@ class LiveWriteQueueTest {
     }
 
     @Test
+    fun `a fej darab eldobhato irasi hibanal`() {
+        val queue = LiveWriteQueue()
+        queue.offer(ByteArray(100) { 1 }, 1)
+        queue.offer(ByteArray(50) { 2 }, 1)
+        queue.onWritten(30)
+        queue.dropHead()
+        assertEquals(50, queue.queuedBytes())
+        assertEquals(50, queue.head()!!.remaining)
+        queue.dropHead()
+        assertTrue(queue.isEmpty())
+        // Üres soron is biztonságos hívni.
+        queue.dropHead()
+        assertTrue(queue.isEmpty())
+    }
+
+    @Test
     fun `az urites a teljes sort eldobja`() {
         val queue = LiveWriteQueue()
         queue.offer(ByteArray(100), 1)

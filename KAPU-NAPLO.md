@@ -210,3 +210,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2027-01-01
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód)
+
+## Gemini Live önmeghallás-javítás (PR #67): a build #121 telefonos próbájának mérősora (2027-01-01 15:50–15:52) két munkamenet 11 hangos körében minden körben pontosan 1 félbeszakítást és 0 kiürülést mutatott, egészséges tartalékkal (min 240–720 ms) — Claude értelmezési táblája szerint ez az önmeghallás ága: a társ a hangszórón hallja önmagát, a szerver beszédnek veszi és félbeszakítja; a négy mondatos válasz sosem ment végig. Claude 6. pontja épül: (1) a „szavába lehet vágni” beállítás alapértéke KI (Settings.liveInterruptible, false alapérték; a már mentett érték él tovább); (2) új LiveMicGate tiszta osztály: a mikrofon a beszéd vége után még 400 ms-ig csendet küld (utócsend-ablak a hang lecsengésére), félbeszakítható módban beszéd közben a valódi hang továbbra is megy, az ablak ott is csak a lecsengést fedi; 5 új teszt a határértékekre (399/400 ms, ablak-újraindulás). Mellé Claude PR #66-os ajánlása: írási hibánál (track.write negatív) a sor elején álló darab eldobódik (LiveWriteQueue.dropHead + teszt), különben a társ tartósan „beszélőnek” látszana. Tesztszám 526 -> 532; a mérvadó ellenőrzés a CI
+- Dátum: 2027-01-01
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód)
