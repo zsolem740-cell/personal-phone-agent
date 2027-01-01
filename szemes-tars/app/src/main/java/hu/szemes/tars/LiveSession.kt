@@ -122,6 +122,9 @@ class LiveSession(
     /** A lejátszás indítási tartaléka (a döntés a LiveJitteré); minden elérése a playLock alatt. */
     private val jitter = LiveJitter()
 
+    /** A mikrofon utócsend-kapuja (a döntés a LiveMicGateé): a hang lecsengése alatt is csend megy. */
+    private val micGate = LiveMicGate()
+
     /** Igaz, ha a lejátszót a kapu nyitásakor (újra) kell indítani: induláskor és ürítés után. */
     @Volatile
     private var trackNeedsStart = true
@@ -470,7 +473,9 @@ class LiveSession(
                 while (!ended.get()) {
                     val read = rec.read(buffer, 0, buffer.size)
                     if (read <= 0) continue
-                    val sendReal = LiveMic.send(isSpeakingNow(), interruptible) && !micHushed.get()
+                    val sendReal = micGate.sendReal(
+                        isSpeakingNow(), interruptible, SystemClock.elapsedRealtime(),
+                    ) && !micHushed.get()
                     val chunk = if (sendReal) buffer.copyOf(read) else silence.copyOf(read)
                     socket?.send(LiveProtocol.audio(Base64.encodeToString(chunk, Base64.NO_WRAP)))
                 }
@@ -650,6 +655,12 @@ class LiveSession(
                                     if (r > 0) {
                                         playCounter.onWriteBytes(r)
                                         writeQueue.onWritten(r)
+                                    } else if (r < 0) {
+                                        // Írási hiba: a darab eldobandó,
+                                        // különben a sorban maradva a társ
+                                        // tartósan „beszélőnek” látszana
+                                        // (Claude ajánlása a #66 verdiktben).
+                                        writeQueue.dropHead()
                                     }
                                     r
                                 }
