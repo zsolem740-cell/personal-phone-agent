@@ -128,6 +128,12 @@ object LiveProtocol {
             }
         }
         if (content.optBoolean("interrupted")) events += LiveEvent.Interrupted
+        // A generationComplete a turnComplete előtt érkezik: a modell a
+        // kör tartalmát már legenerálta, több hangdarab nem jön — a
+        // lejátszási mérés és a tartalék-kapu ezt használja, mert a
+        // turnComplete a lejátszás végéig késhet (Claude pontja a
+        // PR #66 javítókörében).
+        if (content.optBoolean("generationComplete")) events += LiveEvent.GenerationComplete
         if (content.optBoolean("turnComplete")) {
             // A gemini-4-live-nál a turnComplete önmagában nem elég: ha az
             // interactionStatus szerepel, csak IDLE állapotban kész a kör.
@@ -160,6 +166,9 @@ sealed class LiveEvent {
 
     /** A felhasználó a társ szavába vágott: a lejátszás azonnal áll. */
     object Interrupted : LiveEvent()
+
+    /** A modell a kör tartalmát legenerálta: ehhez a körhöz több hangdarab nem érkezik. */
+    object GenerationComplete : LiveEvent()
 
     /**
      * Kör vége. A finished csak akkor igaz, ha a kör valóban lezárult
