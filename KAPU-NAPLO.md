@@ -221,3 +221,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2027-01-01
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód)
+
+## Gemini Live hang- és méréskör (PR #69): tartalékemelés + goAway-naplósor (2027-01-01). A 10 perces próba méréséből: kiürülés 1 volt és Zsolt akadást is hallott, ezért Claude előre rögzített feltétele szerint a LiveJitter indítási tartaléka START_MS 200 -> 300, MAX_WAIT_MS 300 -> 400 (ára legfeljebb kb. 0,1 mp későbbi megszólalás); a LiveJitterTestben csak a határértékek változtak, a tesztlogika nem. Új LiveGoAwayTime tiszta kiolvasó: a goAway érkezésekor külön naplósor készül az eltelt idővel és a szerver timeLeft értékével (a LiveEvent.GoAway objektum marad); hiányzó vagy hibás adatnál mindkét érték null, 6 új teszt. A LiveCompression megjegyzésébe bekerültek a mért adatok (padló 10,5–12 ezer, csúcs 26 500, legsűrűbb naplóperc 126 500 QUOTA nélkül; a naplóösszeg nem azonos a Google mért fogyasztásával, az 50 000-es vonal többé nem kapu) — az értékek változatlanok. Tesztszám 535 -> 541; a mérvadó ellenőrzés a CI
+- Dátum: 2027-01-01
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód)

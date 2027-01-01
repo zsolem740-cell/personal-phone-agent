@@ -4,17 +4,29 @@ package hu.szemes.tars
  * Az élő mód előzménytömörítésének korlátai (tiszta, Android-függés
  * nélkül, JVM-teszttel ellenőrizhető). A 0. szakasz próbáján mért
  * legnagyobb körbemenet 10 902 token volt, tömörítés nélkül növő
- * előzménnyel; az ingyenes keret 65 000 bemeneti token percenként,
- * az elfogadási vonal percenként 50 000.
+ * előzménnyel.
  *
  * A választott értékek:
  * - TRIGGER_TOKENS (10 000): a tömörítés e fölött indul, így egyetlen
  *   kör bemenete a mért csúcs közelében marad, nem nő túl rajta.
  * - TARGET_TOKENS (6 000): a tömörítés erre húzza vissza az ablakot —
  *   a rendszerüzenet (kb. 2–3 ezer token) mellé néhány kör előzménye
- *   fér bele, az állandósult körbemenet így kb. 6–8 ezer token.
- * A legsűrűbb mért percben 5 kör futott: a vetített percenkénti bemenet
- * állandósult állapotban kb. 30–45 ezer token, a vonal alatt.
+ *   fér bele.
+ *
+ * A 2027-01-01-i hosszú mérés (build #122, 54 kör, 13,5 perc)
+ * tanulsága: a körbemenet fűrészfogban jár, a padló 10,5–12 ezer
+ * token (a 6 000-es cél alá a rendszerüzenet és az utolsó körök
+ * miatt nem megy), a csúcs 26 500; a naplóban összeadott legsűrűbb
+ * perc 126 500 token volt, QUOTA-hiba nélkül. A naplóösszeg azonban
+ * NEM azonos a Google által mért fogyasztással: az AI Studio
+ * számlálója ugyanarra a napra kb. 85–90 ezer Live-tokent mutatott
+ * összesen, mert a Google a jelek szerint csak az új tokeneket
+ * számolja, nem a körönként újraküldött teljes előzményt. Az
+ * 50 000-es percenkénti vonal ezért többé nem kapu; az értékek
+ * maradnak, mert csökkentésük csak az emlékezetből venne el,
+ * bizonyított haszon nélkül (Claude döntése a mérés után). A
+ * MINUTE_BUDGET és a withinBudget a tervezési modell részei,
+ * változatlanul.
  */
 object LiveCompression {
 
