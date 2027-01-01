@@ -63,6 +63,9 @@ class LivePlayCounter {
     /** Szól-e még a társ: van-e beírt, de le nem játszott képkocka. */
     fun isSpeaking(headPosition: Long): Boolean = writtenFrames > headPosition
 
+    /** Az eddig beírt képkockák összege (a lejátszási tartalék becsléséhez). */
+    fun writtenFrames(): Long = writtenFrames
+
     companion object {
         /** 16 bites monó PCM: egy képkocka 2 bájt. */
         const val BYTES_PER_FRAME = 2

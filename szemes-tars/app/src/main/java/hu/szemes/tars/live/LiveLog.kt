@@ -23,6 +23,25 @@ object LiveLog {
         "élő kör $turn: bemenet $promptTokens token"
 
     /**
+     * Egy hangos kör lejátszási mérősora (a hangjavító kör mérése,
+     * Claude iránya): csak számok — a körön belüli félbeszakítások
+     * száma, a lejátszó kiürüléseinek (underrun) növekménye, a két
+     * hangdarab érkezése közötti leghosszabb szünet és a legkisebb
+     * lejátszási tartalék, ezredmásodpercben. Ebből olvasható ki,
+     * hogy a hangakadás önmeghallás (sok félbeszakítás) vagy
+     * pufferkiürülés (sok underrun, nagy szünetek)-e.
+     */
+    fun audioLine(
+        turn: Int,
+        interruptions: Int,
+        underruns: Int,
+        longestGapMs: Long,
+        minReserveMs: Long,
+    ): String =
+        "élő hang $turn: félbeszakítás $interruptions, kiürülés $underruns, " +
+            "szünet max $longestGapMs ms, tartalék min $minReserveMs ms"
+
+    /**
      * Az ülés lezárulásának sora. A zárókód csak akkor szerepel, ha a
      * WebSocket adott ilyet (felhasználói kilépésnél nincs). A forrás a
      * zárást kiváltó ág rövid, kódban rögzített neve (sosem felhasználói

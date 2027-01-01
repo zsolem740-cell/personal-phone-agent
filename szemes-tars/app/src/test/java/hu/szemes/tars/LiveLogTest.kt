@@ -38,6 +38,18 @@ class LiveLogTest {
     }
 
     @Test
+    fun `a hangsor csak szamokat tartalmaz`() {
+        assertEquals(
+            "élő hang 3: félbeszakítás 1, kiürülés 2, szünet max 240 ms, tartalék min 35 ms",
+            LiveLog.audioLine(3, 1, 2, 240L, 35L),
+        )
+        assertEquals(
+            "élő hang 1: félbeszakítás 0, kiürülés 0, szünet max 0 ms, tartalék min 0 ms",
+            LiveLog.audioLine(1, 0, 0, 0L, 0L),
+        )
+    }
+
+    @Test
     fun `a zarosor forrassal es forras nelkul`() {
         assertEquals(
             "élő mód vége: USER, 0 kör, 0 mp [forrás: hangfókusz elutasítva]",
