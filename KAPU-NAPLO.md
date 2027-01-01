@@ -215,3 +215,4 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2027-01-01
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód)
+- Javítókör (Claude verdiktje a c8f8ef6b fejre: JAVÍTANDÓ, egy pont): BE (félbeszakítható) módban nincs utóablak — közbevágáskor a lejátszás ürülése után a kapu 400 ms csendje a gazda mondatának közepébe vágna, és a szerver a csendet a mondat végének vehetné. A LiveMicGate.sendReal félbeszakítható módban azonnal valódi hangot enged; az „utóablak félbeszakítható módban” teszt megfordult (a beszéd vége után 1 ms-mal is valódi hang). KI módban az utóablak változatlan. Claude megjegyzése a próbához: a KI állás már a #121-ben is működik, a próba a javítást nem kell, hogy megvárja.

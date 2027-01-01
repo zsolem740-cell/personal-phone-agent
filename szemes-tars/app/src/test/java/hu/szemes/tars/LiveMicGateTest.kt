@@ -36,11 +36,14 @@ class LiveMicGateTest {
     }
 
     @Test
-    fun `az utoablak felbeszakithato modban is csak a lecsengest fedi`() {
+    fun `felbeszakithato modban nincs utoablak`() {
+        // Közbevágáskor a kapu csendje a gazda mondatába vágna bele:
+        // BE módban a beszéd vége után 1 ms-mal is valódi hang megy
+        // (Claude javítópontja a PR #67 átnézésében).
         val gate = LiveMicGate()
         assertTrue(gate.sendReal(speaking = true, interruptible = true, nowMs = 2_000))
-        assertFalse(gate.sendReal(speaking = false, interruptible = true, nowMs = 2_399))
-        assertTrue(gate.sendReal(speaking = false, interruptible = true, nowMs = 2_400))
+        assertTrue(gate.sendReal(speaking = false, interruptible = true, nowMs = 2_001))
+        assertTrue(gate.sendReal(speaking = false, interruptible = true, nowMs = 2_399))
     }
 
     @Test
