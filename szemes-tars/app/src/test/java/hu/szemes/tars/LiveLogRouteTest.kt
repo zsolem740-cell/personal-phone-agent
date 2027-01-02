@@ -16,7 +16,7 @@ class LiveLogRouteTest {
     fun `a belepessor az atvetelt mutatja`() {
         assertEquals(
             "hangút belépés: mód NORMAL → IN_COMMUNICATION, engedély: igen",
-            LiveLog.routeEnterLine("NORMAL", "IN_COMMUNICATION", held = true),
+            LiveLog.routeEnterLine("NORMAL", "IN_COMMUNICATION", permitted = true),
         )
     }
 

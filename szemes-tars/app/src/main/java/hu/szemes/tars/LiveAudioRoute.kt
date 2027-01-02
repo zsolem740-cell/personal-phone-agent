@@ -1,6 +1,8 @@
 package hu.szemes.tars
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -24,10 +26,11 @@ import kotlinx.coroutines.asExecutor
  * vágás: KI” beállítás továbbra is véd. A naplósorok a LiveLog
  * hangút-sorai: csak mód- és eszköznevek és számok.
  */
-class LiveAudioRoute(context: Context, private val am: AudioManager) {
+class LiveAudioRoute(private val context: Context, private val am: AudioManager) {
 
     // A context a felület (a specifikáció 4.1 felülete): a bekötés az
-    // alkalmazás-kontextus AudioManagerével dolgozik, amit a hívó ad át.
+    // alkalmazás-kontextus AudioManagerével dolgozik, amit a hívó ad
+    // át; a kontextus kell a módváltási engedély ellenőrzéséhez is.
     private val gate = LiveRouteGate()
     private val lock = Any()
 
@@ -35,6 +38,14 @@ class LiveAudioRoute(context: Context, private val am: AudioManager) {
     @Volatile
     var held: Boolean = false
         private set
+
+    /**
+     * Kértünk-e módot: a setMode előtt áll be, és a kilépés ezt
+     * nézi, nem a held értékét. Ha a kérés és a visszaolvasás
+     * között csörgés jön, a held hamis lesz, a kért mód viszont
+     * a miénk marad — kilépéskor vissza kell vonni.
+     */
+    private var modeRequested = false
 
     private var active = false
     private var enteredAtMs = 0L
@@ -68,7 +79,15 @@ class LiveAudioRoute(context: Context, private val am: AudioManager) {
                 am.addOnModeChangedListener(Dispatchers.IO.asExecutor(), listener)
             } catch (_: Exception) {
             }
+            val permitted = permissionGranted()
             if (LiveRoute.shouldSetMode(modeBefore)) {
+                // A jelzők a setMode előtt állnak be: a kilépés a
+                // modeRequested alapján akkor is visszavon, ha a
+                // visszaolvasás közbeeső csörgés miatt már nem a
+                // saját módunkat mutatja, és a hívásfigyelés sem
+                // láthatja a résben hívásnak a saját módunkat.
+                modeRequested = true
+                held = true
                 try {
                     am.mode = AudioManager.MODE_IN_COMMUNICATION
                 } catch (_: Exception) {
@@ -79,7 +98,7 @@ class LiveAudioRoute(context: Context, private val am: AudioManager) {
                     LiveLog.routeEnterLine(
                         LiveRoute.modeName(modeBefore),
                         LiveRoute.modeName(modeAfter),
-                        held,
+                        permitted,
                     ),
                 )
             } else {
@@ -89,7 +108,7 @@ class LiveAudioRoute(context: Context, private val am: AudioManager) {
                     LiveLog.routeEnterLine(
                         LiveRoute.modeName(modeBefore),
                         LiveRoute.modeName(modeBefore),
-                        held,
+                        permitted,
                     ),
                 )
             }
@@ -116,7 +135,7 @@ class LiveAudioRoute(context: Context, private val am: AudioManager) {
      * Sorrend: eszközfigyelő le, módfigyelő le, kijelölés törlése,
      * mód vissza normálra, naplósor — minden lépés külön try-ban,
      * egyik hibája sem akadályozhatja a mód visszaállítását. A módot
-     * csak akkor vonjuk vissza, ha mi is kértük.
+     * csak akkor vonjuk vissza, ha mi is kértük (modeRequested).
      */
     fun exit() {
         synchronized(lock) {
@@ -146,13 +165,14 @@ class LiveAudioRoute(context: Context, private val am: AudioManager) {
             } catch (_: Exception) {
             }
             chosenType = null
-            if (held) {
+            if (modeRequested) {
                 try {
                     am.mode = AudioManager.MODE_NORMAL
                 } catch (_: Exception) {
                 }
-                held = false
+                modeRequested = false
             }
+            held = false
             val modeAfter = try {
                 am.mode
             } catch (_: Exception) {
@@ -172,12 +192,26 @@ class LiveAudioRoute(context: Context, private val am: AudioManager) {
     fun notePlayback(deviceType: Int?) {
         synchronized(lock) {
             if (!active) return
+            // Közbevágáskor a lejátszó már áll, mire a mérés fut, és
+            // a routedDevice ilyenkor üres: ha már volt naplózott
+            // kimenet, az üres értéket figyelmen kívül hagyjuk,
+            // különben hamis „ismeretlen” sor születne.
+            if (deviceType == null && playbackType != null) return
             if (playbackLogged && deviceType == playbackType) return
             playbackLogged = true
             playbackType = deviceType
             DiagLog.add(LiveLog.routePlaybackLine(LiveRoute.outputName(deviceType)))
         }
     }
+
+    /** Megvan-e a módváltáshoz kellő engedély (a belépéssor „engedély” mezője). */
+    private fun permissionGranted(): Boolean =
+        try {
+            context.checkSelfPermission(Manifest.permission.MODIFY_AUDIO_SETTINGS) ==
+                PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) {
+            false
+        }
 
     /**
      * Eszközváltozás ülés közben (bedugás, kihúzás, Bluetooth): a
@@ -201,7 +235,6 @@ class LiveAudioRoute(context: Context, private val am: AudioManager) {
         }
         val picked = LiveRoute.pickOutput(devices.map { it.type })
         if (!force && picked == chosenType) return
-        chosenType = picked
         val device = devices.firstOrNull { it.type == picked }
         val accepted = if (device != null) {
             try {
@@ -212,6 +245,9 @@ class LiveAudioRoute(context: Context, private val am: AudioManager) {
         } else {
             false
         }
+        // A választott típust csak elfogadott kijelölésnél jegyezzük
+        // meg: elutasítás után a következő eszközjelzés újra próbálja.
+        if (accepted) chosenType = picked
         val volume = try {
             am.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
         } catch (_: Exception) {

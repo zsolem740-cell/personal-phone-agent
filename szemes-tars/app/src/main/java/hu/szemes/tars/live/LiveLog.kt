@@ -84,11 +84,13 @@ object LiveLog {
 
     /**
      * A hangút belépésének sora (hangút-javítás, 6. szakasz): a kérés
-     * előtti és utáni mód, és hogy a módkérésünk él-e (held). Ha a sor
-     * „NORMAL → NORMAL, engedély: nem”, a rendszer a kérést eldobta.
+     * előtti és utáni mód, és hogy megvan-e a módváltáshoz kellő
+     * engedélyünk (MODIFY_AUDIO_SETTINGS). Engedély nélkül a rendszer
+     * a kérést hiba nélkül eldobja: a sor ilyenkor „engedély: nem”
+     * értéket mutat, és a mód a kérés után is NORMAL maradhat.
      */
-    fun routeEnterLine(beforeName: String, afterName: String, held: Boolean): String =
-        "hangút belépés: mód $beforeName → $afterName, engedély: ${yesNo(held)}"
+    fun routeEnterLine(beforeName: String, afterName: String, permitted: Boolean): String =
+        "hangút belépés: mód $beforeName → $afterName, engedély: ${yesNo(permitted)}"
 
     /**
      * A módfigyelő sora: a hangrendszer a módot ténylegesen átvette.
