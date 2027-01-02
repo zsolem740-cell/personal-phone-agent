@@ -237,3 +237,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2027-01-02
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód)
+
+## Live nyelvkód (PR #72) és a PR C lezárása: a LiveProtocol.setup a speechConfig-ban languageCode mezőt is küld (LANGUAGE_CODE konstans, értéke „hu”), az első és a folytató setupban egyaránt. Mérés (2027-01-02, telefonos próba próbaépítéssel): Kore hanggal, nyelvkód nélkül a hang a folytatáskori váltásnál megváltozott; Kore hanggal, hu kóddal két ülésben négy váltásból négynél ugyanaz maradt a hang, és Zsolt szerint a magyar kiejtés jó. A korábbi hang is Kore volt, tehát a különbséget a nyelvkód adta (az ellenpróba tárgytalan; a szerverpróbán nyelvkód nélkül sem változott a hang, ott viszont csak szöveg ment be — a gond élő beszédnél jelentkezett). 2 új teszt (az első és a folytató setup is hu-t küld); tesztszám 576 -> 578; a mérvadó ellenőrzés a CI. A PR C lezárása: a fenti PR C-bejegyzéshez utólag rögzítve, hogy a 60ddbe3d fej Claude RENDBEN verdiktjét kapta, és a PR #71 e70d1092 merge-committal beolvadt a mainbe (2027-01-02); a telefonos próba az appban is két sikeres váltást mutatott, a másodikat tömörített munkamenetben
+- Dátum: 2027-01-02
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód)
