@@ -79,4 +79,52 @@ object LiveLog {
     /** A sikeres újrakapcsolódás sora (PR C): csak időtartam és kapcsolatszám. */
     fun resumedLine(connection: Int, durationMs: Long): String =
         "élő mód újrakapcsolódott: $durationMs ms ($connection. kapcsolat)"
+
+    private fun yesNo(value: Boolean): String = if (value) "igen" else "nem"
+
+    /**
+     * A hangút belépésének sora (hangút-javítás, 6. szakasz): a kérés
+     * előtti és utáni mód, és hogy megvan-e a módváltáshoz kellő
+     * engedélyünk (MODIFY_AUDIO_SETTINGS). Engedély nélkül a rendszer
+     * a kérést hiba nélkül eldobja: a sor ilyenkor „engedély: nem”
+     * értéket mutat, és a mód a kérés után is NORMAL maradhat.
+     */
+    fun routeEnterLine(beforeName: String, afterName: String, permitted: Boolean): String =
+        "hangút belépés: mód $beforeName → $afterName, engedély: ${yesNo(permitted)}"
+
+    /**
+     * A módfigyelő sora: a hangrendszer a módot ténylegesen átvette.
+     * Az eltelt idő a belépéstől számít, ezredmásodpercben. Ülés alatt
+     * minden módváltáskor íródik, így a bejövő hívás is látszik.
+     */
+    fun routeModeLiveLine(modeName: String, elapsedMs: Long): String =
+        "hangút mód él: $modeName ($elapsedMs ms)"
+
+    /**
+     * A kimenet kijelölésének sora: mit kértünk, a rendszer elfogadta-e,
+     * és mekkora a hívás-hangerő (a kommunikációs mód azt követi, nem a
+     * médiahangerőt).
+     */
+    fun routeOutputLine(name: String, accepted: Boolean, volume: Int, volumeMax: Int): String =
+        "hangút kimenet: $name, elfogadva: ${yesNo(accepted)}, hívás-hangerő $volume/$volumeMax"
+
+    /**
+     * A visszhangszűrő (AcousticEchoCanceler) tényleges állapota a
+     * mikrofon indulásakor: elérhető-e, a create adott-e példányt, és
+     * sikerült-e bekapcsolni.
+     */
+    fun routeAecLine(available: Boolean, attached: Boolean, enabled: Boolean): String =
+        "hangút visszhangszűrő: elérhető: ${yesNo(available)}, " +
+            "csatolva: ${yesNo(attached)}, bekapcsolva: ${yesNo(enabled)}"
+
+    /** A lejátszás tényleges kimenete (az AudioTrack routedDevice értéke). */
+    fun routePlaybackLine(name: String): String =
+        "hangút lejátszás: $name"
+
+    /**
+     * A hangút kilépésének sora: a mód a kilépés előtt és után. Minden
+     * „belépés” sorhoz pontosan egy tartozik.
+     */
+    fun routeExitLine(beforeName: String, afterName: String): String =
+        "hangút kilépés: mód $beforeName → $afterName"
 }
