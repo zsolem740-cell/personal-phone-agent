@@ -8,7 +8,7 @@ import org.junit.Test
  * A LiveGoAwayTime kiolvasása: az eltelt idő mindig kijön, mert a
  * saját óránk méri; a timeLeft csak valós, jól formált üzenetből
  * jön — hiányzó, hibás vagy nem véges értéknél null (PR C
- * specifikáció, 1. pont; a négy korábbi „mindketto null" elvárás
+ * specifikáció, 1. pont; a négy korábbi „mindketto null” elvárás
  * változását Claude előre jóváhagyta).
  */
 class LiveGoAwayTimeTest {

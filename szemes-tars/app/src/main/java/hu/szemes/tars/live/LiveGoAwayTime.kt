@@ -12,7 +12,7 @@ import org.json.JSONObject
  * újrakapcsolódásának időzítése mért adatra épüljön.
  *
  * Az eltelt időt a saját óránk méri, ezért az mindig megvan;
- * az „ismeretlen" csak a timeLeft-re vonatkozhat: hiányzó, hibás
+ * az „ismeretlen” csak a timeLeft-re vonatkozhat: hiányzó, hibás
  * vagy nem véges timeLeft esetén az null (PR C specifikáció,
  * 1. pont — Claude előre jóváhagyott javítása a #69-verdiktből).
  */
