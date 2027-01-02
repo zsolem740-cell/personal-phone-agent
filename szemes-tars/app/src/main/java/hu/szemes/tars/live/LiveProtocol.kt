@@ -21,7 +21,7 @@ object LiveProtocol {
      * hogy az előzményt a kliens adja a clientContent üzenetben (ezt csak
      * a gemini-4-live tudja); a history() üzenetet a hívó küldi utána.
      */
-    fun setup(model: String, voice: String, system: String, seedHistory: Boolean): String {
+    fun setup(model: String, voice: String, system: String, seedHistory: Boolean, resumeHandle: String? = null): String {
         val setup = JSONObject()
         setup.put("model", if (model.startsWith("models/")) model else "models/$model")
         val voiceConfig = JSONObject()
@@ -51,11 +51,21 @@ object LiveProtocol {
                     JSONObject().put("targetTokens", LiveCompression.TARGET_TOKENS),
                 ),
         )
-        if (seedHistory) {
-            setup.put(
-                "historyConfig",
-                JSONObject().put("initialHistoryInClientContent", true),
-            )
+        // Folytatás (PR C): a sessionResumption minden setupban ott
+        // van, azonosító nélkül üres objektumként, különben a szerver
+        // nem ad azonosítót. Folytatáskor a historyConfig akkor is
+        // kimarad, ha a seedHistory igaz: a folytatott munkamenet
+        // előzményét a szerver őrzi, kétszer nem mehet be.
+        if (resumeHandle == null) {
+            setup.put("sessionResumption", JSONObject())
+            if (seedHistory) {
+                setup.put(
+                    "historyConfig",
+                    JSONObject().put("initialHistoryInClientContent", true),
+                )
+            }
+        } else {
+            setup.put("sessionResumption", JSONObject().put("handle", resumeHandle))
         }
         return JSONObject().put("setup", setup).toString()
     }
@@ -99,6 +109,15 @@ object LiveProtocol {
         val events = mutableListOf<LiveEvent>()
         if (root.has("setupComplete")) events += LiveEvent.SetupComplete
         if (root.has("goAway")) events += LiveEvent.GoAway
+        // A folytatási állapot a serverContent korai visszatérése elé
+        // kerül (PR C): a sessionResumptionUpdate önálló mező, a
+        // serverContent nélküli üzenetben sem veszhet el.
+        root.optJSONObject("sessionResumptionUpdate")?.let { update ->
+            events += LiveEvent.ResumptionUpdate(
+                newHandle = update.optString("newHandle").takeIf { it.isNotEmpty() },
+                resumable = update.optBoolean("resumable"),
+            )
+        }
         root.optJSONObject("usageMetadata")?.let { usage ->
             events += LiveEvent.Usage(
                 promptTokens = usage.optInt("promptTokenCount"),
@@ -149,8 +168,18 @@ sealed class LiveEvent {
     /** A setup kész, a beszélgetés indulhat. */
     object SetupComplete : LiveEvent()
 
-    /** A szerver bontást jelez előre (kb. 10 percenként); a kör végén kezelendő. */
+    /** A szerver bontást jelez előre (tömörítéssel kb. az 57. percben); a kör végén kezelendő. */
     object GoAway : LiveEvent()
+
+    /**
+     * Folytatási állapot a szervertől (PR C): jött-e új azonosító, és a
+     * munkamenet most folytatható-e. Sima osztály, nem data class: a
+     * toString nem írhatja ki az azonosítót. Az üres newHandle null.
+     */
+    class ResumptionUpdate(val newHandle: String?, val resumable: Boolean) : LiveEvent() {
+        override fun toString(): String =
+            "ResumptionUpdate(resumable=$resumable, azonosító=${if (newHandle != null) "van" else "nincs"})"
+    }
 
     /** Tokenhasználat a naplóhoz (szöveg sosem). */
     data class Usage(val promptTokens: Int, val responseTokens: Int, val totalTokens: Int) : LiveEvent()

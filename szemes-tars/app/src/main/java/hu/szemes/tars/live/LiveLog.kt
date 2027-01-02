@@ -66,4 +66,17 @@ object LiveLog {
     fun goAwayLine(elapsedSeconds: Long, timeLeftSeconds: Long?): String =
         "goAway jelzés: eltelt $elapsedSeconds mp, " +
             (if (timeLeftSeconds != null) "timeLeft $timeLeftSeconds mp" else "timeLeft ismeretlen")
+
+    /**
+     * Az első használható folytatási azonosító megérkezése (PR C):
+     * kapcsolatonként egyszer íródik, az azonosító értéke nélkül.
+     * Normál esetben az „élő mód indul” után 1–2 mp-cel megjelenik;
+     * ha hiányzik, a goAway a mai úton zár.
+     */
+    fun handleLine(connection: Int, elapsedSeconds: Long): String =
+        "élő mód folytatható: az első azonosító $elapsedSeconds mp után megjött ($connection. kapcsolat)"
+
+    /** A sikeres újrakapcsolódás sora (PR C): csak időtartam és kapcsolatszám. */
+    fun resumedLine(connection: Int, durationMs: Long): String =
+        "élő mód újrakapcsolódott: $durationMs ms ($connection. kapcsolat)"
 }
