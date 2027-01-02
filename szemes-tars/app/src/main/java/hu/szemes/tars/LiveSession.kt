@@ -102,6 +102,12 @@ class LiveSession(
     /** A folytatási állapot (PR C): minden elérése a resumeLock alatt. */
     private val resume = LiveResume()
     private val resumeLock = Any()
+
+    // PRÓBAÉPÍTÉS (pr-c-proba ág, soha nem olvad be): a hamis goAway
+    // időzítésének állapota — a setupComplete időpontja és a már
+    // kiadott próba-jelzések száma.
+    private var trialSetupAtMs = 0L
+    private var trialFired = 0
     private var micJob: Job? = null
     private var playJob: Job? = null
     private var tickerJob: Job? = null
@@ -371,6 +377,7 @@ class LiveSession(
                             }
                         } else {
                             setupDone.set(true)
+                            trialSetupAtMs = SystemClock.elapsedRealtime()
                             if (seedHistory && historyTurns.isNotEmpty()) {
                                 webSocket.send(LiveProtocol.history(historyTurns))
                             }
@@ -905,6 +912,23 @@ class LiveSession(
             if (LiveCallWatch.shouldExit(focusHeld, modeNormal)) {
                 finish(LiveEnd.USER, -1, "hívás")
                 break
+            }
+            // PRÓBAÉPÍTÉS (pr-c-proba ág, soha nem olvad be): hamis
+            // goAway a setupComplete után 60 mp-cel és 6 perccel, hogy
+            // a kapcsolatváltás telefonon is kipróbálható legyen
+            // (Claude telefonos próbaterv, 2027-01-02).
+            if (trialSetupAtMs > 0L) {
+                val sinceSetup = now - trialSetupAtMs
+                val due = when {
+                    trialFired == 0 && sinceSetup >= 60_000L -> 1
+                    trialFired == 1 && sinceSetup >= 360_000L -> 2
+                    else -> 0
+                }
+                if (due > 0) {
+                    trialFired = due
+                    synchronized(resumeLock) { resume.onGoAway(now, 30L) }
+                    DiagLog.add("próba-goAway")
+                }
             }
             // Az újrakapcsolódás döntése az őr dolga (LiveResume,
             // PR C): nyugodt pillanatban váltás az utolsó jó
