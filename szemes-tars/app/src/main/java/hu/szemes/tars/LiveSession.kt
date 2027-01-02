@@ -14,12 +14,14 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.os.SystemClock
 import android.util.Base64
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import okio.ByteString
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -88,12 +90,18 @@ class LiveSession(
 
     private val ended = AtomicBoolean(false)
     private val setupDone = AtomicBoolean(false)
-    private val goAway = AtomicBoolean(false)
     private val responseInFlight = AtomicBoolean(false)
     private val micHushed = AtomicBoolean(false)
 
     private var client: OkHttpClient? = null
-    private var socket: WebSocket? = null
+
+    /** Az aktuális kapcsolat (PR C): a váltás ezt cseréli, a régi kapcsolat visszahívásai ettől hatástalanok. */
+    @Volatile
+    private var current: Connection? = null
+
+    /** A folytatási állapot (PR C): minden elérése a resumeLock alatt. */
+    private val resume = LiveResume()
+    private val resumeLock = Any()
     private var micJob: Job? = null
     private var playJob: Job? = null
     private var tickerJob: Job? = null
@@ -236,11 +244,17 @@ class LiveSession(
             .url(ENDPOINT)
             .header("x-goog-api-key", apiKey)
             .build()
-        socket = httpClient.newWebSocket(request, SocketListener())
-        // Setup-időtúllépés: 6 mp alatt nincs setupComplete → a lánc veszi át.
+        val conn = Connection(id = 1, resuming = false, startedAtMs = SystemClock.elapsedRealtime())
+        current = conn
+        conn.socket = httpClient.newWebSocket(request, SocketListener(conn, null))
+        // Setup-időtúllépés: 6 mp alatt nincs setupComplete → a lánc
+        // veszi át. A settled verseny dönt: ha a setupComplete nyert,
+        // az időzítő hatástalan.
         scope.launch {
             delay(SETUP_TIMEOUT_MS)
-            if (!setupDone.get()) finish(LiveEnd.SETUP_TIMEOUT, -1, "setup időtúllépés")
+            if (conn.settled.compareAndSet(false, true)) {
+                finish(LiveEnd.SETUP_TIMEOUT, -1, "setup időtúllépés")
+            }
         }
         // Ha a felépítés közben zárás érkezett (pl. a fókusz-újrapróbálás
         // várakozása alatt), a finish() takarítása már lefutott: az
@@ -290,11 +304,25 @@ class LiveSession(
         focusRequest = null
     }
 
-    private inner class SocketListener : WebSocketListener() {
+    /**
+     * Egy kapcsolat WebSocket-figyelője (PR C): minden kapcsolat saját
+     * példányt kap a saját azonosítójával. Amelyik kapcsolat már nem az
+     * aktuális, annak minden visszahívása hatástalan — kivéve a closed
+     * teljesítését, amelyre a váltás várakozik.
+     */
+    private inner class SocketListener(
+        private val conn: Connection,
+        handle: String?,
+    ) : WebSocketListener() {
+
+        /** A folytatási azonosító ehhez a kapcsolathoz; a setup elküldése után elengedjük. */
+        private var pendingHandle: String? = handle
+
         override fun onOpen(webSocket: WebSocket, response: Response) {
             webSocket.send(
-                LiveProtocol.setup(model, voice, systemPrompt, seedHistory),
+                LiveProtocol.setup(model, voice, systemPrompt, seedHistory, pendingHandle),
             )
+            pendingHandle = null
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -311,19 +339,53 @@ class LiveSession(
         }
 
         private fun handleMessage(webSocket: WebSocket, raw: String) {
-            // Lezárt ülésen érkező üzenet már nem indíthat semmit
-            // (PR #65 javítókör, Claude 1. pontja).
+            // Nem aktuális kapcsolat vagy lezárt ülés üzenete már nem
+            // indíthat semmit (PR #65 javítókör, Claude 1. pontja; PR C:
+            // a régi kapcsolat a váltás után is küldhet késői üzenetet).
+            if (conn !== current) return
             if (ended.get()) return
             for (event in LiveProtocol.parse(raw)) {
                 when (event) {
                     LiveEvent.SetupComplete -> {
-                        setupDone.set(true)
-                        if (seedHistory && historyTurns.isNotEmpty()) {
-                            webSocket.send(LiveProtocol.history(historyTurns))
+                        // A settled verseny dönt: ha az időkorlát nyert,
+                        // nem történik semmi.
+                        if (!conn.settled.compareAndSet(false, true)) return
+                        if (conn.resuming) {
+                            // Folytatás: semmi más nem indul újra — a
+                            // hangfókusz, a mikrofon, a lejátszó, az őr
+                            // és a körszámláló az ülésé, nem a kapcsolaté.
+                            val duration = synchronized(resumeLock) {
+                                resume.onResumed(SystemClock.elapsedRealtime())
+                            }
+                            conn.ready = true
+                            if (duration != null) {
+                                DiagLog.add(LiveLog.resumedLine(conn.id, duration))
+                            }
+                        } else {
+                            setupDone.set(true)
+                            if (seedHistory && historyTurns.isNotEmpty()) {
+                                webSocket.send(LiveProtocol.history(historyTurns))
+                            }
+                            conn.ready = true
+                            startPlayback()
+                            startMic()
+                            listener.onConnected()
                         }
-                        startPlayback()
-                        startMic()
-                        listener.onConnected()
+                    }
+                    is LiveEvent.ResumptionUpdate -> {
+                        // Váltás közben is tárolódik: az új kapcsolat
+                        // azonosítója a setupComplete előtt is megjöhet
+                        // (szerverpróba, 2027-01-02). Az érték sosem
+                        // kerül naplóba, csak a ténye és az időpontja.
+                        val now = SystemClock.elapsedRealtime()
+                        val first = synchronized(resumeLock) {
+                            resume.onUpdate(event.newHandle, event.resumable)
+                        }
+                        if (first) {
+                            DiagLog.add(
+                                LiveLog.handleLine(conn.id, (now - conn.startedAtMs) / 1000),
+                            )
+                        }
                     }
                     is LiveEvent.Usage -> {
                         val t = synchronized(turnsLock) { displayTurn }
@@ -396,18 +458,15 @@ class LiveSession(
                         }
                     }
                     LiveEvent.GoAway -> {
-                        // Csak jelzés: a zárást az őr végzi, amikor a
-                        // válasz kész és a hangja is lement — az azonnali
-                        // zárás az utolsó választ vágná le (Claude
-                        // 5. pontja). Az érkezés ideje külön naplósorba
-                        // kerül (LiveGoAwayTime): a PR C újrakapcsoló-
-                        // dásának időzítése erre a mérésre épül.
-                        goAway.set(true)
-                        val reading = LiveGoAwayTime.read(
-                            raw,
-                            startedAtElapsed,
-                            SystemClock.elapsedRealtime(),
-                        )
+                        // Csak jelzés: a döntést és a zárást az őr végzi
+                        // (LiveResume) — az azonnali zárás az utolsó
+                        // választ vágná le (Claude 5. pontja). A kiolvasás
+                        // az aktuális kapcsolat kezdőidejéhez mér (PR C).
+                        val now = SystemClock.elapsedRealtime()
+                        val reading = LiveGoAwayTime.read(raw, conn.startedAtMs, now)
+                        synchronized(resumeLock) {
+                            resume.onGoAway(now, reading.timeLeftSeconds)
+                        }
                         DiagLog.add(
                             LiveLog.goAwayLine(reading.elapsedSeconds, reading.timeLeftSeconds),
                         )
@@ -417,16 +476,33 @@ class LiveSession(
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            if (conn !== current) return
             val safeReason = LiveLog.redact(reason, apiKey)
-            finish(LiveEndRules.classify(code, safeReason, timedOut = false), code, "szerveroldali zárás")
+            finish(
+                LiveEndRules.classifyFor(conn.resuming && !conn.ready, code, safeReason),
+                code,
+                "szerveroldali zárás",
+            )
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            // A váltás erre vár a régi kapcsolatnál is: az ellenőrzés
+            // előtt teljesítjük.
+            conn.closed.complete(Unit)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            conn.closed.complete(Unit)
+            if (conn !== current) return
             // Válasz nélkül hálózati hiba (1006); HTTP-válasznál a státuszkód
             // hordozza a hitelesítési/beállítási hibát is (401/403/404).
             val code = response?.code ?: 1006
             val safeReason = LiveLog.redact(response?.message ?: t.message ?: "", apiKey)
-            finish(LiveEndRules.classify(code, safeReason, timedOut = false), code, "hálózati hiba")
+            finish(
+                LiveEndRules.classifyFor(conn.resuming && !conn.ready, code, safeReason),
+                code,
+                "hálózati hiba",
+            )
         }
     }
 
@@ -493,7 +569,14 @@ class LiveSession(
                         isSpeakingNow(), interruptible, SystemClock.elapsedRealtime(),
                     ) && !micHushed.get()
                     val chunk = if (sendReal) buffer.copyOf(read) else silence.copyOf(read)
-                    socket?.send(LiveProtocol.audio(Base64.encodeToString(chunk, Base64.NO_WRAP)))
+                    // Csak kész kapcsolatra megy hang (PR C): váltás
+                    // közben az olvasás folytatódik, a darab eldobódik —
+                    // a váltás alatt mondott szó így veszik el, nem
+                    // keveredik a régi kapcsolat végével.
+                    val conn = current
+                    if (conn?.ready == true) {
+                        conn.socket?.send(LiveProtocol.audio(Base64.encodeToString(chunk, Base64.NO_WRAP)))
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -815,12 +898,90 @@ class LiveSession(
                 finish(LiveEnd.USER, -1, "hívás")
                 break
             }
-            // A goAway zárása az őr dolga (LiveGoAway): csak ha a válasz
-            // kész és a hangja is lement (Claude 5. pontja).
-            if (LiveGoAway.shouldClose(goAway.get(), responseInFlight.get(), speaking)) {
-                finish(LiveEnd.GO_AWAY, -1, "goAway jelzés")
-                break
+            // Az újrakapcsolódás döntése az őr dolga (LiveResume,
+            // PR C): nyugodt pillanatban váltás az utolsó jó
+            // azonosítóval, határidőn függő mondattal átadás a
+            // láncnak (E4), azonosító nélkül a mai út. A függő
+            // mondatot a turnsLock alatt olvassuk ki, és csak utána
+            // vesszük fel a resumeLockot: a zárak egymásba nem
+            // ágyazhatók.
+            val pendingUser = synchronized(turnsLock) { turns.pendingUser() }
+            val action = synchronized(resumeLock) {
+                resume.decide(now, responseInFlight.get(), speaking, pendingUser != null)
             }
+            when (action) {
+                LiveResume.Action.HAND_OVER -> {
+                    finish(LiveEnd.GO_AWAY, -1, "goAway jelzés")
+                    break
+                }
+                LiveResume.Action.SWITCH -> switchConnection()
+                LiveResume.Action.WAIT -> {}
+            }
+        }
+    }
+
+    /**
+     * A kapcsolatváltás menete (PR C specifikáció, 3.2): a félkész kör
+     * lezárása és a jelzők rendezése után az új kapcsolat lesz az
+     * aktuális még a hálózati művelet előtt; a régi socket előbb
+     * lezárul (legfeljebb 1 mp várakozással, különben a szerver
+     * 1008-cal bontaná az újat, E5), csak utána nyílik az új. A
+     * hálózati rész külön indításban fut: az őr nem állhat meg.
+     * Bármely hiba vagy az 5 mp-es időtúllépés GO_AWAY zárást ad (E6);
+     * goAway-enként nincs második próba.
+     */
+    private fun switchConnection() {
+        deliver(synchronized(turnsLock) { turns.onTurnComplete() })
+        emitAudioStats()
+        // A deliver(null) ezeket nem végzi el: kifejezetten rendezendők.
+        responseInFlight.set(false)
+        generationDone.set(true)
+        synchronized(turnsLock) { modelTextBuf.setLength(0) }
+        // Ha közben leállító szó zárta az ülést, a váltás megszakad.
+        if (ended.get()) return
+        val now = SystemClock.elapsedRealtime()
+        val handle = synchronized(resumeLock) { resume.beginSwitch(now) } ?: return
+        val httpClient = client ?: return
+        val old = current
+        val conn = Connection(
+            id = (old?.id ?: 0) + 1,
+            resuming = true,
+            startedAtMs = now,
+        )
+        current = conn
+        scope.launch {
+            delay(LiveResume.TIMEOUT_MS)
+            if (conn.settled.compareAndSet(false, true)) {
+                finish(LiveEnd.GO_AWAY, -1, "újrakapcsolódás időtúllépés")
+            }
+        }
+        scope.launch {
+            if (old != null) {
+                try {
+                    old.socket?.close(1000, null)
+                } catch (_: Exception) {
+                }
+                val closedCleanly = withTimeoutOrNull(LiveResume.CLOSE_WAIT_MS) {
+                    old.closed.await()
+                    true
+                } ?: false
+                if (!closedCleanly) {
+                    try {
+                        old.socket?.cancel()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            if (ended.get()) return@launch
+            val request = Request.Builder()
+                .url(ENDPOINT)
+                .header("x-goog-api-key", apiKey)
+                .build()
+            conn.socket = httpClient.newWebSocket(request, SocketListener(conn, handle))
+            // Ha a létrehozás közben zárás érkezett, a takarítás már
+            // lefutott: az új kapcsolatot is bontani kell (PR #65
+            // javítókör, Claude 1. pontja).
+            if (ended.get()) teardown()
         }
     }
 
@@ -866,15 +1027,34 @@ class LiveSession(
         trackRef?.release()
         trackRef = null
         try {
-            socket?.close(1000, null)
+            current?.socket?.close(1000, null)
         } catch (_: Exception) {
         }
-        socket = null
+        current = null
+        synchronized(resumeLock) { resume.clear() }
         client?.dispatcher?.executorService?.shutdown()
         client?.connectionPool?.evictAll()
         client = null
         abandonFocus()
         scope.coroutineContext[Job]?.cancel()
+    }
+
+    /**
+     * Egy WebSocket-kapcsolat állapota (PR C). Okhttp-típust hordoz,
+     * ezért nem a live/ mappába való. A settled az első befejeződésé:
+     * setupComplete vagy hiba/időtúllépés, amelyik előbb szerezte meg.
+     * A closed a socket tényleges lezárulásakor teljesül — a váltás a
+     * régi kapcsolatnál erre vár, mielőtt az újat megnyitná (E5).
+     */
+    private class Connection(val id: Int, val resuming: Boolean, val startedAtMs: Long) {
+        @Volatile
+        var socket: WebSocket? = null
+        val settled = AtomicBoolean(false)
+
+        /** Mehet-e mikrofonhang erre a kapcsolatra (setupComplete után). */
+        @Volatile
+        var ready: Boolean = false
+        val closed = CompletableDeferred<Unit>()
     }
 
     companion object {
