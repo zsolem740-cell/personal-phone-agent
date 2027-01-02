@@ -232,3 +232,8 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2027-01-02
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód)
+
+## PR C: élő újrakapcsolódás (session resumption): a szerverpróba (2027-01-02, folytatas-proba.html 4–5. változat) átment: az azonosító a kapcsolódáskor, a setupComplete körül érkezik, és a munkamenetre mutat, nem pillanatképre (kör után új nem jön); öt váltásból öt jó, a leghosszabb 807–858 ms, és az azonnali váltás (0 mp várakozás a hang vége után) is működik. Új LiveResume tiszta döntési mag: azonosító, goAway-határidő, döntési tábla (E4: határidőn függő mondattal átadás a láncnak); 19 teszt. A LiveProtocol minden setupban sessionResumption mezőt küld (azonosítóval a historyConfig kimarad), új ResumptionUpdate esemény a serverContent elé sorolva; az azonosító értéke sosem kerül naplóba vagy toString-be; 9 teszt. LiveEndRules.classifyFor: amíg a folytató kapcsolat nem kész, minden hibája GO_AWAY (E6); 2 teszt. Új LiveLog.handleLine és resumedLine naplósorok; 2 teszt. A LiveSession kapcsolatonkénti Connection belső osztállyal épült át: az új kapcsolat még a hálózati művelet előtt aktuális lesz, a régi kapcsolat visszahívásai hatástalanok; a régi socket előbb zárul (legfeljebb 1 mp várakozás, E5), az új setup az azonosítóval, előzmény nélkül megy; a folytatás nem indít újra mikrofont, lejátszót és őrt; a mikrofon csak kész kapcsolatra küld hangot; a goAway kiolvasása az aktuális kapcsolat kezdőidejéhez mér. Tesztszám 544 -> 576 (32 új); a mérvadó ellenőrzés a CI
+- Dátum: 2027-01-02
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód)
