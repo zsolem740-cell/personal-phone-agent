@@ -11,25 +11,25 @@ import org.json.JSONObject
  * jelzett hátralévő idő (timeLeft) kerül a naplóba, hogy a PR C
  * újrakapcsolódásának időzítése mért adatra épüljön.
  *
- * Hiányzó vagy hibás adatnál mindkét érték null: inkább ne állítson
- * a napló semmit, mint hamis számot.
+ * Az eltelt időt a saját óránk méri, ezért az mindig megvan;
+ * az „ismeretlen" csak a timeLeft-re vonatkozhat: hiányzó, hibás
+ * vagy nem véges timeLeft esetén az null (PR C specifikáció,
+ * 1. pont — Claude előre jóváhagyott javítása a #69-verdiktből).
  */
 object LiveGoAwayTime {
 
-    /** A kiolvasott idők másodpercben; bármelyik lehet null. */
-    data class Reading(val elapsedSeconds: Long?, val timeLeftSeconds: Long?)
+    /** A kiolvasott idők másodpercben; a timeLeft lehet null. */
+    data class Reading(val elapsedSeconds: Long, val timeLeftSeconds: Long?)
 
     /**
      * A [rawMessage] goAway-mezejének timeLeft értéke és az
      * indulástól ([startedAtMs]) a [nowMs]-ig eltelt idő. A timeLeft
      * a szerver üzenetében időtartam-szöveg („47s", „47.5s").
      */
-    fun read(rawMessage: String, startedAtMs: Long, nowMs: Long): Reading {
-        val left = parseTimeLeft(rawMessage) ?: return Reading(null, null)
-        return Reading((nowMs - startedAtMs) / 1000, left)
-    }
+    fun read(rawMessage: String, startedAtMs: Long, nowMs: Long): Reading =
+        Reading((nowMs - startedAtMs) / 1000, parseTimeLeft(rawMessage))
 
-    /** A timeLeft másodpercre kerekítve; null, ha nincs vagy hibás. */
+    /** A timeLeft másodpercre kerekítve; null, ha nincs, hibás vagy nem véges. */
     private fun parseTimeLeft(rawMessage: String): Long? {
         val root = try {
             JSONObject(rawMessage)
@@ -39,6 +39,6 @@ object LiveGoAwayTime {
         val text = root.optJSONObject("goAway")?.optString("timeLeft")
             ?.trim()?.removeSuffix("s")
             ?: return null
-        return text.toDoubleOrNull()?.let { Math.round(it) }
+        return text.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { Math.round(it) }
     }
 }

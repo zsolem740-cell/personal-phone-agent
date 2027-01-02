@@ -5,9 +5,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * A LiveGoAwayTime kiolvasása: a goAway naplósor idejei csak valós,
- * jól formált üzenetből jönnek; hiányzó vagy hibás adatnál mindkét
- * érték null (Claude kis köre, PR #69).
+ * A LiveGoAwayTime kiolvasása: az eltelt idő mindig kijön, mert a
+ * saját óránk méri; a timeLeft csak valós, jól formált üzenetből
+ * jön — hiányzó, hibás vagy nem véges értéknél null (PR C
+ * specifikáció, 1. pont; a négy korábbi „mindketto null" elvárás
+ * változását Claude előre jóváhagyta).
  */
 class LiveGoAwayTimeTest {
 
@@ -26,30 +28,40 @@ class LiveGoAwayTimeTest {
     }
 
     @Test
-    fun `hianyzo goAway mezonel mindketto null`() {
+    fun `hianyzo goAway mezonel csak a timeLeft null`() {
         val r = LiveGoAwayTime.read("""{"setupComplete":{}}""", startedAtMs = 0, nowMs = 60_000)
-        assertNull(r.elapsedSeconds)
+        assertEquals(60L, r.elapsedSeconds)
         assertNull(r.timeLeftSeconds)
     }
 
     @Test
-    fun `hianyzo timeLeft mezonel mindketto null`() {
+    fun `hianyzo timeLeft mezonel csak a timeLeft null`() {
         val r = LiveGoAwayTime.read("""{"goAway":{}}""", startedAtMs = 0, nowMs = 60_000)
-        assertNull(r.elapsedSeconds)
+        assertEquals(60L, r.elapsedSeconds)
         assertNull(r.timeLeftSeconds)
     }
 
     @Test
-    fun `hibas timeLeft erteknel mindketto null`() {
+    fun `hibas timeLeft erteknel csak a timeLeft null`() {
         val r = LiveGoAwayTime.read("""{"goAway":{"timeLeft":"hamarosan"}}""", startedAtMs = 0, nowMs = 60_000)
-        assertNull(r.elapsedSeconds)
+        assertEquals(60L, r.elapsedSeconds)
         assertNull(r.timeLeftSeconds)
     }
 
     @Test
-    fun `hibas JSON eseten mindketto null`() {
+    fun `hibas JSON eseten csak a timeLeft null`() {
         val r = LiveGoAwayTime.read("ez nem json", startedAtMs = 0, nowMs = 60_000)
-        assertNull(r.elapsedSeconds)
+        assertEquals(60L, r.elapsedSeconds)
         assertNull(r.timeLeftSeconds)
+    }
+
+    @Test
+    fun `nem veges timeLeft eseten csak a timeLeft null`() {
+        val nan = LiveGoAwayTime.read("""{"goAway":{"timeLeft":"NaNs"}}""", startedAtMs = 0, nowMs = 60_000)
+        assertEquals(60L, nan.elapsedSeconds)
+        assertNull(nan.timeLeftSeconds)
+        val inf = LiveGoAwayTime.read("""{"goAway":{"timeLeft":"Infinitys"}}""", startedAtMs = 0, nowMs = 60_000)
+        assertEquals(60L, inf.elapsedSeconds)
+        assertNull(inf.timeLeftSeconds)
     }
 }

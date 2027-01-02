@@ -408,9 +408,14 @@ class LiveSession(
                             startedAtElapsed,
                             SystemClock.elapsedRealtime(),
                         )
+                        // A folytatható azonosító csak a LiveResume
+                        // bekötésével érkezik (PR C); addig „nem".
                         DiagLog.add(
-                            "goAway jelzés: eltelt ${reading.elapsedSeconds ?: "ismeretlen"} mp, " +
-                                "timeLeft ${reading.timeLeftSeconds ?: "ismeretlen"} mp",
+                            LiveLog.goAwayLine(
+                                reading.elapsedSeconds,
+                                reading.timeLeftSeconds,
+                                hasHandle = false,
+                            ),
                         )
                     }
                 }
