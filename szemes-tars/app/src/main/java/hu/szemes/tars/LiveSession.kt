@@ -409,8 +409,7 @@ class LiveSession(
                             SystemClock.elapsedRealtime(),
                         )
                         DiagLog.add(
-                            "goAway jelzés: eltelt ${reading.elapsedSeconds ?: "ismeretlen"} mp, " +
-                                "timeLeft ${reading.timeLeftSeconds ?: "ismeretlen"} mp",
+                            LiveLog.goAwayLine(reading.elapsedSeconds, reading.timeLeftSeconds),
                         )
                     }
                 }
