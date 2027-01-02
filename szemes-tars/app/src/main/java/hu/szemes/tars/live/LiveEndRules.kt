@@ -59,4 +59,15 @@ object LiveEndRules {
             else -> LiveEnd.SERVER
         }
     }
+
+    /**
+     * A folytató kapcsolat osztályozása (PR C, E6): amíg az új kapcsolat
+     * nem kész (resuming), minden hibája GO_AWAY, kódtól függetlenül —
+     * különben egy lejárt azonosító 1008/1007 kódja AUTH/CONFIG ágra
+     * futna, és mindkettő az újraindításig zárolná a Live-ot.
+     */
+    fun classifyFor(resuming: Boolean, code: Int, reason: String): LiveEnd {
+        if (resuming) return LiveEnd.GO_AWAY
+        return classify(code, reason, timedOut = false)
+    }
 }

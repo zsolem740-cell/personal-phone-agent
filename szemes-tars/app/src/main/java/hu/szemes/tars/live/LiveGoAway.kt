@@ -7,6 +7,10 @@ package hu.szemes.tars
  * a válasz már kész és a hangja is lement — a régi kód a goAway-nél és
  * a turnComplete-nél azonnal zárt, így az utolsó válasz lejátszásra
  * váró része levágódott (PR #64 javítókör, Claude 5. pontja).
+ *
+ * A PR C-től ez az azonosító nélküli ág szabálya: a [LiveResume]
+ * döntési táblája azonosító híján ugyanezt kérdezi (nyugodt pillanatban
+ * átadás, különben várakozás).
  */
 object LiveGoAway {
 
