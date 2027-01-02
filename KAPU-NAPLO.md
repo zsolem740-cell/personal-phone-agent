@@ -226,3 +226,9 @@ a #59 jelzése a #114 próbáján nem jelent meg, tudottan nyitva
 - Dátum: 2027-01-01
 - Verdikt: Claude átnézésére vár
 - Futtatta: ÉpítÉsz (kód)
+
+
+## PR C 1. lépés: goAway-naplósor javítás (PR #70): a PR C specifikáció (Claude, 2027-01-02) 1. pontja, külön PR-ban, az újrakapcsolódás építése előtt. A LiveGoAwayTime az eltelt időt most mindig visszaadja (a saját óránk méri, többé nem null); az „ismeretlen" csak a timeLeft-re vonatkozik: hiányzó, hibás vagy nem véges (NaN/Infinity) timeLeft esetén az null. Új LiveLog.goAwayLine naplósor-forma; Claude 2027-01-02-i pontosítása szerint a sorban szándékosan nincs „folytatható" rész (azonosító híján az mindig „nem" lenne és félrevezetné a napló olvasóját; az azonosító érkezését a PR C külön sorban naplózza majd). A zárás működése nem változik. Tesztek: a LiveGoAwayTimeTest 4 elvárása változott — a változást Claude előre jóváhagyta (a specifikáció 9. szakaszában rögzítve) —, 1 új teszt (nem véges timeLeft), új LiveLogResumeTest a két goAway-sorral; tesztszám 541 -> 544; a mérvadó ellenőrzés a CI
+- Dátum: 2027-01-02
+- Verdikt: Claude átnézésére vár
+- Futtatta: ÉpítÉsz (kód)

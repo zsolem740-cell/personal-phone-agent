@@ -12,18 +12,18 @@ import org.junit.Test
 class LiveLogResumeTest {
 
     @Test
-    fun `goAway sor ismert timeLeft es folytathato azonosito eseten`() {
+    fun `goAway sor ismert timeLeft eseten`() {
         assertEquals(
-            "goAway jelzés: eltelt 603 mp, timeLeft 47 mp, folytatható: igen",
-            LiveLog.goAwayLine(603, 47, true),
+            "goAway jelzés: eltelt 603 mp, timeLeft 47 mp",
+            LiveLog.goAwayLine(603, 47),
         )
     }
 
     @Test
-    fun `goAway sor ismeretlen timeLeft es azonosito nelkul`() {
+    fun `goAway sor ismeretlen timeLeft eseten`() {
         assertEquals(
-            "goAway jelzés: eltelt 603 mp, timeLeft ismeretlen, folytatható: nem",
-            LiveLog.goAwayLine(603, null, false),
+            "goAway jelzés: eltelt 603 mp, timeLeft ismeretlen",
+            LiveLog.goAwayLine(603, null),
         )
     }
 }

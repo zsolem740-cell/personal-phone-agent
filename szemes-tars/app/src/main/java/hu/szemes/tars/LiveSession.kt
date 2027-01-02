@@ -408,14 +408,8 @@ class LiveSession(
                             startedAtElapsed,
                             SystemClock.elapsedRealtime(),
                         )
-                        // A folytatható azonosító csak a LiveResume
-                        // bekötésével érkezik (PR C); addig „nem".
                         DiagLog.add(
-                            LiveLog.goAwayLine(
-                                reading.elapsedSeconds,
-                                reading.timeLeftSeconds,
-                                hasHandle = false,
-                            ),
+                            LiveLog.goAwayLine(reading.elapsedSeconds, reading.timeLeftSeconds),
                         )
                     }
                 }

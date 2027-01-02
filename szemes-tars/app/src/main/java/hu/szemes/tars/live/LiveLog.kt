@@ -57,12 +57,13 @@ object LiveLog {
     /**
      * A goAway-jelzés naplósora (PR C specifikáció, 4.2): az eltelt
      * idő mindig szerepel (a saját óránk méri); az „ismeretlen"
-     * csak a timeLeft-re vonatkozhat. A „folytatható" azt jelzi,
-     * van-e használható folytatási azonosító (a LiveResume
-     * bekötéséig mindig „nem").
+     * csak a timeLeft-re vonatkozhat. A folytatási azonosító
+     * érkezését a PR C külön sorban naplózza majd — itt szándékosan
+     * nincs „folytatható" rész, mert azonosító híján az mindig
+     * „nem" lenne, és félrevezetné a napló olvasóját (Claude
+     * pontosítása, 2027-01-02).
      */
-    fun goAwayLine(elapsedSeconds: Long, timeLeftSeconds: Long?, hasHandle: Boolean): String =
+    fun goAwayLine(elapsedSeconds: Long, timeLeftSeconds: Long?): String =
         "goAway jelzés: eltelt $elapsedSeconds mp, " +
-            (if (timeLeftSeconds != null) "timeLeft $timeLeftSeconds mp" else "timeLeft ismeretlen") +
-            ", folytatható: ${if (hasHandle) "igen" else "nem"}"
+            (if (timeLeftSeconds != null) "timeLeft $timeLeftSeconds mp" else "timeLeft ismeretlen")
 }
