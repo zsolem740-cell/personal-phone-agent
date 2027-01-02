@@ -333,6 +333,10 @@ class LiveSession(
         private var pendingHandle: String? = handle
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
+            // PRÓBAÉPÍTÉS (pr-c-proba ág, soha nem olvad be): naplósor
+            // minden setupról, hogy bizonyítható legyen, mit küld az
+            // app (a hang neve nem titok).
+            DiagLog.add("próba-setup: ${conn.id}. kapcsolat, hang $voice, nyelv hu")
             webSocket.send(
                 LiveProtocol.setup(model, voice, systemPrompt, seedHistory, pendingHandle),
             )

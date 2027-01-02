@@ -28,7 +28,15 @@ object LiveProtocol {
             .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice))
         val generationConfig = JSONObject()
             .put("responseModalities", JSONArray().put("AUDIO"))
-            .put("speechConfig", JSONObject().put("voiceConfig", voiceConfig))
+            .put(
+                "speechConfig", JSONObject()
+                    .put("voiceConfig", voiceConfig)
+                    // PRÓBAÉPÍTÉS (pr-c-proba ág, soha nem olvad be):
+                    // magyar nyelvkód, hogy a hang ne amerikai angol
+                    // alapra álljon, különösen folytatáskor (Claude
+                    // javaslata a hangváltás-próbához, 2027-01-02).
+                    .put("languageCode", "hu"),
+            )
         setup.put("generationConfig", generationConfig)
         setup.put(
             "systemInstruction",
