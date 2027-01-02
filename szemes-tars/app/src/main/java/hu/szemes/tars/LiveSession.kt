@@ -113,6 +113,14 @@ class LiveSession(
     private var trackRef: AudioTrack? = null
 
     /**
+     * A hangút bekötése (hangút-javítás): a kommunikációs mód és a
+     * kimenet az ülésé, nem a kapcsolaté — a kapcsolatváltás (PR C)
+     * nem nyúl hozzá, a teardown állítja vissza.
+     */
+    @Volatile
+    private var route: LiveAudioRoute? = null
+
+    /**
      * A lejátszási számláló közös zárja: az írás könyvelése, az ürítés
      * és az olvasás ez alatt fut, különben a félbeszakítás ürítése és
      * egy egyidejű írás számlálása egymásba csúszna (PR #64 javítókör,
@@ -236,6 +244,16 @@ class LiveSession(
 
     /** A WebSocket felépítése megadott hangfókusszal. */
     private fun connect() {
+        // A hangút belépése elsőként, a WebSocket előtt: a kommunikációs
+        // mód már él, mire a lejátszó és a mikrofon létrejön
+        // (hangút-javítás specifikáció, 2.1). Ha a módváltás nem
+        // sikerül, az ülés nem áll le — a naplóból látszik.
+        val am = audioManager
+        if (am != null) {
+            val r = LiveAudioRoute(appContext, am)
+            route = r
+            r.enter()
+        }
         val httpClient = OkHttpClient.Builder()
             .pingInterval(20, TimeUnit.SECONDS)
             .build()
@@ -290,7 +308,7 @@ class LiveSession(
         val am = appContext.getSystemService(AudioManager::class.java) ?: return false
         audioManager = am
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -567,6 +585,16 @@ class LiveSession(
                 if (AcousticEchoCanceler.isAvailable()) {
                     aec = AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
                 }
+                // A szűrő tényleges állapota a naplóba (hangút-javítás,
+                // 5. szakasz): eddig nem látszott, hogy a create adott-e
+                // példányt és a bekapcsolás sikerült-e.
+                DiagLog.add(
+                    LiveLog.routeAecLine(
+                        available = AcousticEchoCanceler.isAvailable(),
+                        attached = aec != null,
+                        enabled = aec?.enabled == true,
+                    ),
+                )
                 rec.startRecording()
                 val buffer = ByteArray(CHUNK_BYTES)
                 val silence = ByteArray(CHUNK_BYTES)
@@ -667,6 +695,14 @@ class LiveSession(
             statUnderrunFrozen = 0
             built
         }
+        // A lejátszás tényleges kimenete a hangút naplójába — a
+        // statsLockon kívül (hangút-javítás specifikáció, 4.2).
+        val playedType = try {
+            trackRef?.routedDevice?.type
+        } catch (_: Exception) {
+            null
+        }
+        route?.notePlayback(playedType)
         DiagLog.add(line)
     }
 
@@ -676,7 +712,7 @@ class LiveSession(
             SAMPLE_RATE_OUT, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
         )
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
         val format = AudioFormat.Builder()
@@ -898,10 +934,12 @@ class LiveSession(
             }
             // Fókusz nélküli ülésben nincs fókuszfigyelő, amely
             // híváskor kiléptetne: a hívásmódot az őr nézi, a döntés
-            // a LiveCallWatché (Claude kis köre, PR #68). Ismeretlen
-            // mód (nincs AudioManager) nem léptet ki.
+            // a LiveCallWatché (Claude kis köre, PR #68). Hogy mi
+            // számít hívásnak, a LiveRoute dönti: a saját
+            // kommunikációs módunk nem az (hangút-javítás, 4.3).
+            // Ismeretlen mód (nincs AudioManager) nem léptet ki.
             val am = audioManager
-            val modeNormal = am == null || am.mode == AudioManager.MODE_NORMAL
+            val modeNormal = am == null || !LiveRoute.isCall(am.mode, route?.held == true)
             if (LiveCallWatch.shouldExit(focusHeld, modeNormal)) {
                 finish(LiveEnd.USER, -1, "hívás")
                 break
@@ -1031,35 +1069,47 @@ class LiveSession(
     }
 
     private fun teardown() {
-        tickerJob?.cancel()
-        micJob?.cancel()
-        playJob?.cancel()
-        // A mikrofon felszabadítása a mikrofonhurok finally ága dolga (ott
-        // az élő példány); itt csak leállítjuk, hogy az olvasás feloldódjon.
         try {
-            recordRef?.stop()
-        } catch (_: Exception) {
+            tickerJob?.cancel()
+            micJob?.cancel()
+            playJob?.cancel()
+            // A mikrofon felszabadítása a mikrofonhurok finally ága dolga (ott
+            // az élő példány); itt csak leállítjuk, hogy az olvasás feloldódjon.
+            try {
+                recordRef?.stop()
+            } catch (_: Exception) {
+            }
+            recordRef = null
+            try {
+                trackRef?.pause()
+                trackRef?.flush()
+                trackRef?.stop()
+            } catch (_: Exception) {
+            }
+            trackRef?.release()
+            trackRef = null
+            try {
+                current?.socket?.close(1000, null)
+            } catch (_: Exception) {
+            }
+            current = null
+            synchronized(resumeLock) { resume.clear() }
+            client?.dispatcher?.executorService?.shutdown()
+            client?.connectionPool?.evictAll()
+            client = null
+        } finally {
+            // A hangút kilépése minden ágon, az onEnded előtt: különben
+            // a lánc felismerője és hangja hívásmódban indulna
+            // (hangút-javítás specifikáció, 2.2 és 4.2). A sorrend:
+            // hangút, hangfókusz, hatókör.
+            try {
+                route?.exit()
+            } catch (_: Exception) {
+            }
+            route = null
+            abandonFocus()
+            scope.coroutineContext[Job]?.cancel()
         }
-        recordRef = null
-        try {
-            trackRef?.pause()
-            trackRef?.flush()
-            trackRef?.stop()
-        } catch (_: Exception) {
-        }
-        trackRef?.release()
-        trackRef = null
-        try {
-            current?.socket?.close(1000, null)
-        } catch (_: Exception) {
-        }
-        current = null
-        synchronized(resumeLock) { resume.clear() }
-        client?.dispatcher?.executorService?.shutdown()
-        client?.connectionPool?.evictAll()
-        client = null
-        abandonFocus()
-        scope.coroutineContext[Job]?.cancel()
     }
 
     /**
