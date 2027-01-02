@@ -260,8 +260,16 @@ class LiveSession(
         // várakozása alatt), a finish() takarítása már lefutott: az
         // újonnan létrejött kapcsolatot is bontani kell, különben
         // gazdátlanul marad és fogja a fókuszt (PR #65 javítókör,
-        // Claude 1. pontja).
-        if (ended.get()) teardown()
+        // Claude 1. pontja). A teardown a current-et már nullázhatta,
+        // ezért a socket kifejezett cancel() is kell (PR #71
+        // javítókör, Claude 3. pontja).
+        if (ended.get()) {
+            try {
+                conn.socket?.cancel()
+            } catch (_: Exception) {
+            }
+            teardown()
+        }
     }
 
     /** Felhasználói vagy rendszerkilépés kívülről (gomb, beszélőváltás, háttér, beállítások). */
@@ -921,24 +929,24 @@ class LiveSession(
     }
 
     /**
-     * A kapcsolatváltás menete (PR C specifikáció, 3.2): a félkész kör
-     * lezárása és a jelzők rendezése után az új kapcsolat lesz az
-     * aktuális még a hálózati művelet előtt; a régi socket előbb
-     * lezárul (legfeljebb 1 mp várakozással, különben a szerver
-     * 1008-cal bontaná az újat, E5), csak utána nyílik az új. A
-     * hálózati rész külön indításban fut: az őr nem állhat meg.
+     * A kapcsolatváltás menete (PR C specifikáció, 3.2; a sorrend a
+     * PR #71 javítókörében pontosítva, Claude 1–3. pontja):
+     * 1. beginSwitch, majd az új kapcsolat lesz az aktuális — ettől a
+     *    régi kapcsolat minden visszahívása hatástalan, így a félkész
+     *    kör lezárásába már nem csúszhat be késői hangdarab.
+     * 2. A régi socket azonnal, helyben zárul (nem blokkol): kilépéskor
+     *    sem maradhat nyitva, mert a teardown csak az aktuális
+     *    kapcsolatot ismeri.
+     * 3. A félkész kör lezárása és a jelzők rendezése; ha közben
+     *    leállító szó zárta az ülést, a váltás itt megszakad.
+     * 4. Az 5 mp-es időzítő és a külön indított rész: várakozás a régi
+     *    kapcsolat tényleges zárására (legfeljebb 1 mp, utána cancel),
+     *    majd az új socket az azonosítóval, előzmény nélkül. A
+     *    hálózati rész külön indításban fut: az őr nem állhat meg.
      * Bármely hiba vagy az 5 mp-es időtúllépés GO_AWAY zárást ad (E6);
      * goAway-enként nincs második próba.
      */
     private fun switchConnection() {
-        deliver(synchronized(turnsLock) { turns.onTurnComplete() })
-        emitAudioStats()
-        // A deliver(null) ezeket nem végzi el: kifejezetten rendezendők.
-        responseInFlight.set(false)
-        generationDone.set(true)
-        synchronized(turnsLock) { modelTextBuf.setLength(0) }
-        // Ha közben leállító szó zárta az ülést, a váltás megszakad.
-        if (ended.get()) return
         val now = SystemClock.elapsedRealtime()
         val handle = synchronized(resumeLock) { resume.beginSwitch(now) } ?: return
         val httpClient = client ?: return
@@ -949,6 +957,18 @@ class LiveSession(
             startedAtMs = now,
         )
         current = conn
+        try {
+            old?.socket?.close(1000, null)
+        } catch (_: Exception) {
+        }
+        deliver(synchronized(turnsLock) { turns.onTurnComplete() })
+        emitAudioStats()
+        // A deliver(null) ezeket nem végzi el: kifejezetten rendezendők.
+        responseInFlight.set(false)
+        generationDone.set(true)
+        synchronized(turnsLock) { modelTextBuf.setLength(0) }
+        // Ha közben leállító szó zárta az ülést, a váltás megszakad.
+        if (ended.get()) return
         scope.launch {
             delay(LiveResume.TIMEOUT_MS)
             if (conn.settled.compareAndSet(false, true)) {
@@ -957,10 +977,6 @@ class LiveSession(
         }
         scope.launch {
             if (old != null) {
-                try {
-                    old.socket?.close(1000, null)
-                } catch (_: Exception) {
-                }
                 val closedCleanly = withTimeoutOrNull(LiveResume.CLOSE_WAIT_MS) {
                     old.closed.await()
                     true
@@ -979,9 +995,16 @@ class LiveSession(
                 .build()
             conn.socket = httpClient.newWebSocket(request, SocketListener(conn, handle))
             // Ha a létrehozás közben zárás érkezett, a takarítás már
-            // lefutott: az új kapcsolatot is bontani kell (PR #65
-            // javítókör, Claude 1. pontja).
-            if (ended.get()) teardown()
+            // lefutott és a current nullázva van: az új socketet
+            // kifejezetten bontani kell, különben gazdátlan marad
+            // (Claude 3. pontja).
+            if (ended.get()) {
+                try {
+                    conn.socket?.cancel()
+                } catch (_: Exception) {
+                }
+                teardown()
+            }
         }
     }
 
