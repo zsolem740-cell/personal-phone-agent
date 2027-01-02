@@ -42,6 +42,23 @@ class LiveProtocolTest {
     }
 
     @Test
+    fun setupMagyarNyelvkodotKuld() {
+        val setup = JSONObject(LiveProtocol.setup("gemini-4-live", "Kore", "R", seedHistory = false))
+            .getJSONObject("setup")
+        val speech = setup.getJSONObject("generationConfig").getJSONObject("speechConfig")
+        assertEquals("hu", speech.getString("languageCode"))
+    }
+
+    @Test
+    fun folytatoSetupIsMagyarNyelvkodotKuld() {
+        val setup = JSONObject(
+            LiveProtocol.setup("gemini-4-live", "Kore", "R", seedHistory = false, resumeHandle = "azonosito"),
+        ).getJSONObject("setup")
+        val speech = setup.getJSONObject("generationConfig").getJSONObject("speechConfig")
+        assertEquals("hu", speech.getString("languageCode"))
+    }
+
+    @Test
     fun setupHistoryCsakKeresre() {
         val withSeed = JSONObject(LiveProtocol.setup("gemini-4-live", "Kore", "R", seedHistory = true))
             .getJSONObject("setup")

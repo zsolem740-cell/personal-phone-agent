@@ -17,6 +17,17 @@ object LiveProtocol {
     const val INPUT_MIME = "audio/pcm;rate=16000"
 
     /**
+     * A beszéd nyelvkódja (speechConfig.languageCode). Enélkül a
+     * szerver amerikai angol alapra állíthatja a hangot, és
+     * folytatáskor (PR C) a hang meg is változott vele: a
+     * 2027-01-02-i telefonos mérésben Kore hanggal nyelvkód nélkül
+     * a váltásnál más hang szólalt meg, a „hu” kóddal viszont a
+     * hang mindkét váltásnál ugyanaz maradt, és a magyar kiejtés
+     * is jó volt (Zsolt ítélete).
+     */
+    const val LANGUAGE_CODE = "hu"
+
+    /**
      * A kapcsolódás setup üzenete. Ha a seedHistory igaz, a setup jelzi,
      * hogy az előzményt a kliens adja a clientContent üzenetben (ezt csak
      * a gemini-4-live tudja); a history() üzenetet a hívó küldi utána.
@@ -28,7 +39,11 @@ object LiveProtocol {
             .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice))
         val generationConfig = JSONObject()
             .put("responseModalities", JSONArray().put("AUDIO"))
-            .put("speechConfig", JSONObject().put("voiceConfig", voiceConfig))
+            .put(
+                "speechConfig", JSONObject()
+                    .put("voiceConfig", voiceConfig)
+                    .put("languageCode", LANGUAGE_CODE),
+            )
         setup.put("generationConfig", generationConfig)
         setup.put(
             "systemInstruction",
